@@ -307,10 +307,12 @@ signed off on its drops, and the canonical tiers stay complete.
 - **Grid:** `L1Trigger/Phase3SmartPixels/test/makeCrabTaggerTier.py` writes one pset and CRAB config per mask. The
   campaign comes from the `--inputDataset` name (`..._STD_D121_...` RelVals or `Phase2Spring24...`, checked against
   the data tier); an unknown name, or no dataset (the TODO marker), needs `--campaign`.
-- **A possible future option (not started): one cmsRun, separate files per mask.** The L1 emulation and the per-mask
-  refits would share the upstream, with one NanoAOD output module per mask whose per-mask table producers write the
-  canonical table names, so each file looks exactly like a per-mask job's. See the v3 port's RESUME.md for the
-  effort and the validation it would need.
+- **One cmsRun, one file per mask and tier (`L1Trigger/Phase3SmartPixels/test/makeStreamlinedNano.py`).** The
+  generator writes today's one-mask configuration for every (mask, tier), dumps each in its own interpreter, and
+  merges them: the shared upstream once, each further mask's dependent modules (its refit producers and everything
+  reading them, GT menu paths included) cloned with a `Scen<mask>` suffix, one NanoAOD output module per (mask, tier)
+  with the canonical table names. It refuses unless every shared module, ES module and service is identical in all
+  configurations. Each file equals the one-mask job's file on every Events branch.
 
 ## seedlessRefit sidecar tables (spec §4.4)
 
