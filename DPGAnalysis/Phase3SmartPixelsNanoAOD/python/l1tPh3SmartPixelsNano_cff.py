@@ -97,6 +97,8 @@ l1tPh3SmartPixelsRefitTable = cms.EDProducer(
     trackTableName = cms.string("L1TSmartPixelsTrack"),
     clusterTableName = cms.string("L1TSmartPixelsCluster"),
     hitTableName = cms.string("L1TSmartPixelsRefitHit"),
+    form = cms.string("full"),
+    rangeFlagColumns = cms.bool(False),
 )
 
 
@@ -112,6 +114,10 @@ l1tSmartPixelsTrackHeadsTable = cms.EDProducer(
     dPromptMax = cms.double(0.02),
     heads = cms.VPSet(),
     writeFeatures = cms.bool(False),
+    aggregates = cms.string("hitTable"),
+    inputDefinition = cms.string("stored"),
+    modelManifest = cms.string(""),
+    startRadius = cms.PSet(file = cms.string(""), manifestKey = cms.string(""), mask = cms.string("AAAA")),
 )
 
 

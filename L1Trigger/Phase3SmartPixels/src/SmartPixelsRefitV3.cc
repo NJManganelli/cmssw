@@ -1,4 +1,5 @@
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitV3.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsOutputEmulator.h"
 
 #include "FWCore/Utilities/interface/Digest.h"
 #include "FWCore/Utilities/interface/Exception.h"
@@ -12,6 +13,7 @@
 #include <fstream>
 #include <numeric>
 #include <sstream>
+#include <tuple>
 
 namespace smartpixels::v3 {
 
@@ -525,6 +527,13 @@ namespace smartpixels::v3 {
   }
 
   // ---------------------------------------------------------------- the engine
+  Engine::Engine(const Config& cfg, const Payloads& pay, const Geometry& geo, const outputs::Payload* qpay)
+      : cfg_(cfg), pay_(pay), geo_(geo), qpay_(qpay) {
+    if ((cfg_.posErrSizeBlind || cfg_.angErrLinkTable || cfg_.flagOneSided) && !(qpay_ && qpay_->loaded()))
+      throw cms::Exception("SmartPixelsRefitV3")
+          << "the quantization-scenario settings need the output payload (quantPayloadManifest)";
+  }
+
   struct Engine::Copy {
     Vec5 a{};
     Mat5 C{};
@@ -710,10 +719,31 @@ namespace smartpixels::v3 {
     sig = {{cl.sigX, cl.sigY, cl.sigA, cl.sigB}};
     has = {{cl.hasA, cl.hasB}};
     const double ca = k.h0[2], cb = k.h0[3];
-    if (cfg_.rtables) {
+    if (cfg_.posErrSizeBlind) {
+      sig[0] = qpay_->sizeblind(0, std::abs(ca));
+      sig[1] = qpay_->sizeblind(1, std::abs(cb));
+    } else if (cfg_.rtables) {
       const bool swap = cfg_.knownBad == "r_lookup_swapped";
       sig[0] = pay_.rU(cl.sizeX, std::abs(swap ? cb : ca));
       sig[1] = pay_.rV(cl.sizeY, std::abs(swap ? ca : cb));
+    }
+    if (cfg_.posVarAdd[0] != 0. || cfg_.posVarAdd[1] != 0.) {
+      sig[0] = std::sqrt(sig[0] * sig[0] + cfg_.posVarAdd[0]);
+      sig[1] = std::sqrt(sig[1] * sig[1] + cfg_.posVarAdd[1]);
+    }
+    if (cfg_.flagOneSided) {  // a flag code carries no central value
+      has[0] = has[0] && cl.flagA == 0;
+      has[1] = has[1] && cl.flagB == 0;
+    }
+    if (cfg_.angErrLinkTable) {  // one mode for barrel and discs (LinkLookup): cotA is SmartPixels beta, cotB alpha
+      double mB, wB, mA, wA;
+      qpay_->tableAt(cl.pool, 1, ca, mB, wB);
+      qpay_->tableAt(cl.pool, 0, cb, mA, wA);
+      meas[2] = meas[2] - mB;
+      meas[3] = meas[3] - mA;
+      sig[2] = std::sqrt(wB * wB + qpay_->qvar(cl.pool, 1, cfg_.qbitsSPBeta));
+      sig[3] = std::sqrt(wA * wA + qpay_->qvar(cl.pool, 0, cfg_.qbitsSPAlpha));
+      return;
     }
     if (!cfg_.angleTable)
       return;
@@ -745,7 +775,39 @@ namespace smartpixels::v3 {
     Vec4 r;
     for (int i = 0; i < 4; ++i)
       r[i] = meas[i] - k.h0[i];
-    return innovationChi2(r, k.Sz, sig, dims);
+    const double g = innovationChi2(r, k.Sz, sig, dims);
+    return cfg_.flagOneSided ? g + flagCost(k, cl, step, consumer).first : g;
+  }
+
+  std::pair<double, int> Engine::flagCost(const Cand& k, const Cluster& cl, int step, int consumer) const {
+    if (!cfg_.flagOneSided || (cl.flagA == 0 && cl.flagB == 0))
+      return {0., 0};
+    const int S = geo_.modules()[k.module].surface;
+    // the table's mean shifts the prediction into the reported frame; sigma is the table width without the value
+    // codes' quantization variance
+    double mB, wB, mA, wA;
+    qpay_->tableAt(cl.pool, 1, k.h0[2], mB, wB);
+    qpay_->tableAt(cl.pool, 0, k.h0[3], mA, wA);
+    const double pred[2] = {k.h0[2] + mB, k.h0[3] + mA};
+    const double sg[2] = {wB, wA};
+    const std::array<double, 2> range[2] = {qpay_->linkRange(cl.pool, 1, cl.signSPBeta),
+                                            qpay_->linkRange(cl.pool, 0, cl.signSPAlpha)};
+    double cost = 0.;
+    int n = 0;
+    for (int i = 0; i < 2; ++i) {
+      const int f = i == 0 ? cl.flagA : cl.flagB;
+      if (f == 0 || !uses(consumer, i, S, step))
+        continue;
+      const double inside = f < 0 ? pred[i] - range[i][0] : range[i][1] - pred[i];
+      double c = inside > 0. ? (inside / sg[i]) * (inside / sg[i]) : 0.;
+      if (std::isnan(c))
+        c = 0.;
+      else if (std::isinf(c))
+        c = std::numeric_limits<double>::max();
+      cost += c;
+      ++n;
+    }
+    return {cost, n};
   }
 
   std::vector<Engine::Cand> Engine::candidates(const Copy& c, int S, int step, const EventClusters& clusters,
@@ -780,8 +842,13 @@ namespace smartpixels::v3 {
     const ProjectionCov p0 = projectWithCov(c.a, c.C, s0, geo_.modules()[m0], oneSided);
     double rEll = kInf;  // a failed nearest-module projection: every module of the surface (side)
     fallback = !p0.p.ok;
+    // the quantization variance also on the window's position covariance (evaluate_surface's add_var)
+    const bool wadd = cfg_.windowVarAdd && (cfg_.posVarAdd[0] != 0. || cfg_.posVarAdd[1] != 0.);
+    const double va0 = wadd ? cfg_.posVarAdd[0] : 0., va1 = wadd ? cfg_.posVarAdd[1] : 0.;
     if (p0.p.ok) {
-      const double tr = (std::isfinite(p0.S[0][0]) ? p0.S[0][0] : 0.) + (std::isfinite(p0.S[1][1]) ? p0.S[1][1] : 0.);
+      double tr = (std::isfinite(p0.S[0][0]) ? p0.S[0][0] : 0.) + (std::isfinite(p0.S[1][1]) ? p0.S[1][1] : 0.);
+      if (wadd)
+        tr = tr + va0 + va1;
       rEll = kBoundSigmaMargin * nsig * std::sqrt(std::max(tr, 0.));
     }
     const double tl2 = c.a[2] * c.a[2];
@@ -793,17 +860,21 @@ namespace smartpixels::v3 {
       const ProjectionCov pj = projectWithCov(c.a, c.C, s0, m, oneSided);
       if (!pj.p.ok)
         continue;
-      const double su = std::sqrt(std::max(pj.S[0][0], 0.)), sv = std::sqrt(std::max(pj.S[1][1], 0.));
+      double su = std::sqrt(std::max(pj.S[0][0], 0.)), sv = std::sqrt(std::max(pj.S[1][1], 0.));
+      if (wadd) {
+        su = std::sqrt(su * su + va0);
+        sv = std::sqrt(sv * sv + va1);
+      }
       if (!(std::abs(pj.p.u) <= m.hw + nsig * su && std::abs(pj.p.v) <= m.hl + nsig * sv))
         continue;
       const auto& cls = clusters[rows[i]];
-      const double det = pj.S[0][0] * pj.S[1][1] - pj.S[0][1] * pj.S[0][1];
+      const double W00 = wadd ? pj.S[0][0] + va0 : pj.S[0][0], W11 = wadd ? pj.S[1][1] + va1 : pj.S[1][1];
+      const double det = W00 * W11 - pj.S[0][1] * pj.S[0][1];
       const Jac Jz = guardZeroed(pj.J, cfg_.jacobianMaxAbs);
       const Mat4 Sz = jcjt(Jz, c.C);
       for (size_t q = 0; q < cls.size(); ++q) {
         const double du = cls[q].x - pj.p.u, dv = cls[q].y - pj.p.v;
-        const double m2 =
-            det > 0 ? (pj.S[1][1] * du * du - 2 * pj.S[0][1] * du * dv + pj.S[0][0] * dv * dv) / det : kInf;
+        const double m2 = det > 0 ? (W11 * du * du - 2 * pj.S[0][1] * du * dv + W00 * dv * dv) / det : kInf;
         if (!(m2 < nsig * nsig))
           continue;
         Cand k;
@@ -833,6 +904,10 @@ namespace smartpixels::v3 {
             nMiss += !have[d];
           }
           k.val = innovationChi2(r, k.Srank, sig, have) + kNeutral * nMiss;
+          if (cfg_.flagOneSided) {  // the code's cost in place of the neutral +1
+            const auto [fc, nfl] = flagCost(k, cls[q], step, 0);
+            k.val = k.val + fc - kNeutral * nfl;
+          }
         } else {
           double v = 0.;
           for (int d = 0; d < 4; ++d)
@@ -852,6 +927,8 @@ namespace smartpixels::v3 {
 
   void Engine::apply(Copy& c, int step, const Cand& k, const Cluster& cl) const {
     StepRecord& rec = c.rec[step];
+    if (cfg_.flagOneSided)
+      std::tie(rec.flagCost, rec.nFlagged) = flagCost(k, cl, step, 0);
     if (!(std::abs(k.h0[2]) <= kPredAngleGuard && std::abs(k.h0[3]) <= kPredAngleGuard)) {
       rec.predGuard = true;
       return;
