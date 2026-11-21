@@ -23,7 +23,7 @@ tier-only modules (TIER_ONLY_TYPES: the tagger tier's track heads, --heads), whi
 
   python3 makeStreamlinedNano.py --scenarios AAAA AAAI IAAA AAII IAAI IIAA IIII --tiers study tagger \\
       --filein file:<input> --events 10 --outdir <dir> -o streamlined_cfg.py [--phys] [--campaign d121|spring24] \\
-      [--heads <models directory>]
+      [--heads <models directory>] [--refit-v3-payload <manifest>]
 
 --heads: the tagger tier carries the track heads (addSmartPixelsTrackHeads, as makeCrabTaggerTier.py --heads); the
 model files every scenario needs are copied, flat, beside the merged configuration, and cmsRun runs in that directory.
@@ -62,6 +62,8 @@ def make_config(a, scen, tier, path):
     camp = CAMPAIGNS[a.campaign]
     flavours = [TIER_FLAVOURS[tier]] + (["@PHYS"] if a.phys else []) + [f"@SPActiveLayers{scen}"]
     custom = POSTURE + "; " + GEN[a.campaign] + ("; " + HEADS if a.heads and tier == "tagger" else "")
+    if a.refit_v3_payload:
+        custom += f"; smartPixelsNanoParams(process, v3={{'payloadManifest': '{a.refit_v3_payload}'}})"
     if a.phys and camp["miniaod"]:
         custom += "; smartPixelsNanoParams(process, inputHasMiniAOD=True)"
     cmd = ["cmsDriver.py", os.path.splitext(os.path.basename(path))[0], "-s", "NANO:" + "+".join(flavours),
@@ -344,6 +346,9 @@ def main(argv=None):
     ap.add_argument("--outdir", default=".", help="where the job writes its files")
     ap.add_argument("--prefix", default="nano", help="output file names <prefix>_<tier>_<scenario>.root")
     ap.add_argument("--workdir", default="streamlined_work", help="the per-(scenario, tier) configurations")
+    ap.add_argument("--refit-v3-payload", default=None,
+                    help="the refit v3 payload manifest (FileInPath form) of every scenario of the job; default: the "
+                         "producer's (smartPixelsNanoParams v3)")
     ap.add_argument("--heads", default=None, help="the track heads' model directory (SPEC.md layout): the tagger tier "
                     "carries the heads; default: no heads")
     ap.add_argument("-o", "--output", help="the merged configuration")

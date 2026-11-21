@@ -417,7 +417,9 @@ def smartPixelsNanoParams(process, **params):
     """Settings of the SmartPixels nano that no tag names:
       trackInputMode, extendedTracks, promptHnpar  (see smartPixelsCoopt),
       any seedlessRefitConfig key (SEEDLESSREFIT_DEFAULTS), e.g. angleSource (default "emu"),
-      pixelavAngleSet / smarthitFakeSet (the payload names for angleSource="payload"), and
+      pixelavAngleSet / smarthitFakeSet (the payload names for angleSource="payload"),
+      v3: a dict of refit v3 settings (SEEDLESSREFIT_V3_DEFAULTS), merged over earlier ones, e.g.
+        v3={"payloadManifest": ".../data/refit_v3/<set>/manifest.json"}; the smartPixelsRefit marker follows, and
       inputHasMiniAOD: True when the input carries MINIAOD products (GEN-SIM-DIGI-RAW-MINIAOD). @PHYS
       without RECO+PAT in the job needs it; the configuration never reads the input file to find out.
 
@@ -431,7 +433,7 @@ def smartPixelsNanoParams(process, **params):
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         SEEDLESSREFIT_DEFAULTS, _resolveSeedlessRefitConfig, _resolveTrackInputMode)
     st = _state(process)
-    unknown = set(params) - set(_POSTURE_KEYS) - set(_INPUT_KEYS) - set(SEEDLESSREFIT_DEFAULTS)
+    unknown = set(params) - set(_POSTURE_KEYS) - set(_INPUT_KEYS) - set(SEEDLESSREFIT_DEFAULTS) - {"v3"}
     if unknown:
         raise ValueError(f"smartPixelsNanoParams: unknown setting(s) {sorted(unknown)}")
     if "inputHasMiniAOD" in params:
@@ -448,6 +450,8 @@ def smartPixelsNanoParams(process, **params):
         st.promptHnpar = int(params["promptHnpar"])
     overrides = json.loads(st.seedlessRefitConfig.value())
     overrides.update({k: v for k, v in params.items() if k in SEEDLESSREFIT_DEFAULTS})
+    if "v3" in params:
+        overrides["v3"] = dict(overrides.get("v3", {}), **params["v3"])
     _resolveSeedlessRefitConfig(overrides)
     st.seedlessRefitConfig = json.dumps(overrides, sort_keys=True)
     _applySeedlessRefitSettings(process, st)
@@ -461,6 +465,7 @@ def _applySeedlessRefitSettings(process, st):
         _applySeedlessRefitConfig, configureSmartPixelsRecHits, smartPixelsVariantLabels)
     resolved = _seedlessRefitConfig(st)
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import SEEDLESSREFIT_PRESETS
+    presets = set()
     for spec in [st.variant.value()] + list(st.coexistVariants):
         mode, _, activeSP = spec.partition(":")
         if mode not in SEEDLESSREFIT_PRESETS:
@@ -469,6 +474,13 @@ def _applySeedlessRefitSettings(process, st):
             raise ValueError("smartPixelsNanoParams: angleSource='payload' needs pixelavAngleSet")
         for label in smartPixelsVariantLabels(mode, activeSP or None):
             _applySeedlessRefitConfig(getattr(process, label), resolved, SEEDLESSREFIT_PRESETS[mode])
+        presets.add(SEEDLESSREFIT_PRESETS[mode])
+    # the file-level marker names the payload the wired producers read (it is first set when the tags wire the
+    # variant, with the defaults then in force)
+    strings = getattr(getattr(process, "nanoMetadata", None), "strings", None)
+    if presets and strings is not None and hasattr(strings, "smartPixelsRefit"):
+        strings.smartPixelsRefit = cms.string(";".join(sorted(
+            "v2" if pre == "v2" else f"v3 {resolved['v3']['payloadManifest']}" for pre in presets)))
     if hasattr(process, "spixSmartPixelsRecHits"):
         configureSmartPixelsRecHits(process, resolved["pixelavAngleSet"], resolved["smarthitFakeSet"],
                                     angleSource=resolved["angleSource"], discScope=resolved["discScope"])
