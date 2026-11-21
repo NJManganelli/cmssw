@@ -32,7 +32,9 @@ namespace smartpixels {
     uint32_t detId = 0;        // module rawId of the crossing (diagnostics)
     uint16_t windowMult = 0;   // digis collected in window (post readout-order truncation)
     uint8_t flags = 0;         // bit0 hitAccepted; bit1 windowTruncated (maxHitsPerWindow hit);
-                               // bit2 hasAlpha; bit3 hasBeta; bits4-7 reserved
+                               // bit2 hasAlpha; bit3 hasBeta; bit4 clusterMerged (TRUTH-ONLY); bits5-7 reserved
+    uint8_t rangeFlags = 0;    // the quantization scenarios: the selected cluster's angle sent as a range code,
+                               // bit0 cotAlpha underflow, bit1 cotAlpha overflow, bit2 cotBeta underflow, bit3 overflow
 
     // --- selected hit, valid only when hitAccepted (else sentinel -999.f) ---
     // VOCABULARY (spec §2). Four prefixes, never mixed:
@@ -185,6 +187,15 @@ namespace smartpixels {
     inline constexpr uint8_t kClusterMerged = 0x10;  // bit4: a second TP contributes
                                                      // more than clusterMergeFrac of the charge (TRUTH-ONLY)
   }  // namespace hitflag
+
+  // Bit accessors for SmartPixelsRefitHitInfo::rangeFlags.
+  namespace rangeflag {
+    inline constexpr uint8_t kAlphaUnder = 0x1, kAlphaOver = 0x2, kBetaUnder = 0x4, kBetaOver = 0x8;
+    inline uint8_t pack(int flagAlpha, int flagBeta) {
+      return static_cast<uint8_t>((flagAlpha < 0 ? kAlphaUnder : flagAlpha > 0 ? kAlphaOver : 0) |
+                                  (flagBeta < 0 ? kBetaUnder : flagBeta > 0 ? kBetaOver : 0));
+    }
+  }  // namespace rangeflag
 
   // Bit accessors for SmartPixelsRefitTrackInfo::status (spec §2).
   namespace trackstatus {
