@@ -18,15 +18,14 @@ How the job is made (no producer or flavour changes; nothing is written by hand)
      NanoAODOutputModule per (scenario, tier) with that configuration's output commands mapped to the clones, plus
      drops of every other scenario's tables, GT bits and nanoMetadata strings.
 The merge refuses unless every constructed module outside the dependent sets, every ES module, service and top-level
-PSet is identical in all configurations, and the tiers of a scenario differ only in their output, nanoMetadata and the
-tier-only modules (TIER_ONLY_TYPES: the tagger tier's track heads, --heads), which only that tier's outputs keep.
+PSet is identical in all configurations, and the tiers of a scenario differ only in their output and nanoMetadata.
 
   python3 makeStreamlinedNano.py --scenarios AAAA AAAI IAAA AAII IAAI IIAA IIII --tiers study tagger \\
       --filein file:<input> --events 10 --outdir <dir> -o streamlined_cfg.py [--phys] [--campaign d121|spring24] \\
       [--heads <models directory>] [--refit-v3-payload <manifest>]
 
---heads: the tagger tier carries the track heads (addSmartPixelsTrackHeads, as makeCrabTaggerTier.py --heads); the
-model files every scenario needs are copied, flat, beside the merged configuration, and cmsRun runs in that directory.
+--heads: every tier carries the track heads (addSmartPixelsTrackHeads, as makeCrabTaggerTier.py --heads); the model
+files every scenario needs are copied, flat, beside the merged configuration, and cmsRun runs in that directory.
 
 The first scenario is the base. The per-(scenario, tier) configurations stay in --workdir: run alone, they are the
 one-scenario jobs the outputs must equal.
@@ -47,8 +46,6 @@ OUTPUT = "NANOAODSIMoutput"
 SEED = re.compile(r"^l1tSmartPixelsTrackProducer(Extended)?W")
 # per-configuration content that is not shared: the composition record, the cmsDriver annotation, the file metadata
 UNSHARED = {"smartPixelsNano", "configurationMetadata", "nanoMetadata"}
-# modules allowed in one tier's configuration only (the tagger tier's track heads)
-TIER_ONLY_TYPES = {"L1SmartPixelsTrackHeadsTableProducer"}
 
 
 def scenario_label(label, scen):
@@ -61,7 +58,7 @@ def scenario_label(label, scen):
 def make_config(a, scen, tier, path):
     camp = CAMPAIGNS[a.campaign]
     flavours = [TIER_FLAVOURS[tier]] + (["@PHYS"] if a.phys else []) + [f"@SPActiveLayers{scen}"]
-    custom = POSTURE + "; " + GEN[a.campaign] + ("; " + HEADS if a.heads and tier == "tagger" else "")
+    custom = POSTURE + "; " + GEN[a.campaign] + ("; " + HEADS if a.heads else "")
     if a.refit_v3_payload:
         custom += f"; smartPixelsNanoParams(process, v3={{'payloadManifest': '{a.refit_v3_payload}'}})"
     if a.phys and camp["miniaod"]:
@@ -199,25 +196,15 @@ def merge(a, confs):
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import _mapInputTags
     base_scen, base_tier = a.scenarios[0], a.tiers[0]
     P = load_dump(confs[base_scen, base_tier]["dump"])
-    procs = {k: P if k == (base_scen, base_tier) else load_dump(c["dump"]) for k, c in confs.items()}
-    # tier-only modules: constructed in one tier's configuration of a scenario and not in its others
-    mods = {k: {label for (kind, label) in items(Q) if kind in ("producers_", "filters_", "analyzers_")}
-            for k, Q in procs.items()}
-    tierOnly = {}
-    for (scen, tier) in confs:
-        common = set.intersection(*[mods[scen, t] for t in a.tiers])
-        tierOnly[scen, tier] = mods[scen, tier] - common
-        bad = sorted(label for label in tierOnly[scen, tier] if getattr(procs[scen, tier], label).type_() not in TIER_ONLY_TYPES)
-        if bad:
-            raise RuntimeError(f"{scen} {tier}: modules only in this tier that are not tier-only types: {bad}")
-    depAll = {scen: set().union(*[confs[scen, t]["dependent"] for t in a.tiers]) for scen in a.scenarios}
-    dep0 = depAll[base_scen]
+    dep0 = set(confs[base_scen, base_tier]["dependent"])
     shared = {k: v for k, v in items(P).items() if k[1] not in dep0}
+    procs = {}
     for (scen, tier), c in confs.items():
-        Q = procs[scen, tier]
+        Q = P if (scen, tier) == (base_scen, base_tier) else load_dump(c["dump"])
+        procs[scen, tier] = Q
         dep = set(c["dependent"])
         qi = items(Q)
-        mine = {k: v for k, v in qi.items() if k[1] not in dep and k[1] not in tierOnly[scen, tier]}
+        mine = {k: v for k, v in qi.items() if k[1] not in dep}
         if set(mine) != set(shared):
             raise RuntimeError(f"{scen} {tier}: shared content differs from {base_scen} {base_tier}: "
                                f"only here {sorted(k[1] for k in set(mine) - set(shared))}, "
@@ -227,27 +214,9 @@ def merge(a, confs):
             raise RuntimeError(f"{scen} {tier}: shared modules configured differently from {base_scen} {base_tier}: {bad}")
         if tier != a.tiers[0]:
             first = procs[scen, a.tiers[0]]
-            dep, dep1 = dep - tierOnly[scen, tier], set(confs[scen, a.tiers[0]]["dependent"]) - tierOnly[scen, a.tiers[0]]
             diff = sorted(label for label in dep if not same(getattr(Q, label), getattr(first, label)))
-            if dep != dep1 or diff:
+            if set(c["dependent"]) != set(confs[scen, a.tiers[0]]["dependent"]) or diff:
                 raise RuntimeError(f"{scen}: tier {tier} differs from tier {a.tiers[0]} outside its output: {diff}")
-
-    tierTask = {}
-    for tier in a.tiers:
-        added = []
-        for scen in a.scenarios:
-            for label in sorted(tierOnly[scen, tier]):
-                module = getattr(procs[scen, tier], label)
-                if label not in depAll[scen]:                     # scenario-independent: one module for all scenarios
-                    ref = getattr(procs[base_scen, tier], label, None)
-                    if ref is None or not same(module, ref):
-                        raise RuntimeError(f"{scen} {tier}: tier-only module {label} differs from {base_scen}'s")
-                if scen == base_scen and not hasattr(P, label):
-                    setattr(P, label, module.clone())
-                    added.append(getattr(P, label))
-        if added:
-            tierTask[tier] = cms.Task(*added)
-            setattr(P, f"smartPixelsTier{tier[0].upper()}{tier[1:]}Task", tierTask[tier])
 
     # nanoMetadata: one producer, each file keeps the strings of its own configuration
     meta, ownMeta = {}, {}
@@ -264,14 +233,14 @@ def merge(a, confs):
     renamed, keptLabels = {base_scen: {label: label for label in dep0}}, {}
     for scen in a.scenarios[1:]:
         Q = procs[scen, a.tiers[0]]
-        dep = depAll[scen]
+        dep = set(confs[scen, a.tiers[0]]["dependent"])
         rename = {label: scenario_label(label, scen) for label in dep}
         renamed[scen] = rename
         clones = []
         for label in sorted(dep):
             if hasattr(P, rename[label]):
                 raise RuntimeError(f"{scen}: the clone label {rename[label]} exists already")
-            module = getattr(next(procs[scen, t] for t in a.tiers if label in confs[scen, t]["dependent"]), label).clone()
+            module = getattr(Q, label).clone()
             _mapInputTags(module, rename)
             setattr(P, rename[label], module)
             clones.append(getattr(P, rename[label]))
@@ -295,10 +264,6 @@ def merge(a, confs):
                                              algo.expression.value())
     for scen in a.scenarios:
         keptLabels[scen] = table_labels(P, renamed[scen].values())
-    # the tables of tier-only modules, by the (scenario, tier) whose configuration has them
-    ownTierTables = {(scen, tier): table_labels(P, {renamed[scen].get(label, label) for label in tierOnly[scen, tier]})
-                     for (scen, tier) in confs}
-    allTierTables = set().union(*ownTierTables.values())
 
     # one output per (scenario, tier)
     template = getattr(P, OUTPUT)
@@ -314,8 +279,6 @@ def merge(a, confs):
                     fields[1] = rename[fields[1]]
                 cmds.append(f"{action} {'_'.join(fields)}")
             cmds += [f"drop *_{label}_*_*" for other in a.scenarios if other != scen for label in sorted(keptLabels[other])]
-            cmds += [f"drop *_{label}_*_*" for label in sorted(allTierTables - ownTierTables[scen, tier])
-                     if f"drop *_{label}_*_*" not in cmds]
             cmds += [f"drop nanoaodUniqueString_nanoMetadata_{key}_*" for key in sorted(set(meta) - ownMeta[scen, tier])]
             fileName = getattr(Q, OUTPUT).fileName.value()
             if (scen, tier) == (base_scen, base_tier):
@@ -324,9 +287,7 @@ def merge(a, confs):
             label = f"nano{tier[0].upper()}{tier[1:]}Scen{scen}Output"
             out = template.clone(fileName=cms.untracked.string(fileName), outputCommands=cms.untracked.vstring(*cmds))
             setattr(P, label, out)
-            tasks = ([getattr(P, f"smartPixelsScen{scen}Task")] if scen != base_scen else []) + \
-                ([tierTask[tier]] if tier in tierTask else [])
-            endpath = cms.EndPath(out, *tasks)
+            endpath = cms.EndPath(out, getattr(P, f"smartPixelsScen{scen}Task")) if scen != base_scen else cms.EndPath(out)
             setattr(P, label + "_step", endpath)
             P.schedule.append(endpath)
     return P, renamed
@@ -349,8 +310,8 @@ def main(argv=None):
     ap.add_argument("--refit-v3-payload", default=None,
                     help="the refit v3 payload manifest (FileInPath form) of every scenario of the job; default: the "
                          "producer's (smartPixelsNanoParams v3)")
-    ap.add_argument("--heads", default=None, help="the track heads' model directory (SPEC.md layout): the tagger tier "
-                    "carries the heads; default: no heads")
+    ap.add_argument("--heads", default=None, help="the track heads' model directory (SPEC.md layout): every tier carries "
+                    "the heads; default: no heads")
     ap.add_argument("-o", "--output", help="the merged configuration")
     ap.add_argument("--dump-one", nargs=3, metavar=("CFG", "DUMP", "JSON"), help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -363,8 +324,6 @@ def main(argv=None):
     if a.phys and not CAMPAIGNS[a.campaign]["miniaod"]:
         raise SystemExit(f"--phys reads MINIAOD products; campaign {a.campaign} has none (RECO+PAT in the job is not "
                          "part of this tool)")
-    if a.heads and "tagger" not in a.tiers:
-        raise SystemExit("--heads: the heads are a tagger-tier content; add --tiers tagger")
     os.makedirs(a.workdir, exist_ok=True)
     staged = []
     if a.heads:
