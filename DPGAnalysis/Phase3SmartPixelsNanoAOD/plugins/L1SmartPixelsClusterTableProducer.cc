@@ -97,6 +97,7 @@
 #include "Geometry/Records/interface/TrackerTopologyRcd.h"
 #include "Geometry/TrackerGeometryBuilder/interface/TrackerGeometry.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsParentMap.h"
+#include "DataFormats/Phase3SmartPixels/interface/SmartPixelsNanoPrecision.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsSurface.h"
 #include "SimDataFormats/Track/interface/SimTrackContainer.h"
 #include "SimDataFormats/TrackerDigiSimLink/interface/PixelDigiSimLink.h"
@@ -277,10 +278,11 @@ public:
     tab->addColumn<uint32_t>("detId", detId, "module rawId; join key to the refit hit table detId");
     tab->addColumn<uint16_t>("idxInDet", idxInDet,
                              "position of the cluster within its module; (detId, idxInDet) is a stable key");
-    tab->addColumn<float>("localX", localX, "cluster position, module-local x [cm]", bits(16));
+    namespace np = smartpixels::nanoprecision;
+    tab->addColumn<float>("localX", localX, "cluster position, module-local x [cm]", bits(np::kLocalPosition));
     tab->addColumn<float>("localY", localY,
                           "cluster position, module-local y [cm]; along z on TBPX, along the radius "
-                          "(pointing inward) on a disc", bits(16));
+                          "(pointing inward) on a disc", bits(np::kLocalPosition));
     tab->addColumn<float>("globalR", globalR,
                           "POSITION. Cylindrical radius of WHERE THE CLUSTER IS [cm], full float");
     tab->addColumn<float>("globalPhi", globalPhi,
@@ -290,7 +292,7 @@ public:
                           "centroid. Pairs with globalR and globalZ to give the full position. "
                           "Do NOT confuse with globalClusterPhi, which is a DIRECTION. Full float");
     tab->addColumn<float>("globalZ", globalZ,
-                          "POSITION. CMS global z of WHERE THE CLUSTER IS [cm]", bits(16));
+                          "POSITION. CMS global z of WHERE THE CLUSTER IS [cm]", bits(np::kGlobalZ));
     tab->addColumn<float>("globalClusterPhi", globalClusterPhi,
                           "DIRECTION. Azimuth of the SMART-PIXEL ML ANGLE ESTIMATE for this "
                           "cluster, rotated into CMS global coordinates [rad]. This is the "
@@ -329,10 +331,10 @@ public:
                                            "the real charge density");
     tab->addColumn<float>("charge", charge, "cluster charge [electrons] (SiPixelCluster::charge)", bits(10));
     tab->addColumn<float>("localCotAlpha", localCotAlpha,
-                          "SENSOR angle estimate, module-local cotAlpha (-999 if none)", bits(12));
+                          "SENSOR angle estimate, module-local cotAlpha (-999 if none)", bits(np::kAngle));
     tab->addColumn<float>("localCotBeta", localCotBeta,
                           "SENSOR angle estimate, cotBeta (signed; on a disc the sign flips with the module "
-                          "facing, use globalClusterCotTheta to compare directions)", bits(12));
+                          "facing, use globalClusterCotTheta to compare directions)", bits(np::kAngle));
     tab->addColumn<float>("sigAlpha", sigAlpha, "angle-estimator resolution of localCotAlpha (a sigma of cotAlpha, dimensionless)", bits(10));
     tab->addColumn<float>("sigBeta", sigBeta, "angle-estimator resolution of localCotBeta (a sigma of cotBeta, dimensionless)", bits(10));
     tab->addColumn<uint8_t>("hasAlpha", hasAlpha,
@@ -365,8 +367,8 @@ public:
                             "TRUTH-ONLY: dominant TP phi AT PRODUCTION, 12 bits; for projections use L1TTP[tpIdx]", bits(12));
       tab->addColumn<float>("tpLocalCotAlpha", tpLocalCotAlpha,
                             "TRUTH-ONLY: TRUE incidence cotAlpha at this module (helix-propagated), "
-                            "i.e. what the sensor is trying to measure", bits(12));
-      tab->addColumn<float>("tpLocalCotBeta", tpLocalCotBeta, "TRUTH-ONLY: true incidence cotBeta", bits(12));
+                            "i.e. what the sensor is trying to measure", bits(np::kAngle));
+      tab->addColumn<float>("tpLocalCotBeta", tpLocalCotBeta, "TRUTH-ONLY: true incidence cotBeta", bits(np::kAngle));
       tab->addColumn<float>("tpGlobalClusterPhi", tpGlobalClusterPhi,
                             "TRUTH-ONLY: true direction, global phi [rad]", bits(16));
       tab->addColumn<float>("tpGlobalClusterCotTheta", tpGlobalClusterCotTheta,

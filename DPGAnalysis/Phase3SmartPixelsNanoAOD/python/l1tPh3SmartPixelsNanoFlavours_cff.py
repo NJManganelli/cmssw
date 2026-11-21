@@ -92,6 +92,14 @@ def _validateComposition(st):
     if mask and mask != PASSTHROUGH_MASK and not modeTag:
         raise RuntimeError(f"SmartPixels nano: the mask tag @SPActiveLayers{mask} needs a mode tag "
                            f"(e.g. @SPSeedlessRefit); only @SPActiveLayers{PASSTHROUGH_MASK} stands alone")
+    if getattr(st, "quantForm", None) is not None and st.quantForm.value():
+        if not st.variant.value():
+            raise RuntimeError("SmartPixels nano: the quantization-scenario track sets need a seedless refit v3 "
+                               "variant (@SPSeedlessRefitV3 and a mask tag)")
+        if list(st.quantHeadsPending):
+            raise RuntimeError(f"SmartPixels nano: no heads for {list(st.quantHeadsPending)}: set "
+                               "smartPixelsNanoParams(process, quantHeadsDir=...) or list them in headsAbsent "
+                               "(the physicist's word per production)")
     if "SPTrk" in addOns and not st.variant.value():
         raise RuntimeError("SmartPixels nano: @SPTrk needs a SmartPixels variant: compose a mode tag "
                            f"and a mask tag, or @SPActiveLayers{PASSTHROUGH_MASK} for the passthrough control")
@@ -272,6 +280,107 @@ def useSPSeedlessRefitV3(process):
     return _useModeTag(process, "SPSeedlessRefitV3")
 
 
+# The quantization scenarios stored simultaneously (doc-archive/four-variant-embedding/PLAN.md): per collection
+# of the wired seedless v3 variant, a track set of each trunc quantization scenario (truncfloat, trunc4744,
+# trunc4444) beside the canonical notruncfloat set, and the heads of all four. Tracks and heads only. Two forms:
+#   @SPQuantTrackSetsSlim  per set: the track table, its refit summary without the TRUTH-ONLY cluster-majority
+#                          match, the ten hit aggregates as track columns, l1TrackIdx, the track -> accepted-cluster
+#                          links, the heads table
+#   @SPQuantTrackSetsFull  per set: as the canonical set (per-hit refit table with range flags, stub links, the
+#                          otlink truth copies), and the heads table
+# Settings (smartPixelsNanoParams): quantCollections (default prompt and ext), quantHeadsDir (the model directory,
+# quantHeadModelFile), quantHeadsFlat, headsAbsent ("<prompt|ext>:<mask>:<quantization scenario>" entries that get
+# no heads table, named in nanoMetadata smartPixelsHeadsAbsent), quantTestOutputs (TEST ONLY: the emulator's
+# per-cluster integer tables and the heads' inputs), quantStartRadius (default True: the start-radius head
+# <modelDir>/SmartPixels/<collection>/<mask>/<scenario>/start_radius.json in every heads table).
+QUANT_TAGS = {"SPQuantTrackSetsSlim": "slim", "SPQuantTrackSetsFull": "full"}
+QUANT_COLLECTIONS = ("prompt", "ext")
+_QUANT_KEYS = ("quantCollections", "quantHeadsDir", "quantHeadsFlat", "headsAbsent", "quantTestOutputs", "quantStartRadius")
+
+
+def _quantState(st):
+    if not hasattr(st, "quantForm"):
+        st.quantForm = cms.string("")
+        st.quantCollections = cms.vstring(*QUANT_COLLECTIONS)
+        st.quantHeadsDir = cms.string("")
+        st.quantHeadsFlat = cms.bool(False)
+        st.headsAbsent = cms.vstring()
+        st.quantTestOutputs = cms.bool(False)
+        st.quantSlimLabels = cms.vstring()
+        st.quantHeadsPending = cms.vstring()
+        st.quantStartRadius = cms.bool(True)
+    return st
+
+
+def _put(process, label, module):
+    """Add a module, or give an existing one the new module's parameters (every reconcile re-derives them)."""
+    if not hasattr(process, label):
+        setattr(process, label, module)
+    else:
+        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import _copyParameters
+        _copyParameters(getattr(process, label), module)
+    return label
+
+
+def _useQuantTag(process, tag):
+    st = _quantState(_begin(process, tag))
+    form = QUANT_TAGS[tag]
+    if st.quantForm.value() and st.quantForm.value() != form:
+        raise RuntimeError(f"SmartPixels nano: two track-set forms, {st.quantForm.value()} and {form}; compose one")
+    st.quantForm = form
+    return _reconcile(process)
+
+
+def useSPQuantTrackSetsSlim(process):
+    """@SPQuantTrackSetsSlim: the trunc quantization scenarios' slim track sets and the heads of all four."""
+    return _useQuantTag(process, "SPQuantTrackSetsSlim")
+
+
+def useSPQuantTrackSetsFull(process):
+    """@SPQuantTrackSetsFull: the trunc quantization scenarios' full track sets and the heads of all four."""
+    return _useQuantTag(process, "SPQuantTrackSetsFull")
+
+
+def quantHeadModelFile(modelDir, coll, side, mask, scenario, window, head, flat=False):
+    """<modelDir>/SmartPixels/<prompt|ext>/<mask>/<quantization scenario>/<window>/<head>.json (SmartPixels) or
+    <modelDir>/OT/<prompt|ext>/IIII/<window>/<head>.json (OT, no quantization level); flat: the levels joined by _."""
+    parts = [coll, side, mask] + ([scenario] if coll == "SmartPixels" else []) + [window, f"{head}.json"]
+    return f"{modelDir}/{'_'.join(parts)}" if flat else f"{modelDir}/{'/'.join(parts)}"
+
+
+def quantHeadsModule(process, label, side, mask, scenario, tableName, spTables, hitTable, headsDir, flat=False,
+                     writeFeatures=False, startRadius=False):
+    """The heads table of one quantization scenario's track set: the models of quantHeadModelFile under headsDir,
+    their MANIFEST.json, input definition "hitsum" (inputs 25-27 and 32-38 from the refit-hit table, or from the slim
+    set's track columns when hitTable is None). Returns the label."""
+    from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import l1tSmartPixelsTrackHeadsTable
+    sched = _scheduled(process)
+    ot, otTruth = (("l1tTracksTable", "l1tTracksTruthTable") if side == "prompt"
+                   else ("l1tExtTracksTable", "l1tExtTracksTruthTable"))
+    for t in (ot, otTruth):
+        if t not in sched:
+            raise RuntimeError(f"the quantization-scenario heads read {t}, which this job does not schedule")
+
+    def key(w, h):
+        return quantHeadModelFile("", "SmartPixels", side, mask, scenario, w, h, False)[1:]
+    return _put(process, label, l1tSmartPixelsTrackHeadsTable.clone(
+        collection="SmartPixels", tableName=tableName, columnPrefix="head_",
+        otTables=cms.VInputTag(cms.InputTag(ot), cms.InputTag(otTruth)),
+        spTables=cms.VInputTag(*spTables), aggregates="trackColumns" if hitTable is None else "hitTable",
+        hitTable=hitTable if hitTable is not None else cms.InputTag(""), inputDefinition="hitsum",
+        writeFeatures=writeFeatures,
+        startRadius=cms.PSet(
+            file=cms.string(quantHeadModelFile(headsDir, "SmartPixels", side, mask, scenario, "", "start_radius", flat)
+                            .replace("//", "/").replace("__", "_") if startRadius else ""),
+            manifestKey=cms.string(f"SmartPixels/{side}/{mask}/{scenario}/start_radius.json"),
+            mask=cms.string(mask)),
+        modelManifest=f"{headsDir}/MANIFEST.json",
+        heads=cms.VPSet(*[cms.PSet(name=cms.string(h), output=cms.string(out), models=cms.VPSet(
+            *[cms.PSet(window=cms.string(w), manifestKey=cms.string(key(w, h)),
+                       file=cms.string(quantHeadModelFile(headsDir, "SmartPixels", side, mask, scenario, w, h, flat)))
+              for w in ("prompt", "displaced")])) for h, out in TRACK_HEADS])))
+
+
 # The tagger pseudo-nano tier (the physicist's sign-off, 2026-10-21): a named tier that keeps every track,
 # refit, jet, PF/Puppi, GT, generator and remaining table and drops only the bulk truth/cluster/stub tables
 # below. The canonical tiers keep everything; the truth the tagger needs travels with the tracks (otTp*,
@@ -329,6 +438,9 @@ def addSmartPixelsTrackHeads(process, modelDir, heads=TRACK_HEADS, columnPrefix=
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import l1tSmartPixelsTrackHeadsTable
     st = _state(process)
     sched = _scheduled(process)
+    if getattr(st, "quantForm", None) is not None and st.quantForm.value() and "ext" in st.quantCollections:
+        raise RuntimeError("addSmartPixelsTrackHeads would write the head_ columns of L1TSmartPixelsExtTrack, which the "
+                           "quantization-scenario track sets (@SPQuantTrackSets*) already write")
 
     def models(coll, mask, windows):
         return [cms.PSet(name=cms.string(h), output=cms.string(out), models=cms.VPSet(
@@ -433,9 +545,33 @@ def smartPixelsNanoParams(process, **params):
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         SEEDLESSREFIT_DEFAULTS, _resolveSeedlessRefitConfig, _resolveTrackInputMode)
     st = _state(process)
-    unknown = set(params) - set(_POSTURE_KEYS) - set(_INPUT_KEYS) - set(SEEDLESSREFIT_DEFAULTS) - {"v3"}
+    unknown = set(params) - set(_POSTURE_KEYS) - set(_INPUT_KEYS) - set(SEEDLESSREFIT_DEFAULTS) - {"v3"} - set(_QUANT_KEYS)
     if unknown:
         raise ValueError(f"smartPixelsNanoParams: unknown setting(s) {sorted(unknown)}")
+    if any(k in params for k in _QUANT_KEYS):
+        _quantState(st)
+        if "quantCollections" in params:
+            bad = [c for c in params["quantCollections"] if c not in QUANT_COLLECTIONS]
+            if bad or not params["quantCollections"]:
+                raise ValueError(f"smartPixelsNanoParams: quantCollections {params['quantCollections']} must be a "
+                                 f"non-empty subset of {QUANT_COLLECTIONS}")
+            st.quantCollections = cms.vstring(*params["quantCollections"])
+        if "quantHeadsDir" in params:
+            st.quantHeadsDir = str(params["quantHeadsDir"])
+        if "quantHeadsFlat" in params:
+            st.quantHeadsFlat = bool(params["quantHeadsFlat"])
+        if "headsAbsent" in params:
+            from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import QUANT_SCENARIOS
+            for e in params["headsAbsent"]:
+                side, mask, q = (e.split(":") + ["", "", ""])[:3]
+                if side not in QUANT_COLLECTIONS or mask not in MASKS or q not in QUANT_SCENARIOS:
+                    raise ValueError(f"smartPixelsNanoParams: headsAbsent entry {e!r} is not "
+                                     f"<prompt|ext>:<mask>:<quantization scenario>")
+            st.headsAbsent = cms.vstring(*params["headsAbsent"])
+        if "quantTestOutputs" in params:
+            st.quantTestOutputs = bool(params["quantTestOutputs"])
+        if "quantStartRadius" in params:
+            st.quantStartRadius = bool(params["quantStartRadius"])
     if "inputHasMiniAOD" in params:
         st._inputHasMiniAOD = bool(params["inputHasMiniAOD"])
     if "trackInputMode" in params:
@@ -500,6 +636,8 @@ def _reconcile(process):
     variant = _wiredVariant(st)
     _configureSmartPixelsTracks(process, st, variant, sched)
     _configureModeTables(process, variant, sched)
+    _configureQuantTrackSets(process, st, variant, sched)
+    sched = _scheduled(process)
     _configureStubLinks(process, st, variant, sched)
     if _CLUSTER_TABLE in sched:
         _ensureRecHits(process, st)
@@ -529,8 +667,9 @@ def _configureLinkedTruth(process, sched):
     SmartPixels track table (canonical and coexist) copies its OT track's TP truth (otTp*, the otlink
     convention) when the OT truth table is in the job, and every refit hit table carries the selected
     cluster's tpIdx (selTpIdx) when the cluster table has its truth columns."""
+    slim = set(_state(process).quantSlimLabels) if hasattr(_state(process), "quantSlimLabels") else set()
     for label, module in process.producers_().items():
-        if label not in sched:
+        if label not in sched or label in slim:
             continue
         if module.type_() == "L1SmartPixelsOTTrackLinkTableProducer":
             truth = _OT_TRUTH_TABLES.get(module.otTrackTableName.value())
@@ -655,6 +794,136 @@ def _configureModeTables(process, variant, sched):
         module = getattr(process, label)
         module.trackTableName = spName if spLabel in sched else ""
         module.clusterTableName = "L1TSmartPixelsCluster" if _CLUSTER_TABLE in sched else ""
+
+
+def _configureQuantTrackSets(process, st, variant, sched):
+    """The trunc quantization scenarios' track sets and the heads of all four (@SPQuantTrackSetsSlim / Full), for
+    each collection of quantCollections; re-derived on every reconcile (deriveQuantVariantProducer)."""
+    if not hasattr(st, "quantForm") or not st.quantForm.value():
+        return
+    if variant is None:
+        return  # the mask tag may come later; _validateComposition refuses a job that never wires one
+    if variant[0] != "seedlessRefitV3":
+        raise RuntimeError(f"@SPQuantTrackSets{st.quantForm.value().capitalize()} needs the seedless refit v3 "
+                           f"(@SPSeedlessRefitV3), not {variant[0]}")
+    sched = _scheduled(process)  # the mode tables of this reconcile are in it
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
+        QUANT_PAYLOAD_MANIFEST, QUANT_QUANTIZED_SCENARIOS, QUANT_SCENARIOS, QUANT_TRUNC_SCENARIOS,
+        deriveQuantVariantProducer, ensureSmartPixelsOutputs, quantScenarioSuffix)
+    from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import (
+        l1tPh3SmartPixelsTracksTable, l1tPh3ExtSmartPixelsTracksTable, l1tPh3SmartPixelsOTTrackLinkTable,
+        l1tPh3SmartPixelsRefitTable, l1tPh3SmartPixelsTrackClusterLinkTable, l1tPh3TrackStubLinkTable)
+    if _CLUSTER_TABLE in sched and getattr(getattr(process, _CLUSTER_TABLE), "closurePrecision", cms.bool(False)).value():
+        raise RuntimeError("the quantization scenarios read the cluster table's stored precision; its TEST-ONLY "
+                           "closurePrecision would break the Python's reproduction silently")
+    slim = st.quantForm.value() == "slim"
+    mask = variant[1].replace("1", "A").replace("0", "I")
+    emulator = ensureSmartPixelsOutputs(process, st.quantTestOutputs.value())
+    if st.quantTestOutputs.value():
+        # the TEST-ONLY cluster tables go to the study tier only (an earlier reconcile may have kept them before
+        # @SPTaggerTier came)
+        keep = "keep nanoaodFlatTable_spixSmartPixelsOutputs_*_*"
+        for module in process.outputModules_().values():
+            if module.type_() != "NanoAODOutputModule":
+                continue
+            cmds = [c for c in module.outputCommands if c != keep]
+            module.outputCommands = cms.untracked.vstring(*(cmds if st.tier.value() else cmds + [keep]))
+    absent = set(st.headsAbsent)
+    headsDir, flat = st.quantHeadsDir.value(), st.quantHeadsFlat.value()
+    slimLabels, added = [], []
+
+    pending = []
+
+    def heads(side, scenario, label, tableName, spTables, hitTable):
+        if f"{side}:{mask}:{scenario}" in absent:
+            if hasattr(process, label):
+                raise RuntimeError(f"headsAbsent names {side}:{mask}:{scenario}, whose heads table {label} exists: "
+                                   "set headsAbsent before quantHeadsDir")
+            return None
+        if not headsDir:
+            pending.append(f"{side}:{mask}:{scenario}")  # quantHeadsDir usually comes in --customise_commands
+            return None
+        return quantHeadsModule(process, label, side, mask, scenario, tableName, spTables, hitTable, headsDir, flat,
+                                writeFeatures=st.quantTestOutputs.value(), startRadius=st.quantStartRadius.value())
+
+    # a collection taken out by a later quantCollections setting loses its modules again
+    for side in set(QUANT_COLLECTIONS) - set(st.quantCollections):
+        ext = "Ext" if side == "ext" else ""
+        gone = [f"l1tPh3{ext}SmartPixelsHeadsNotruncfloatTable"]
+        for q in QUANT_TRUNC_SCENARIOS:
+            Q = quantScenarioSuffix(q)
+            gone += [_spLabels(variant)[side] + Q] + [f"l1tPh3{ext}SmartPixels{kind}{Q}Table" for kind in (
+                "Tracks", "OTTrackLink", "Refit", "TrackClusterLink", "TrackStubLink", "Heads")]
+        for label in gone:
+            if hasattr(process, label):
+                # out of the named task first: deleting a module a nested task holds replaces that task in the nano
+                # task by an anonymous copy, and later additions to the named task would not be scheduled
+                if hasattr(process, "p3L1SmartPixelsQuantTask"):
+                    process.p3L1SmartPixelsQuantTask.remove(getattr(process, label))
+                delattr(process, label)
+    for side in st.quantCollections:
+        ext = "Ext" if side == "ext" else ""
+        canonical = _spLabels(variant)[side]
+        spLabel, spName = _SP_TABLES[side]
+        refitLabel = f"l1tPh3{ext}SmartPixelsRefitTable"
+        if spLabel not in sched or refitLabel not in sched or _OT_TABLES[side][0] not in sched:
+            raise RuntimeError(f"the quantization scenarios need the canonical {side} tables ({spLabel}, {refitLabel}, "
+                               f"{_OT_TABLES[side][0]}) in the job")
+        # the canonical notruncfloat set's heads (the enlarged replay-trained models)
+        h = heads(side, "notruncfloat", f"l1tPh3{ext}SmartPixelsHeadsNotruncfloatTable", spName,
+                  [cms.InputTag(spLabel), cms.InputTag(refitLabel, "trk")], cms.InputTag(refitLabel, "hit"))
+        if h is not None:
+            added.append(h)
+        for q in QUANT_TRUNC_SCENARIOS:
+            Q = quantScenarioSuffix(q)
+            prod = deriveQuantVariantProducer(process, canonical, q)
+            tracks = cms.InputTag(prod, "Level1TTTracks")
+            tname = f"{spName}{Q}"
+            template = l1tPh3ExtSmartPixelsTracksTable if side == "ext" else l1tPh3SmartPixelsTracksTable
+            tlabel = f"l1tPh3{ext}SmartPixelsTracks{Q}Table"
+            _put(process, tlabel, template.clone(
+                src=tracks, name=tname,
+                doc=(f"L1T Phase-3 SmartPixels {'Extended ' if ext else ''}Tracks, quantization scenario {q} "
+                     f"({QUANT_SCENARIOS[q]}): refitted on emulated sensor outputs (clusters with angle truth carry the "
+                     f"true angle plus a network residual)")))
+            linkLabel = f"l1tPh3{ext}SmartPixelsOTTrackLink{Q}Table"
+            _put(process, linkLabel, l1tPh3SmartPixelsOTTrackLinkTable.clone(
+                src=tracks, otTracks=cms.InputTag(_OT_TRACKS[side], "Level1TTTracks"), trackTableName=tname,
+                otTrackTableName=_OT_TABLES[side][1]))
+            rlabel = f"l1tPh3{ext}SmartPixelsRefit{Q}Table"
+            _put(process, rlabel, l1tPh3SmartPixelsRefitTable.clone(
+                tracks=tracks, sidecar=tracks, trackTableName=tname, hitTableName=f"L1TSmartPixels{ext}RefitHit{Q}",
+                clusterTableName="L1TSmartPixelsCluster" if (_CLUSTER_TABLE in sched and not slim) else "",
+                form="slim" if slim else "full", rangeFlagColumns=(not slim and q in QUANT_QUANTIZED_SCENARIOS)))
+            labels = [prod, tlabel, linkLabel, rlabel]
+            if slim:
+                slimLabels += [linkLabel, rlabel]
+            if _CLUSTER_TABLE in sched:
+                clabel = f"l1tPh3{ext}SmartPixelsTrackClusterLink{Q}Table"
+                _put(process, clabel, l1tPh3SmartPixelsTrackClusterLinkTable.clone(
+                    tracks=tracks, sidecar=tracks, linkTableName=f"{tname}Cluster", trackTableName=tname))
+                labels.append(clabel)
+            if not slim and _OT_STUB_TABLE in sched:
+                slabel = f"l1tPh3{ext}SmartPixelsTrackStubLink{Q}Table"
+                _put(process, slabel, l1tPh3TrackStubLinkTable.clone(
+                    tracks=tracks, linkTableName=f"{tname}Stub", trackTableName=tname))
+                labels.append(slabel)
+            h = heads(side, q, f"l1tPh3{ext}SmartPixelsHeads{Q}Table", tname,
+                      [cms.InputTag(tlabel), cms.InputTag(rlabel, "trk")], None if slim else cms.InputTag(rlabel, "hit"))
+            if h is not None:
+                labels.append(h)
+            added += labels
+    _addToNano(process, "p3L1SmartPixelsQuantTask", added + [emulator.label_()])
+    st.quantSlimLabels = cms.vstring(*slimLabels)
+    st.quantHeadsPending = cms.vstring(*pending)
+    strings = getattr(getattr(process, "nanoMetadata", None), "strings", None)
+    if strings is not None:
+        strings.smartPixelsQuantScenarios = cms.string(
+            f"{' '.join(QUANT_SCENARIOS)}; {st.quantForm.value()} track sets of {', '.join(st.quantCollections)}; "
+            f"payload {QUANT_PAYLOAD_MANIFEST}; the trunc scenarios' clusters with angle truth carry the true angle "
+            f"plus a full-MLP network residual (others the CNN stand-in angle), every emulator input at the nano's "
+            f"stored precision")
+        strings.smartPixelsHeadsAbsent = cms.string(",".join(sorted(absent)) or "none")
 
 
 def _configureStubLinks(process, st, variant, sched):

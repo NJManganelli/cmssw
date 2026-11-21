@@ -87,7 +87,23 @@ public:
   bool satAlpha() const { return angleFlags_ & kSatAlpha; }
   bool satBeta() const { return angleFlags_ & kSatBeta; }
   void setSaturation(bool satA, bool satB) {
-    angleFlags_ = static_cast<uint8_t>((satA ? kSatAlpha : 0) | (satB ? kSatBeta : 0));
+    angleFlags_ = static_cast<uint8_t>((angleFlags_ & ~(kSatAlpha | kSatBeta)) | (satA ? kSatAlpha : 0) |
+                                       (satB ? kSatBeta : 0));
+  }
+
+  // The quantization scenarios' sensor outputs (SmartPixelsOutputEmulator): an angle sent as the underflow (-1) or
+  // overflow (+1) code of its range, whose value is then the range edge, not a measurement; and a cluster the
+  // sensor does not send (the cap of three per sub-area), kept in the collection so that indices stay aligned.
+  int rangeFlagAlpha() const { return (angleFlags_ & kUnderAlpha) ? -1 : (angleFlags_ & kOverAlpha) ? 1 : 0; }
+  int rangeFlagBeta() const { return (angleFlags_ & kUnderBeta) ? -1 : (angleFlags_ & kOverBeta) ? 1 : 0; }
+  bool notSent() const { return angleFlags_ & kNotSent; }
+  void setRangeFlags(int flagAlpha, int flagBeta) {
+    angleFlags_ = static_cast<uint8_t>((angleFlags_ & ~(kUnderAlpha | kOverAlpha | kUnderBeta | kOverBeta)) |
+                                       (flagAlpha < 0 ? kUnderAlpha : flagAlpha > 0 ? kOverAlpha : 0) |
+                                       (flagBeta < 0 ? kUnderBeta : flagBeta > 0 ? kOverBeta : 0));
+  }
+  void setNotSent(bool notSent) {
+    angleFlags_ = static_cast<uint8_t>((angleFlags_ & ~kNotSent) | (notSent ? kNotSent : 0));
   }
 
   void setAngles(float cotAlpha, float cotBeta, float sigAlpha, float sigBeta, bool hasA, bool hasB) {
@@ -110,7 +126,8 @@ private:
   float cotAlpha_ = -999.f, cotBeta_ = -999.f;
   float sigAlpha_ = -999.f, sigBeta_ = -999.f;
   bool hasAlpha_ = false, hasBeta_ = false;
-  static constexpr uint8_t kSatAlpha = 1, kSatBeta = 2;
+  static constexpr uint8_t kSatAlpha = 1, kSatBeta = 2, kUnderAlpha = 4, kOverAlpha = 8, kUnderBeta = 16,
+                           kOverBeta = 32, kNotSent = 64;
   uint8_t angleFlags_ = 0;
 };
 
