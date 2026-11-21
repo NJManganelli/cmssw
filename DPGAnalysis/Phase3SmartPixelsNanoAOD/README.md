@@ -116,7 +116,9 @@ physicist, 2026-10-25), safe while the rebuilt collection equals the stored one.
 CMSSW_14_0_9 and CMSSW_17_0_0_pre4, and its configuration differs only under the heavy-ion, ppRef, UPC and oxygen
 modifiers. Checked on 10 events of the Phase2Spring24 TTbar: every column bit-identical to the job without the
 link, and the link columns filled. Repeat that check on a new sample family. Use it only on inputs with MINIAOD
-products: the configuration does not inspect the input.
+products: the configuration does not inspect the input. Equal content is not equal identity: the stored
+`packedGenParticles` refer to their mothers in the stored collection, so the regular nano's `mergedGenParticles`
+(particle level, HTXS), which follows those references, reads the stored `prunedGenParticles`.
 
 ### Phase2Spring24 inputs (CMSSW_17; `customiseSpring24Inputs`)
 
@@ -126,7 +128,14 @@ geometry and era, the same conditions, and no `nano_l1_hlt`, because the input c
 tables read it. `customiseSpring24Inputs` applies the input fixes:
 - the stored `l1tTrackerMuons_l1tTkMuonsGmt*` products are dropped on input, keeping their descendants. Their class
   changed (`TrackerMuon::muRef_` now refers to `l1t::SAMuon`), so reading them fails; the L1 emulation remakes them;
-- `rebuildGenPruningMaps` runs when the job has the generator link.
+- `rebuildGenPruningMaps` runs when the job has the generator link;
+- with `@PHYS`, which reads the input's MINIAOD, two quantities that MINIAOD embeds only from CMSSW_14_2 are computed
+  in the job (without them the job stops at the first event):
+  - the boosted DeepTau ID of `boostedTau` (`byBoostedDeepTau20161718v2p0*`): rerun on the stored
+    `slimmedTausBoosted` with the stock `nanoAOD_addBoostedTauIds`, as the stock nano does for older Run-3 MINIAOD
+    (era modifier `run3_nanoAOD_pre142X`);
+  - the Puppi-jet pileup ID of `Jet` `puIdDisc` (`pileupJetIdPuppi:fullDiscriminant`): the stock `pileupJetIdPuppi`
+    on the stored `slimmedJetsPuppi` with the stored Puppi weights, under the MINIAOD label.
 
 ```bash
 SPRING24="--conditions auto:phase2_realistic_T35 --geometry ExtendedRun4D110 --era Phase2C17I13M9 \

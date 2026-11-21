@@ -358,6 +358,9 @@ def rebuildGenPruningMaps(process):
     heavy-ion, ppRef, UPC and oxygen modifiers, which Phase-2 eras do not use. Validated on 10 events of the
     Phase2Spring24 TTbar (CMSSW_17_0_0_pre4): every nano column bit-identical to the job without the link, the link
     columns filled. Repeat that check on a new sample family.
+    Equal content is not equal identity: the stored packedGenParticles' mother references point into the STORED
+    collection. The regular nano's mergedGenParticles (particle level, HTXS) follows them into its pruned input
+    ("map::at" at the first event otherwise), so it reads the stored collection, as in a job without the rebuild.
 
     ONLY for inputs WITH MINIAOD products (on the others use produceMiniAODGenInputs): the configuration never
     reads the input file, so the caller states the input kind (the generators: --campaign spring24).
@@ -377,6 +380,8 @@ def rebuildGenPruningMaps(process):
     process.smartPixelsGenPruningMapsTask = cms.Task(process.prunedGenParticlesWithStatusOne,
                                                      process.prunedGenParticles)
     process.l1tPh2NanoTask.add(process.smartPixelsGenPruningMapsTask)
+    if hasattr(process, "mergedGenParticles"):
+        process.mergedGenParticles.inputPruned = cms.InputTag("prunedGenParticles", "", "@skipCurrentProcess")
     return process
 
 
@@ -389,7 +394,14 @@ def customiseSpring24Inputs(process):
       - the stored l1tTrackerMuons_l1tTkMuonsGmt* products are dropped on input, keeping their descendants: their
         class changed since CMSSW_14_0_9 (TrackerMuon::muRef_ now refers to l1t::SAMuon), so reading them fails
         (FatalRootError at the first event); the L1 emulation remakes them. An input product, not a tier table;
-      - the TrackingParticle table's generator link, when the job has it: rebuildGenPruningMaps.
+      - the TrackingParticle table's generator link, when the job has it: rebuildGenPruningMaps;
+      - with the regular nano (@PHYS) reading the input's MINIAOD, two quantities MINIAOD embeds only from
+        CMSSW_14_2 are computed in the job (without them it stops at the first event):
+          the boosted DeepTau ID (byBoostedDeepTau20161718v2p0*), on which the boosted-tau table selects and fills:
+          rerun on the stored slimmedTausBoosted with the stock nano's function, as the stock nano does for older
+          Run-3 MINIAOD (era modifier run3_nanoAOD_pre142X);
+          the Puppi-jet pileup ID (Jet puIdDisc = userFloat pileupJetIdPuppi:fullDiscriminant): the stock
+          pileupJetIdPuppi, as MINIAOD runs it, on the stored slimmedJetsPuppi with the stored Puppi weights.
     The July standalone configuration's other two fixes (hcaltpdigi_cff; the cluster associator's sim links) are
     not needed in a cmsDriver NANO job: without hcaltpdigi_cff every column is bit-identical.
     The configuration never reads the input file: calling this function states that the input is a Phase2Spring24
@@ -405,6 +417,21 @@ def customiseSpring24Inputs(process):
     tp = getattr(process, "l1tTrackingParticleTable", None)
     if tp is not None and tp.doGen.value():
         rebuildGenPruningMaps(process)
+    # the regular nano reads these from the input when the job does not make them itself (no PAT in the job)
+    if hasattr(process, "boostedTauTask") and not hasattr(process, "slimmedTausBoosted"):
+        from PhysicsTools.NanoAOD.nano_cff import nanoAOD_addBoostedTauIds
+        nanoAOD_addBoostedTauIds(process, ["boostedDeepTauRunIIv2p0"])
+    if hasattr(process, "jetPuppiTask") and not hasattr(process, "pileupJetIdPuppi"):
+        from CommonTools.PileupAlgos.Puppi_cff import puppi
+        from RecoJets.JetProducers.PileupJetID_cfi import pileupJetIdPuppi
+        process.packedpuppiSpring24 = puppi.clone(useExistingWeights=True, candName="packedPFCandidates",
+                                                  vertexName="offlineSlimmedPrimaryVertices")
+        # the MINIAOD label: the userFloat name is the InputTag "pileupJetIdPuppi:fullDiscriminant"
+        process.pileupJetIdPuppi = pileupJetIdPuppi.clone(
+            jets="slimmedJetsPuppi", srcConstituentWeights="packedpuppiSpring24", vertexes="offlineSlimmedPrimaryVertices",
+            inputIsCorrected=True, applyJec=False)
+        process.updatedJetsPuppi.userData.userFloats.src.append(cms.InputTag("pileupJetIdPuppi", "fullDiscriminant"))
+        process.jetPuppiTask.add(process.packedpuppiSpring24, process.pileupJetIdPuppi)
     return process
 
 
