@@ -374,7 +374,10 @@ def _applySeedlessRefitConfig(module, resolved, preset="v2"):
       angleUse=cms.vstring(*v3["angleUse"]),
       angleSteps=cms.string(v3["angleSteps"]),
       knownBad=cms.string(v3["knownBad"]),
-      closureDumpFile=cms.string(v3["closureDumpFile"]))
+      closureDumpFile=cms.string(v3["closureDumpFile"]),
+      quantScenario=cms.string(""),
+      quantPayloadManifest=cms.string(""),
+      rangeGroupInputTag=cms.InputTag(""))
   module.seedlessRefitWindowRPhi = cms.vdouble(*resolved["windowRPhi"])
   module.seedlessRefitWindowZ = cms.vdouble(*resolved["windowZ"])
   module.seedlessRefitWindowDiscRPhi = cms.vdouble(*resolved["windowDiscRPhi"])
@@ -396,6 +399,7 @@ def _applySeedlessRefitConfig(module, resolved, preset="v2"):
   # pixelavAngleSet now configures the UPSTREAM SmartPixelsRecHitProducer (the
   # single source of the angle); the refit just reads its output.
   module.smartPixelsRecHitInputTag = cms.InputTag("spixSmartPixelsRecHits")
+  module.smartPixelsRecHitTruthInputTag = cms.InputTag("spixSmartPixelsRecHits")
   # RESERVED, not consumed by Tier-2: passed through so future ASIC-efficiency
   # wiring is drop-in. Non-empty triggers a LogWarning in the producer ctor.
   module.seedlessRefitBdtModel = cms.string(resolved["bdtModel"])
@@ -473,6 +477,98 @@ def addSmartPixelsTrackProducerVariants(process, variants=None, correctionSet=DE
                                  discScope=seedlessRefitResolved["discScope"])
 
   return process, modules
+
+
+# The quantization scenarios (the physicist's names, 2026-11-20; the Python registry key in eval_refitq/spixbits of
+# ngtagger-train): what the SmartPixels sensor sends. notruncfloat is the canonical chain, unchanged; the three trunc
+# scenarios get their sensor outputs from one SmartPixelsOutputEmulator (spixSmartPixelsOutputs) and their own refit
+# producers, derived from the canonical producer (deriveQuantVariantProducer). Tracks and heads only: PF, PUPPI,
+# jets, vertices and GT read the canonical tracks.
+QUANT_SCENARIOS = {"notruncfloat": "implemented_now", "truncfloat": "network_float", "trunc4744": "up_y_7b",
+                   "trunc4444": "alloc_4444"}
+QUANT_TRUNC_SCENARIOS = ("truncfloat", "trunc4744", "trunc4444")
+QUANT_QUANTIZED_SCENARIOS = ("trunc4744", "trunc4444")
+QUANT_PAYLOAD_MANIFEST = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v1/manifest.json"
+QUANT_EMULATOR_LABEL = "spixSmartPixelsOutputs"
+# the variant producers differ from the canonical one in these keys only (anything else is a configuration error)
+QUANT_VARIANT_KEYS = ("smartPixelsRecHitInputTag", "smartPixelsRecHitTruthInputTag",
+                      "seedlessRefitV3.quantScenario", "seedlessRefitV3.quantPayloadManifest",
+                      "seedlessRefitV3.rangeGroupInputTag", "seedlessRefitV3.closureDumpFile")
+
+
+def quantScenarioSuffix(scenario):
+  """The label and table suffix of a trunc quantization scenario, e.g. 'Trunc4744'."""
+  if scenario not in QUANT_TRUNC_SCENARIOS:
+    raise ValueError(f"unknown trunc quantization scenario {scenario!r}; valid: {QUANT_TRUNC_SCENARIOS}")
+  return scenario[:1].upper() + scenario[1:]
+
+
+def ensureSmartPixelsOutputs(process, testOutputs=False):
+  """The SmartPixels output emulator (one instance for every detector scenario), reading spixSmartPixelsRecHits,
+  which must have angleSource 'emu'; idempotent."""
+  if not hasattr(process, "spixSmartPixelsRecHits"):
+    raise RuntimeError("the quantization scenarios need spixSmartPixelsRecHits (a seedless refit variant)")
+  source = process.spixSmartPixelsRecHits.angleSource.value()
+  if source != "emu":
+    raise ValueError(f"the quantization scenarios need angleSource 'emu', not {source!r}")
+  if not hasattr(process, QUANT_EMULATOR_LABEL):
+    from L1Trigger.Phase3SmartPixels.spixSmartPixelsOutputs_cfi import spixSmartPixelsOutputs
+    setattr(process, QUANT_EMULATOR_LABEL, spixSmartPixelsOutputs.clone(
+        smartPixelsRecHits=cms.InputTag("spixSmartPixelsRecHits"),
+        smartPixelsRecHitTruth=cms.InputTag("spixSmartPixelsRecHits"),
+        payloadManifest=cms.string(QUANT_PAYLOAD_MANIFEST),
+        scenarios=cms.vstring(*QUANT_TRUNC_SCENARIOS)))
+    process.spixSmartPixelsOutputsTask = cms.Task(getattr(process, QUANT_EMULATOR_LABEL))
+    if hasattr(process, "l1tPh2NanoTask"):
+      process.l1tPh2NanoTask.add(process.spixSmartPixelsOutputsTask)
+  getattr(process, QUANT_EMULATOR_LABEL).testOutputs = cms.bool(bool(testOutputs))
+  return getattr(process, QUANT_EMULATOR_LABEL)
+
+
+def _copyParameters(dst, src):
+  import copy
+  for name in src.parameterNames_():
+    setattr(dst, name, copy.deepcopy(getattr(src, name)))
+
+
+def deriveQuantVariantProducer(process, canonicalLabel, scenario):
+  """The refit producer of a trunc quantization scenario: the canonical producer's CURRENT configuration with the
+  declared keys (QUANT_VARIANT_KEYS) overridden; on every call it is derived again, so a later setting of the
+  canonical producer reaches it. Returns its label (<canonical label><Suffix>)."""
+  canonical = getattr(process, canonicalLabel)
+  if canonical.smartPixelsEmulatorMode.value() != "seedlessRefit" or canonical.seedlessRefitPreset.value() != "v3":
+    raise ValueError(f"{canonicalLabel}: the quantization scenarios need the seedless refit v3")
+  if canonical.seedlessRefitV3.quantScenario.value():
+    raise ValueError(f"{canonicalLabel} is itself a quantization-scenario producer")
+  label = canonicalLabel + quantScenarioSuffix(scenario)
+  if not hasattr(process, label):
+    setattr(process, label, canonical.clone())
+  variant = getattr(process, label)
+  _copyParameters(variant, canonical)
+  variant.smartPixelsRecHitInputTag = cms.InputTag(QUANT_EMULATOR_LABEL, scenario)
+  variant.smartPixelsRecHitTruthInputTag = cms.InputTag(canonical.smartPixelsRecHitInputTag.getModuleLabel())
+  v3 = variant.seedlessRefitV3
+  v3.quantScenario = cms.string(scenario)
+  v3.quantPayloadManifest = cms.string(QUANT_PAYLOAD_MANIFEST)
+  v3.rangeGroupInputTag = cms.InputTag(QUANT_EMULATOR_LABEL, "rangeGroup")
+  dump = canonical.seedlessRefitV3.closureDumpFile.value()
+  v3.closureDumpFile = cms.string(f"{dump}.{scenario}" if dump else "")
+  return label
+
+
+def quantVariantDifferences(process, canonicalLabel, variantLabel):
+  """The parameters (dotted names) in which a variant producer differs from its canonical producer."""
+  def flat(pset, prefix=""):
+    out = {}
+    for name in pset.parameterNames_():
+      p = getattr(pset, name)
+      if isinstance(p, cms.PSet):
+        out.update(flat(p, prefix + name + "."))
+      else:
+        out[prefix + name] = p.dumpPython()
+    return out
+  a, b = flat(getattr(process, canonicalLabel)), flat(getattr(process, variantLabel))
+  return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
 
 
 # SmartPixels-owned IT cluster + rec hit chain. Scheduling notes, all deliberate:

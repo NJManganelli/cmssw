@@ -36,6 +36,11 @@ shipped in).
   2026-10-26). Then this entry freezes, the marker becomes "v2p6", and the next schema change becomes v2.7.
 - The entry below remains the single consolidated record of what goes into v2.6. Program of work: `RefitStudyProgram.md`.
 
+- 2026-11-21 (the quantization scenarios stored simultaneously, doc-archive/four-variant-embedding/PLAN.md section
+  2.5): SmartPixelsRefitHitInfo gains rangeFlags (the selected cluster's angles sent as an underflow or overflow
+  range code), its own field because bit 4 of flags is the TRUTH-ONLY clusterMerged; flags and its nano column are
+  unchanged. HitInfo ClassVersion 7->8, Sidecar 7->8 (the sidecar is persisted in no nano). In a quantization
+  scenario hasAlpha / hasBeta mean "usable": sent and not sent as a range code.
 - 2026-08-12 onward (v2.6, IN PROGRESS): (a) 4-WAY CHI2 SPLIT. The per-hit chi2IncRPhi/chi2IncRZ and
   per-track chi2IncRPhiTot/chi2IncRZTot become per-measurement-dimension fields
   chi2IncX/Y/Alpha/Beta (+ *Tot). Rationale, as MEASURED 2026-09-01 on the
@@ -180,7 +185,9 @@ struct SmartPixelsRefitHitInfo {   // one entry per LAYER CROSSING attempted (no
   uint32_t detId;          // module rawId of the crossing (diagnostics)
   uint16_t windowMult;     // digis collected in window (post readout-order truncation)
   uint8_t  flags;          // bit0 hitAccepted; bit1 windowTruncated (maxHitsPerWindow hit);
-                           // bit2 hasAlpha; bit3 hasBeta; bits4-7 reserved
+                           // bit2 hasAlpha; bit3 hasBeta; bit4 clusterMerged (TRUTH-ONLY); bits5-7 reserved
+  uint8_t  rangeFlags;     // a quantization scenario's selected cluster: an angle sent as a range code,
+                           // bit0 cotAlpha underflow, bit1 cotAlpha overflow, bit2 cotBeta underflow, bit3 overflow
   // --- selected hit, valid only when hitAccepted (else sentinel -999.f) ---
   float projResX, projResY;          // reco - proj, module-local [cm]
   float recoCotAlpha, recoCotBeta;   // reco incidence angles

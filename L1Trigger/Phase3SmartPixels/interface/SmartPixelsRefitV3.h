@@ -25,6 +25,9 @@
 #include <utility>
 #include <vector>
 
+namespace smartpixels::outputs {
+  class Payload;
+}  // namespace smartpixels::outputs
 namespace correction {
   class CorrectionSet;
   class Correction;
@@ -126,6 +129,11 @@ namespace smartpixels::v3 {
     bool hasA = false, hasB = false;  // already capped at |cot| <= measAngleMaxAbs
     int sizeX = 0, sizeY = 0;
     int index = -1;                   // the cluster-table index (axis 0 of L1TSmartPixelsCluster)
+    // the quantization scenarios (SmartPixelsOutputEmulator): range flags (-1 underflow, +1 overflow) of cotA, cotB
+    // and the range group of the cluster's link with its signs for SmartPixels alpha (= cotB) and beta (= cotA)
+    int flagA = 0, flagB = 0;
+    int pool = 0;
+    double signSPAlpha = 1., signSPBeta = 1.;
   };
   // per geometry module index, the clusters in table order
   using EventClusters = std::vector<std::vector<Cluster>>;
@@ -230,6 +238,13 @@ namespace smartpixels::v3 {
     bool outsideIn = true;
     double discMarginCm = 1.0;
     std::string knownBad;           // test-only planted defects (PLAN §3 item 7); "" in every preset
+    // the quantization scenarios (the replay's arm switches of run_scan.build_arm); the defaults are refit v3's
+    bool posErrSizeBlind = false;   // position errors from the size-blind table (arms.sizeblind_R), not the R tables
+    bool angErrLinkTable = false;   // angle mean and width per link range group at the predicted cot (LinkLookup)
+    int qbitsSPAlpha = 0, qbitsSPBeta = 0;  // the angle bits whose measured quantization variance the width adds
+    std::array<double, 2> posVarAdd{{0., 0.}};  // [cm^2] added to the (x, y) position variance (step^2 / 12)
+    bool windowVarAdd = true;       // posVarAdd also on the window's position covariance
+    bool flagOneSided = false;      // a flagged angle: never updated; a one-sided cost in ranking, scores, skip price
   };
 
   // ---------------------------------------------------------------- output
@@ -256,6 +271,8 @@ namespace smartpixels::v3 {
     std::array<int, 2> angleMode{{-1, -1}};            // the applied cluster's angle-table mode (0 no entry, 1, 2)
     int skipLevel = -1;                                // the skip price's fallback level (0 = its own bin)
     std::array<bool, 2> has{};                         // the chosen cluster's usable angles
+    double flagCost = 0.;                              // the chosen candidate's one-sided cost (rank consumer)
+    int nFlagged = 0;                                  // its flagged angles the rank consumer uses
     Vec4 meas{{kNaN, kNaN, kNaN, kNaN}}, sig{{kNaN, kNaN, kNaN, kNaN}};
     // closure (double): the state before Q, the covariance after Q, the state after the update
     Vec5 aPre{};
@@ -277,7 +294,8 @@ namespace smartpixels::v3 {
 
   class Engine {
   public:
-    Engine(const Config& cfg, const Payloads& pay, const Geometry& geo) : cfg_(cfg), pay_(pay), geo_(geo) {}
+    // qpay: the output payload (link tables, size-blind errors); required by the quantization-scenario settings
+    Engine(const Config& cfg, const Payloads& pay, const Geometry& geo, const outputs::Payload* qpay = nullptr);
     // aOT, COT: the OT track's helix and covariance (TTTrack convention); kpt: pT = kpt / |rInv|
     TrackResult run(const Vec5& aOT, const Mat5& COT, double kpt, const std::array<bool, 23>& active,
                     const EventClusters& clusters) const;
@@ -301,12 +319,15 @@ namespace smartpixels::v3 {
                       std::array<int, 2>* modes = nullptr) const;
     bool uses(int consumer, int angle, int surface, int step) const;
     double gateStat(const Cand& k, const Cluster& cl, int step, int consumer) const;
+    // the one-sided cost of a cluster's flagged angles a consumer uses (arms.flag_cost): (cost, number)
+    std::pair<double, int> flagCost(const Cand& k, const Cluster& cl, int step, int consumer) const;
     void apply(Copy& c, int step, const Cand& k, const Cluster& cl) const;
     std::string dimsKey(int step) const;
 
     const Config& cfg_;
     const Payloads& pay_;
     const Geometry& geo_;
+    const outputs::Payload* qpay_;
   };
 
 }  // namespace smartpixels::v3

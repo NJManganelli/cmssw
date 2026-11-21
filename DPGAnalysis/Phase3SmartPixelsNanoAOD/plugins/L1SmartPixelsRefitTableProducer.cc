@@ -38,6 +38,7 @@
 #include "DataFormats/L1TrackTrigger/interface/TTTypes.h"
 #include "DataFormats/NanoAOD/interface/FlatTable.h"
 
+#include "DPGAnalysis/Phase3SmartPixelsNanoAOD/interface/SmartPixelsHitAggregates.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitSidecar.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsTransmittedSubset.h"
 
@@ -57,14 +58,25 @@ public:
         trackTableName_(cfg.getParameter<std::string>("trackTableName")),
         clusterTableName_(cfg.getParameter<std::string>("clusterTableName")),
         hitTableName_(cfg.getParameter<std::string>("hitTableName")),
-        closurePrecision_(cfg.getParameter<bool>("closurePrecision")) {
+        closurePrecision_(cfg.getParameter<bool>("closurePrecision")),
+        slim_(cfg.getParameter<std::string>("form") == "slim"),
+        rangeFlagColumns_(cfg.getParameter<bool>("rangeFlagColumns")) {
+    const std::string form = cfg.getParameter<std::string>("form");
+    if (form != "full" && form != "slim")
+      throw cms::Exception("Configuration") << "form must be full or slim, not " << form;
+    if (slim_ && (trackTableName_.empty() || rangeFlagColumns_))
+      throw cms::Exception("Configuration")
+          << "the slim form needs trackTableName, and has no hit table (rangeFlagColumns)";
     const auto clusterTableTag = cfg.getParameter<edm::InputTag>("clusterTable");
     if (!clusterTableTag.label().empty()) {
+      if (slim_)
+        throw cms::Exception("Configuration") << "the slim form has no hit table, so no selTpIdx (clusterTable)";
       if (clusterTableName_.empty())
         throw cms::Exception("Configuration") << "clusterTable needs clusterTableName (selTpIdx follows selClusterIdx)";
       clusterTableToken_ = consumes<nanoaod::FlatTable>(clusterTableTag);
     }
-    produces<nanoaod::FlatTable>("hit");
+    if (!slim_)
+      produces<nanoaod::FlatTable>("hit");
     if (!trackTableName_.empty())
       produces<nanoaod::FlatTable>("trk");
   }
@@ -138,6 +150,9 @@ public:
     std::vector<float> tpLocalCotAlpha, tpLocalCotBeta;
     std::vector<int32_t> kchoice;
     std::vector<float> rankChi2, skipPrice;
+    std::vector<int16_t> rangeFlagAlpha, rangeFlagBeta;
+    std::vector<float> aggNAngle, aggChi2AnglePerCl, aggChi2PosPerHit, aggMeanWindowMult, aggMaxAnglePull,
+        aggSecondAnglePull, aggMaxPosPull, replayTotX, replayTotY, replayTotAlpha;
     std::vector<uint8_t> refitVersion;
     std::vector<bool> discGoing;
 
@@ -166,6 +181,19 @@ public:
       nITClustersOwnedByMatchedTp.push_back(ti.nITClustersOwnedByMatchedTp);
       refitVersion.push_back(ti.refitVersion);
       discGoing.push_back(ti.status & smartpixels::trackstatus::kDiscGoing);
+      if (slim_) {
+        const auto agg = smartpixels::heads::hitAggregates(sidecar.hitInfo[it]);
+        aggNAngle.push_back(agg.nangle);
+        aggChi2AnglePerCl.push_back(agg.chi2AnglePerCl);
+        aggChi2PosPerHit.push_back(agg.chi2PosPerHit);
+        aggMeanWindowMult.push_back(agg.meanWindowMult);
+        aggMaxAnglePull.push_back(agg.maxAnglePull);
+        aggSecondAnglePull.push_back(agg.secondAnglePull);
+        aggMaxPosPull.push_back(agg.maxPosPull);
+        replayTotX.push_back(agg.chi2TotX);
+        replayTotY.push_back(agg.chi2TotY);
+        replayTotAlpha.push_back(agg.chi2TotAlpha);
+      }
 
       for (const auto& hi : sidecar.hitInfo[it]) {
         hitTrackIdx.push_back(static_cast<int32_t>(it));
@@ -220,10 +248,15 @@ public:
         kchoice.push_back(hi.kchoice);
         rankChi2.push_back(hi.rankChi2);
         skipPrice.push_back(hi.skipPrice);
+        namespace rf = smartpixels::rangeflag;
+        rangeFlagAlpha.push_back((hi.rangeFlags & rf::kAlphaUnder) ? -1 : (hi.rangeFlags & rf::kAlphaOver) ? 1 : 0);
+        rangeFlagBeta.push_back((hi.rangeFlags & rf::kBetaUnder) ? -1 : (hi.rangeFlags & rf::kBetaOver) ? 1 : 0);
       }
     }
 
+
     const size_t nHitRows = hitTrackIdx.size();
+    if (!slim_) {
 
     // per-hit LINK table (standalone, not an extension)
     auto hitTable = std::make_unique<nanoaod::FlatTable>(nHitRows, hitTableName_, false, false);
@@ -319,11 +352,18 @@ public:
     hitTable->addColumn<int32_t>("kchoice", kchoice, "refit v3: the two-layer choice committed at the window this crossing opened (0 best, 1 runner-up, 2 skip; -1 none or v2)");
     hitTable->addColumn<float>("rankChi2", rankChi2, "refit v3: the chosen candidate's ranking innovation chi2 (-999 if none or v2)");
     hitTable->addColumn<float>("skipPrice", skipPrice, "refit v3: the skip price of the window opened at this crossing (-999 if none or v2)");
+    if (rangeFlagColumns_) {
+      hitTable->addColumn<int16_t>("rangeFlagAlpha", rangeFlagAlpha,
+                                  "the selected cluster's cotAlpha sent as a range code: -1 underflow, +1 overflow, 0 not");
+      hitTable->addColumn<int16_t>("rangeFlagBeta", rangeFlagBeta,
+                                  "the selected cluster's cotBeta sent as a range code: -1 underflow, +1 overflow, 0 not");
+    }
     hitTable->setDoc(trackTableName_.empty()
                          ? std::string("SmartPixels refit per-crossing records (one row per layer crossing)")
                          : "SmartPixels refit per-crossing records for the " + trackTableName_ +
                                " tracks (one row per layer crossing; trackIdx links to that track table)");
     iEvent.put(std::move(hitTable), "hit");
+    }
     if (trackTableName_.empty())
       return;
 
@@ -342,6 +382,7 @@ public:
     trkTable->addColumn<float>("spixChi2IncYTot", chi2IncYTot, "sum of local-y chi2 increments over crossings");
     trkTable->addColumn<float>("spixChi2IncAlphaTot", chi2IncAlphaTot, "sum of cotAlpha chi2 increments over crossings (r-phi total = X + Alpha)");
     trkTable->addColumn<float>("spixChi2IncBetaTot", chi2IncBetaTot, "sum of cotBeta chi2 increments over crossings (r-z total = Y + Beta)");
+    if (!slim_) {
     trkTable->addColumn<int32_t>("tpIdx", matchedTpIdx,
         std::string("TRUTH-ONLY, SmartPixels weighted cluster-majority match: the TP owning a strict majority "
                     "(> 50%) of this track's cluster weight, each of the 2 clusters of an OT stub "
@@ -361,6 +402,7 @@ public:
         "TRUTH-ONLY, accepted IT clusters (0..spixNAcceptedHits) owned by the tpIdx TP; 0 if unmatched. "
         "Weighted purity = (0.5 x tpNOTClusters + tpNITClusters) / (L1TTrack_nStubs[l1TrackIdx] + "
         "spixNAcceptedHits)");
+    }
     trkTable->addColumn<float>("spixChi2ITAtOT", chi2ITAtOT,
         "chi2 of the ACCEPTED IT hits against the UNMODIFIED OT track helix. Needs no stubs, so "
         "it travels with the track. CAVEAT: the refit selected these hits by minimising this, so "
@@ -375,6 +417,21 @@ public:
     trkTable->addColumn<int32_t>("spixCompactWord", compactWord, "16-bit transmitted-subset compact word (packCompactWord; see SmartPixelsTransmittedSubset.h)");
     trkTable->addColumn<uint8_t>("spixRefitVersion", refitVersion, "2: the original seedlessRefit; 3: refit v3 (the replay's calibrated arm)");
     trkTable->addColumn<bool>("spixDiscGoing", discGoing, "refit v3: the OT track's path meets a disc (+-1 cm); false for v2");
+    if (slim_) {
+      const std::string r = "sum over the accepted refit hits, left to right in visit order, of the per-hit chi2 "
+                            "increment as the refit-hit table stores it (12 mantissa bits): ";
+      trkTable->addColumn<float>("spixChi2IncXTotHitSum", replayTotX, r + "local x");
+      trkTable->addColumn<float>("spixChi2IncYTotHitSum", replayTotY, r + "local y");
+      trkTable->addColumn<float>("spixChi2IncAlphaTotHitSum", replayTotAlpha, r + "cotAlpha");
+      const std::string h = "accepted refit hits (trackmva.hit_aggregates of the stored refit-hit values): ";
+      trkTable->addColumn<float>("spixHitNAngle", aggNAngle, h + "hits with a usable cotAlpha");
+      trkTable->addColumn<float>("spixHitChi2AnglePerCl", aggChi2AnglePerCl, h + "cotAlpha chi2 per such hit");
+      trkTable->addColumn<float>("spixHitChi2PosPerHit", aggChi2PosPerHit, h + "position chi2 per hit");
+      trkTable->addColumn<float>("spixHitMeanWindowMult", aggMeanWindowMult, h + "mean window multiplicity");
+      trkTable->addColumn<float>("spixHitMaxAnglePull", aggMaxAnglePull, h + "largest |cotAlpha pull|");
+      trkTable->addColumn<float>("spixHitSecondAnglePull", aggSecondAnglePull, h + "second-largest |cotAlpha pull|");
+      trkTable->addColumn<float>("spixHitMaxPosPull", aggMaxPosPull, h + "largest |position pull|");
+    }
     iEvent.put(std::move(trkTable), "trk");
   }
 
@@ -393,6 +450,10 @@ public:
         ->setComment("the clusterTableName table product (its tpIdx gives selTpIdx); empty = no selTpIdx column");
     desc.add<bool>("closurePrecision", false)
         ->setComment("TEST ONLY (refit v3 closure): every column at full float precision");
+    desc.add<std::string>("form", "full")
+        ->setComment("full | slim: a quantization scenario's slim track set has no hit table, no TRUTH-ONLY "
+                     "cluster-majority match, and the ten hit aggregates as track columns");
+    desc.add<bool>("rangeFlagColumns", false)->setComment("full form of a quantized scenario: the range-flag columns");
     descriptions.addWithDefaultLabel(desc);
   }
 
@@ -404,6 +465,7 @@ private:
   const std::string clusterTableName_;
   const std::string hitTableName_;
   const bool closurePrecision_;
+  const bool slim_, rangeFlagColumns_;
   edm::EDGetTokenT<nanoaod::FlatTable> clusterTableToken_;
 
   int bits(int n) const { return closurePrecision_ ? -1 : n; }

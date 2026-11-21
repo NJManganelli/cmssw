@@ -44,6 +44,7 @@
 // code-path-ordered (see doc/Phase2Acceptance.md §1, doc/RefitSidecarSpec.md).
 // The RandomNumberGeneratorService stream engine is deliberately NOT used.
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsHelixProjector.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsOutputEmulator.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsOTClusterTruth.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsParentMap.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitSidecar.h"
@@ -454,6 +455,9 @@ private:
   bool v3_ = false;
   smartpixels::v3::Config v3Config_;
   std::unique_ptr<smartpixels::v3::Payloads> v3Payloads_;
+  // a quantization scenario (seedlessRefitV3.quantScenario): the output payload and the range-group product
+  std::unique_ptr<smartpixels::outputs::Payload> v3QuantPayload_;
+  edm::EDGetTokenT<std::vector<uint16_t>> rangeGroupToken_;
   smartpixels::v3::Geometry v3Geo_;
   const TrackerGeometry* v3GeoTag_ = nullptr;
   std::string v3DumpPath_;  // closure only: per-track JSON lines (v3cmssw/PLAN.md §1 item 16)
@@ -698,11 +702,16 @@ L1SmartPixelsTrackProducer::L1SmartPixelsTrackProducer(edm::ParameterSet const& 
 
     smartPixelsRecHitToken_ = consumes<SmartPixelsRecHitCollection>(
         iConfig.getParameter<edm::InputTag>("smartPixelsRecHitInputTag"));
+    // the truth and the angle knob come from the rec-hit producer, which a quantization scenario's rec hits
+    // (SmartPixelsOutputEmulator) are not
     smartPixelsRecHitTruthToken_ = consumes<SmartPixelsRecHitTruthCollection>(
-        iConfig.getParameter<edm::InputTag>("smartPixelsRecHitInputTag"));
+        iConfig.getParameter<edm::InputTag>("smartPixelsRecHitTruthInputTag"));
     if (v3_)
       angleKnobToken_ = consumes<std::vector<double>>(
-          edm::InputTag(iConfig.getParameter<edm::InputTag>("smartPixelsRecHitInputTag").label(), "angleKnob"));
+          edm::InputTag(iConfig.getParameter<edm::InputTag>("smartPixelsRecHitTruthInputTag").label(), "angleKnob"));
+    if (v3QuantPayload_)
+      rangeGroupToken_ = consumes<std::vector<uint16_t>>(
+          iConfig.getParameter<edm::ParameterSet>("seedlessRefitV3").getParameter<edm::InputTag>("rangeGroupInputTag"));
   }
 
   produces<TTTrackCollection>(outputCollectionName_);
@@ -801,6 +810,35 @@ void L1SmartPixelsTrackProducer::configureV3(const edm::ParameterSet& iConfig) {
   v3DumpPath_ = p.getParameter<std::string>("closureDumpFile");
   v3Payloads_ = std::make_unique<smartpixels::v3::Payloads>();
   v3Payloads_->load(edm::FileInPath(p.getParameter<std::string>("payloadManifest")).fullPath());
+  // a quantization scenario: the replay's arm switches of its registry entry (run_scan.build_arm), from the output
+  // payload's copy of the registry
+  const std::string quant = p.getParameter<std::string>("quantScenario");
+  if (!quant.empty()) {
+    if (p.getParameter<std::string>("quantPayloadManifest").empty() ||
+        p.getParameter<edm::InputTag>("rangeGroupInputTag").label().empty())
+      throw cms::Exception("Configuration") << "seedlessRefitV3.quantScenario '" << quant
+                                            << "' needs quantPayloadManifest and rangeGroupInputTag";
+    v3QuantPayload_ = std::make_unique<smartpixels::outputs::Payload>();
+    v3QuantPayload_->load(edm::FileInPath(p.getParameter<std::string>("quantPayloadManifest")).fullPath());
+    const auto it = v3QuantPayload_->scenarios.find(quant);
+    if (it == v3QuantPayload_->scenarios.end())
+      throw cms::Exception("Configuration") << "seedlessRefitV3.quantScenario '" << quant
+                                            << "' is not a scenario of the output payload";
+    const auto& sc = it->second;
+    if (c.posErrSizeBlind || !c.rtables || !c.angleTable)
+      throw cms::Exception("Configuration") << "seedlessRefitV3.quantScenario needs posErr rtables and angErr table "
+                                               "(the scenario replaces both)";
+    c.posErrSizeBlind = true;
+    c.angErrLinkTable = true;
+    c.qbitsSPAlpha = sc.bitsA;
+    c.qbitsSPBeta = sc.bitsB;
+    auto var = [](double stepUm) { return stepUm > 0. ? (stepUm * 1e-4) * (stepUm * 1e-4) / 12 : 0.; };
+    c.posVarAdd = {{var(sc.stepYum), var(sc.stepXum)}};  // CMS local x carries SmartPixels y
+    c.windowVarAdd = sc.windowAdd;
+    c.flagOneSided = sc.quantized() && sc.flagOneSided;
+  } else if (!p.getParameter<edm::InputTag>("rangeGroupInputTag").label().empty()) {
+    throw cms::Exception("Configuration") << "seedlessRefitV3.rangeGroupInputTag without a quantScenario";
+  }
 }
 
 void L1SmartPixelsTrackProducer::writeV3Dump(std::ostream& out, const edm::Event& iEvent, int track,
@@ -986,15 +1024,39 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       v3GeoTag_ = theTrackerGeom;
     }
     if (v3_) {
-      // the clusters per geometry module, in cluster-table order, as the nano table writes them
+      // the clusters per geometry module, in cluster-table order, as the nano table writes them; in a
+      // quantization scenario without the clusters the sensor does not send (their index is skipped, so the
+      // indices still point into the cluster table), with the range flags and the range group
+      const std::vector<uint16_t>* rangeGroup = nullptr;
+      if (v3QuantPayload_) {
+        rangeGroup = &iEvent.get(rangeGroupToken_);
+        if (rangeGroup->size() != drRecHits->dataSize())
+          throw cms::Exception("SmartPixelsRecHitTruthMisaligned")
+              << "range groups: " << rangeGroup->size() << " for " << drRecHits->dataSize() << " rec hits";
+        for (const auto& ds : *drRecHits) {
+          const auto ts = drRecHitTruth->find(ds.detId());
+          if (ts == drRecHitTruth->end() || ts->size() != ds.size())
+            throw cms::Exception("SmartPixelsRecHitTruthMisaligned")
+                << "rec hits and truth disagree on det " << ds.detId();
+        }
+      }
       v3Clusters.assign(v3Geo_.modules().size(), {});
+      size_t globalIdx = 0;
       for (const auto& ds : *drRecHits) {
+        const size_t first = globalIdx;
+        globalIdx += ds.size();
         const int mi = v3Geo_.index(ds.detId());
         const auto bit = drClusterBaseIdx.find(ds.detId());
         if (mi < 0 || bit == drClusterBaseIdx.end())
           continue;
         int pos = 0;
+        size_t k = first;
         for (const auto& rh : ds) {
+          const size_t gk = k++;
+          if (rh.notSent()) {
+            ++pos;
+            continue;
+          }
           smartpixels::v3::Cluster c;
           c.x = rh.localPosition().x();
           c.y = rh.localPosition().y();
@@ -1009,6 +1071,10 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
           c.sizeX = static_cast<int>(std::min<unsigned>(rh.sizeX(), 255));
           c.sizeY = static_cast<int>(std::min<unsigned>(rh.sizeY(), 255));
           c.index = static_cast<int>(bit->second) + pos++;
+          c.flagA = rh.rangeFlagAlpha();
+          c.flagB = rh.rangeFlagBeta();
+          if (rangeGroup)
+            smartpixels::outputs::Emulator::unpackRangeGroup((*rangeGroup)[gk], c.pool, c.signSPAlpha, c.signSPBeta);
           v3Clusters[mi].push_back(c);
         }
       }
@@ -1016,7 +1082,7 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       const auto& knob = iEvent.get(angleKnobToken_);
       if (knob.size() != 3 || knob[0] != 1. || knob[1] != 1.)
         throw cms::Exception("SmartPixelsRefitV3") << "the angle knob k != 1 is not ported to the refit's sigma scaling";
-      v3Engine.emplace(v3Config_, *v3Payloads_, v3Geo_);
+      v3Engine.emplace(v3Config_, *v3Payloads_, v3Geo_, v3QuantPayload_.get());
       if (!v3DumpPath_.empty() && !v3Dump_) {
         const auto sid = iEvent.streamID().value();
         v3Dump_ = std::make_unique<std::ofstream>(sid ? v3DumpPath_ + "." + std::to_string(sid) : v3DumpPath_);
@@ -1950,6 +2016,7 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
             const auto cit = std::find_if(
                 mcl.begin(), mcl.end(), [&st](const smartpixels::v3::Cluster& c) { return c.index == st.cluster; });
             hi.flags |= smartpixels::hitflag::kHitAccepted;
+            hi.rangeFlags = smartpixels::rangeflag::pack(cit->flagA, cit->flagB);
             if (st.has[0])
               hi.flags |= smartpixels::hitflag::kHasAlpha;
             if (st.has[1])
@@ -2885,12 +2952,22 @@ void L1SmartPixelsTrackProducer::fillDescriptions(edm::ConfigurationDescriptions
     v3.add<std::string>("angleSteps", "all")->setComment("all | first | later: the visit steps whose consumers use angles");
     v3.add<std::string>("knownBad", "")->setComment("TEST ONLY: a planted defect for the closure's known-bads");
     v3.add<std::string>("closureDumpFile", "")->setComment("TEST ONLY: per-track JSON lines in double precision");
+    v3.add<std::string>("quantScenario", "")
+        ->setComment("a quantization scenario of the output payload (truncfloat, trunc4744, trunc4444): its "
+                     "position and angle errors, quantization variances and flag rule; empty = refit v3 as it is");
+    v3.add<std::string>("quantPayloadManifest", "")
+        ->setComment("FileInPath of the output payload (data/smartpixels_outputs/<set>/manifest.json)");
+    v3.add<edm::InputTag>("rangeGroupInputTag", edm::InputTag(""))
+        ->setComment("the emulator's per-cluster range groups (SmartPixelsOutputEmulator:rangeGroup)");
     desc.add<edm::ParameterSetDescription>("seedlessRefitV3", v3);
   }
   desc.add<edm::InputTag>("smartPixelsRecHitInputTag", edm::InputTag("spixSmartPixelsRecHits"))
       ->setComment("IT pixel rec hits used as the refit hit candidates. Default is the SmartPixels-owned "
                    "spixPixelRecHits, clustered from pixelDigiInputTag so that cluster -> digi channel -> "
                    "simlink truth is consistent by construction; point elsewhere only deliberately.");
+  desc.add<edm::InputTag>("smartPixelsRecHitTruthInputTag", edm::InputTag("spixSmartPixelsRecHits"))
+      ->setComment("the rec hits' truth and angle knob: their producer (SmartPixelsRecHitProducer); the "
+                   "quantization scenarios' rec hits come from SmartPixelsOutputEmulator, index-aligned with it");
   descriptions.addWithDefaultLabel(desc);
 }
 ///////////////////////////

@@ -183,6 +183,9 @@ autoNANO.update({
     'TPTruthAll': {'customize': _spxFlavours + 'useTPTruthAll'},
     # the tagger pseudo-nano tier (drops L1TSmartPixelsCluster, L1TTP, L1TOTStub*)
     'SPTaggerTier': {'customize': _spxFlavours + 'useSPTaggerTier'},
+    # the quantization scenarios stored simultaneously: the trunc scenarios' track sets and the heads of all four
+    'SPQuantTrackSetsSlim': {'customize': _spxFlavours + 'useSPQuantTrackSetsSlim'},
+    'SPQuantTrackSetsFull': {'customize': _spxFlavours + 'useSPQuantTrackSetsFull'},
     # standard compositions (add a mask tag, e.g. +@SPActiveLayersAAAA)
     'L1TSPStudyNano': {'sequence': '@Phase2L1DPGwithGen',
                        'customize': '+'.join(['@Phase2L1DPGwithGen', '@L1PF', '@L1Trk', '@SPTrk', '@SPClustersStubs',
