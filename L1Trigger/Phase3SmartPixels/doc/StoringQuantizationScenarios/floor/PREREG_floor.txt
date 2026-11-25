@@ -1,0 +1,15 @@
+Stored-precision floor of the head outputs (PLAN.md, Round 2 amendments, item 2). Written 2026-11-21 09:36 CST, before the run.
+
+What: the Python replay of canon_v5 AAAA TTbar file 5 (100 events, prompt collection), per quantization scenario
+(notruncfloat = implemented_now, truncfloat = network_float, trunc4744 = up_y_7b, trunc4444 = alloc_4444), run on the
+stored cluster values and again with localX, localY (16 mantissa bits) and localCotAlpha, localCotBeta and the true
+angles (12 bits) redrawn uniformly inside their stored-precision intervals (two independent seeds). Keys untouched:
+hash, sub-area, class test, true-angle bin, cap ranking, has-flags. Heads: parametrization/prompt_v2/heads/
+per_quantization_enlarged/<key>_AAAA.npz.
+
+Reported (no pass/fail in this job): per scenario and seed, the share of tracks with any of the six head margins
+differing by more than 1e-3 (also 1e-5, 1e-4, 1e-2; per head; refitted tracks; same / other accepted clusters); the
+share with any input differing; the clean-probability share. The floor quoted for the pilot gate is the mean of the
+two seeds at 1e-3, all tracks. Also recorded: the visit-slot width and how many refitted tracks' float32 chi2-increment
+totals differ between a sequential sum in visit order and numpy's row sum (numpy sums pairwise from 8 slots).
+Cross-check: the unperturbed inputs equal the stored inputs of scan p2 (same file) in float32 for every track.
