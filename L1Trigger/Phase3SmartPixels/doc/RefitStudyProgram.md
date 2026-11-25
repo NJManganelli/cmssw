@@ -340,6 +340,29 @@ Scored on FOUR axes, because scoring only the refit undervalues angles (0b):
 Then rerun `calibrate-chi2-quant` on the winning allocation to fix the
 downstream chi2 encoding for the BDT.
 
+**Location-dependent encoding is part of every allocation (physicist, 2026-11-10).**
+Each sensor, by its r/eta location, gets its own regression-output quantizer:
+offset and scale per output (x, y, cotAlpha, cotBeta), with underflow and
+overflow codes. The trigger side decodes it into a wider format where the links
+are first received, using the link location (module ring or disc ring, z side,
+module orientation) as the decoding parameter; the pixel address inside the
+module is a possible finer parameter. Each range must cover the prompt and
+SM-like displaced tracks seen at that location. Every allocation in the grid
+above is therefore evaluated with per-location ranges, and against one global
+range as the reference. Positions leave the chip relative to the whole sensor
+or, at best, a 48 x 192-pixel subarea (2.4 mm x 2.4 mm; each subarea has its
+own ROI + network), with no other address sent. First estimate (SmartPixels
+outputs alone, PixelAV frame: x along the 50 um pitch, y along 12.5 um, alpha
+along x, beta along y; full-MLP network resolution; angle mix of 200 PU200 TTbar
+events at IL1 eta 0, 1.0, 1.4 and ID1 eta 2.0, 2.4; angle ranges covering 99.5 %
+of pT >= 2 GeV prompt + displaced clusters):
+- positions over 2.4 mm are set by the bits: 50 / 25 / 13 um (68 % half-width)
+  at 4 / 5 / 6 bits against 7-12 um (x) and 2 um (y) unquantized; +10 % needs
+  7-8 bits for x and 10-11 bits for y; a per-location range cannot help them;
+- angles with a range per link: 5 bits within +10 % everywhere (4 on ID1); one
+  global alpha range costs up to +75 % at 4 bits;
+- a range per subarea (decoded with its identity) needs larger samples.
+
 ### 4b. Error model and window sizing
 
 1. Add the MS inflation (TMTT-style `measTerm/pT`), re-measure pull widths per
@@ -566,7 +589,7 @@ studies) or only the totals.
 | `eval_refitq/combinatorics/spix_combinatorics_omnibus.py` | committed | OMNIBUS: cone occupancy, containment, angle discrimination, charge gate, unbiased containment. Add studies as `study_*` functions, do not fork |
 | `eval_refitq/sensor/cluster_pt_separability.py` | committed | can a sensor pick trigger-relevant clusters from cluster observables alone? |
 | `SmartPixelsClusterCensusAnalyzer` | committed | cluster occupancy per layer AND per module, plus the module geometry census |
-| measurement-quantization emulator (4a) | **not written** | offline first (quantize nano values, re-derive), producer knob second |
+| measurement-quantization emulator (4a) | **not written** | offline first (quantize nano values, re-derive), producer knob second; per-location (link) ranges as an input table, decoded by link location |
 | `Q` process-noise term | **not written — deliberately blocked on 4c** | see 4c: the floor test decides the calibration target |
 
 Deliberately still pending: the new `REFIT_BDT_FEATURES` version, the
