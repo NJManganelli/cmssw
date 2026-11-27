@@ -220,6 +220,11 @@ namespace smartpixels::outputs {
         g.width[a] = t.at("width").get<std::vector<double>>();
         if (g.mean[a].size() != g.edges[a].size() + 1 || g.width[a].size() != g.mean[a].size())
           throw cms::Exception("SmartPixelsOutputPayload") << "link table: inconsistent table sizes";
+        if (!(std::isfinite(g.range[a][0]) && std::isfinite(g.range[a][1]) && g.range[a][0] < g.range[a][1]) ||
+            std::any_of(g.mean[a].begin(), g.mean[a].end(), [](double m) { return !std::isfinite(m); }) ||
+            std::any_of(g.width[a].begin(), g.width[a].end(), [](double w) { return !(std::isfinite(w) && w > 0.); }))
+          throw cms::Exception("SmartPixelsOutputPayload")
+              << "link table: a range, mean or width is not finite, or a width is not positive";
         for (const auto& [bits, v] : p.at("qvar").at("link").at(key).items())
           g.qvarLink[a][std::stoi(bits)] = v.get<double>();
       }
@@ -268,10 +273,11 @@ namespace smartpixels::outputs {
   }
 
   void Payload::tableAt(int pool, int angle, double cotPred, double& mean, double& width) const {
+    if (!std::isfinite(cotPred))
+      throw cms::Exception("LogicError") << "link table looked up with a non-finite predicted cot";
     const auto& g = groups_.at(pool);
-    const double x = std::isnan(cotPred) ? 0. : cotPred;
     const auto& e = g.edges[angle];
-    const size_t k = std::count_if(e.begin(), e.end(), [x](double edge) { return x >= edge; });
+    const size_t k = std::count_if(e.begin(), e.end(), [cotPred](double edge) { return cotPred >= edge; });
     mean = g.mean[angle][k];
     width = g.width[angle][k];
   }
