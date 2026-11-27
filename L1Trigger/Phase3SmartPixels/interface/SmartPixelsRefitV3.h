@@ -94,7 +94,7 @@ namespace smartpixels::v3 {
     Jac J{};
     Mat4 S{};
   };
-  ProjectionCov projectWithCov(const Vec5& a, const Mat5& C, double s0, const Module& m, bool oneSided = false);
+  ProjectionCov projectWithCov(const Vec5& a, const Mat5& C, double s0, const Module& m);
 
   struct VisitPlan {
     std::vector<int> seq;
@@ -208,7 +208,6 @@ namespace smartpixels::v3 {
     double predAngleMaxAbs = 12.0;
     bool outsideIn = true;
     double discMarginCm = 1.0;
-    std::string knownBad;
     bool posErrSizeBlind = false;
     bool angErrLinkTable = false;
     int qbitsSPAlpha = 0, qbitsSPBeta = 0;

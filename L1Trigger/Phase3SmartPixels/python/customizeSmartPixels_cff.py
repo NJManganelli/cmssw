@@ -87,8 +87,6 @@ SEEDLESSREFIT_V3_DEFAULTS = {
     "metric": "innovation",     # "innovation" | "producer"
     "angleUse": SEEDLESSREFIT_V3_ANGLE_USE,
     "angleSteps": "all",        # "all" | "first" | "later"
-    "knownBad": "",             # test only
-    "closureDumpFile": "",      # test only: per-track JSON lines in double precision
 }
 SEEDLESSREFIT_V3_CHOICES = {"hitChoice": ("tree2", "best"), "seedCov": ("smooth", "reported"),
                             "scattering": ("highland",), "posErr": ("rtables", "published"),
@@ -254,8 +252,6 @@ def _applySeedlessRefitConfig(module, resolved, preset="v2"):
       metric=cms.string(v3["metric"]),
       angleUse=cms.vstring(*v3["angleUse"]),
       angleSteps=cms.string(v3["angleSteps"]),
-      knownBad=cms.string(v3["knownBad"]),
-      closureDumpFile=cms.string(v3["closureDumpFile"]),
       quantScenario=cms.string(""),
       quantPayloadManifest=cms.string(""),
       rangeGroupInputTag=cms.InputTag(""))
@@ -343,7 +339,7 @@ QUANT_PAYLOAD_MANIFEST = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v
 QUANT_EMULATOR_LABEL = "spixSmartPixelsOutputs"
 QUANT_VARIANT_KEYS = ("smartPixelsRecHitInputTag", "smartPixelsRecHitTruthInputTag",
                       "seedlessRefitV3.quantScenario", "seedlessRefitV3.quantPayloadManifest",
-                      "seedlessRefitV3.rangeGroupInputTag", "seedlessRefitV3.closureDumpFile")
+                      "seedlessRefitV3.rangeGroupInputTag")
 
 
 def quantScenarioSuffix(scenario):
@@ -401,8 +397,6 @@ def deriveQuantVariantProducer(process, canonicalLabel, scenario):
   v3.quantScenario = cms.string(scenario)
   v3.quantPayloadManifest = cms.string(QUANT_PAYLOAD_MANIFEST)
   v3.rangeGroupInputTag = cms.InputTag(QUANT_EMULATOR_LABEL, "rangeGroup")
-  dump = canonical.seedlessRefitV3.closureDumpFile.value()
-  v3.closureDumpFile = cms.string(f"{dump}.{scenario}" if dump else "")
   return label
 
 
