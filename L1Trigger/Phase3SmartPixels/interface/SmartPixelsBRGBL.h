@@ -26,6 +26,7 @@ namespace smartpixels::brgbl {
   constexpr int kNCombinations = 27;
   constexpr float kMissing = -1e9f;
   constexpr bool isOuter(int s) { return std::find(kOuter.begin(), kOuter.end(), s) != kOuter.end(); }
+  inline double chordDr(double dr) { return std::abs(dr) > 0.05 ? dr : (dr >= 0 ? 0.05 : -0.05); }
 
   enum OTInput {
     kOTRInv = 0,
