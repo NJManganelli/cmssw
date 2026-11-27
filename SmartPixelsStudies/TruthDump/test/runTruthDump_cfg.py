@@ -1,16 +1,6 @@
-"""Truth dump of every particle crossing an Inner Tracker pixel module (SmartPixelsTruthDumper) -> flat TTrees.
+"""Truth dump of every particle crossing an inner-tracker pixel module (SmartPixelsTruthDumper) to flat TTrees, on a geometry built without alignment.
 
-  cmsRun runTruthDump_cfg.py sample=relval maxEvents=2 outputFile=/work/truth_dump/smoke.root
-  python3 truthDumpToParquet.py /work/truth_dump/smoke.root OUTDIR          (pixi env with uproot + pyarrow)
-
-Samples (the release must be able to read the file; the job reads truth products only):
-  relval    RelValTTbar PU200 D121 (150X, written by CMSSW_20_0_0_pre1): CMSSW_20_1 line. TrackingParticles > 0.1 GeV.
-  spring24  Phase2Spring24 TTbar PU200 "Trk1GeV" D110 (written by CMSSW_14_0_9): TrackingParticles > 1 GeV.
-            Written before the io_v1 / #51503 data-format changes, so it is known to work on the CMSSW_17_0_0_pre4
-            line; CMSSW_20_1 is untested for it.
-The geometry is built WITHOUT alignment: the digitizer simulates on the ideal geometry ("idealForDigi"), so this is
-the frame of the PSimHits and of the pixel channels. Conditions only provide the magnetic field here; T35 is the GT
-the earlier jobs on both samples used.
+  cmsRun runTruthDump_cfg.py sample=relval maxEvents=2 outputFile=truthdump.root
 """
 import FWCore.ParameterSet.Config as cms
 from FWCore.ParameterSet.VarParsing import VarParsing

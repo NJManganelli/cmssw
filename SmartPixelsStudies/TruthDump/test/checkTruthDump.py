@@ -1,16 +1,7 @@
 #!/usr/bin/env python3
-"""Checks on the truth-dump parquet tables (truthDumpToParquet.py output). Prints a report; writes checks.json.
+"""Checks on the truth-dump parquet tables: geometry containment, the module to global round trip, sim hit against helix, and the field direction. Prints a report and writes checks.json.
 
   python3 checkTruthDump.py OUTDIR [--pt-min 2]
-
-1. entry/exit/mid points inside the sensor thickness and the active area, per source;
-2. module -> global round trip: global_mid against centre + x*pixelav_x_axis + y*pixelav_y_axis + z*pixelav_z_axis;
-3. sim hit against helix for the same crossing, particles above --pt-min GeV, hits made by the particle itself
-   (not by an unsaved secondary), one hit in the (particle, module) pair: core width (half of the central 68 %
-   interval) and full RMS of helix - sim hit, in the PixelAV cot alpha / cot beta, in the angles [rad] and in
-   PixelAV x / y [cm]; also in pT bands at all pT (the helix source is used mostly below 1 GeV in pileup);
-4. field direction: |B_pixelav_z| / |B| for barrel modules (field in the sensor plane -> ~0) and discs (-> ~1).
-Streams the crossings row group by row group, so memory stays at one row group.
 """
 import argparse
 import json
@@ -81,7 +72,6 @@ def main():
         rt_n += int(ok.sum())
         rt_max = max(rt_max, float(dev.max()) if len(dev) else 0.0)
         rt.append(np.quantile(dev, 0.99) if len(dev) else 0.0)
-        # 5. the angle columns against the direction columns of the same (PixelAV) frame
         dx, dy, dz = (arr(b, f"pixelav_dir_{c}").astype(np.float64) for c in "xyz")
         okd = np.isfinite(dz) & (np.abs(dz) > 1e-3)
         for nm, num in (("cot_alpha", dx), ("cot_beta", dy)):
