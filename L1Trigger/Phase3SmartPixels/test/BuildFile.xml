@@ -15,3 +15,16 @@
   <use name="json"/>
   <use name="L1Trigger/Phase3SmartPixels"/>
 </bin>
+<bin file="testSmartPixelsBRGBL.cpp" name="testSmartPixelsBRGBL">
+  <use name="catch2"/>
+  <use name="eigen"/>
+  <use name="json"/>
+  <use name="FWCore/ParameterSet"/>
+  <use name="L1Trigger/Phase3SmartPixels"/>
+</bin>
+<bin file="brgblNanoClosure.cpp" name="brgblNanoClosure">
+  <use name="eigen"/>
+  <use name="json"/>
+  <use name="rootgraphics"/>
+  <use name="L1Trigger/Phase3SmartPixels"/>
+</bin>
