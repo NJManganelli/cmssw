@@ -154,45 +154,30 @@ namespace {
     return out;
   }
 
-  // Module orientation and position inputs of the CNN, in single precision and without contraction, as in
-  // the training.
   struct ModuleFrame {
-    float axXx, axXy, axXz, axYx, axYy, axYz, axZx, axZy, axZz;
-    float axXr, axYr, axZr;
+    double axXx, axXy, axXz, axYx, axYy, axYz, axZx, axZy, axZz;
+    double axXr, axYr, axZr;
   };
-  SPX_NO_FP_CONTRACT ModuleFrame moduleFrame(const Plane& surf) {
-    SPX_FP_CONTRACT_OFF_BODY
+  ModuleFrame moduleFrame(const Plane& surf) {
     const GlobalVector ex = surf.toGlobal(LocalVector(1, 0, 0)), ey = surf.toGlobal(LocalVector(0, 1, 0)),
                        ez = surf.toGlobal(LocalVector(0, 0, 1));
     const GlobalPoint mc = surf.position();
-    const float modX = mc.x(), modY = mc.y();
-    const float r = std::hypot(modX, modY);
-    const float rx = modX / r, ry = modY / r;
-    ModuleFrame f{ex.x(), ex.y(), ex.z(), ey.x(), ey.y(), ey.z(), ez.x(), ez.y(), ez.z(), 0.f, 0.f, 0.f};
+    const double r = std::hypot(mc.x(), mc.y());
+    const double rx = mc.x() / r, ry = mc.y() / r;
+    ModuleFrame f{ex.x(), ex.y(), ex.z(), ey.x(), ey.y(), ey.z(), ez.x(), ez.y(), ez.z(), 0., 0., 0.};
     f.axZr = f.axZx * rx + f.axZy * ry;
     f.axXr = f.axXx * rx + f.axXy * ry;
     f.axYr = f.axYx * rx + f.axYy * ry;
     return f;
   }
-  SPX_NO_FP_CONTRACT std::array<float, 3> promptDir(const ModuleFrame& f, float dx, float dy, float dz) {
-    SPX_FP_CONTRACT_OFF_BODY
-    const float lx = dx * f.axXx + dy * f.axXy + dz * f.axXz;
-    const float ly = dx * f.axYx + dy * f.axYy + dz * f.axYz;
-    const float lz = dx * f.axZx + dy * f.axZy + dz * f.axZz;
-    const float dn = std::sqrt(dx * dx + dy * dy + dz * dz);
-    return {lx / dn, ly / dn, lz / dn};
+  std::array<double, 3> promptDir(const ModuleFrame& f, double dx, double dy, double dz) {
+    const double dn = std::sqrt(dx * dx + dy * dy + dz * dz);
+    return {(dx * f.axXx + dy * f.axXy + dz * f.axXz) / dn,
+            (dx * f.axYx + dy * f.axYy + dz * f.axYz) / dn,
+            (dx * f.axZx + dy * f.axZy + dz * f.axZz) / dn};
   }
   // Orientation inputs are rounded to 1e-6 so that geometry rounding residues do not reach the network.
-  inline float roundOrientation(float v) { return static_cast<float>(std::nearbyint(static_cast<double>(v) * 1e6) / 1e6); }
-
-  SPX_NO_FP_CONTRACT double emuRespond(double pseudo, double bias, double r, double k) {
-    SPX_FP_CONTRACT_OFF_BODY
-    return (pseudo + bias) + k * (r - bias);
-  }
-  SPX_NO_FP_CONTRACT double emuDiscAlphaKey(double pseudoDeg, double offset) {
-    SPX_FP_CONTRACT_OFF_BODY
-    return std::atan(std::tan(pseudoDeg * kRadPerDeg) + offset) * kDegPerRad;
-  }
+  float roundOrientation(double v) { return static_cast<float>(std::round(v * 1e6) / 1e6); }
 }  // namespace
 
 struct SmartPixelsEmuCache {
@@ -775,9 +760,9 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
         case CnnScalar::AxYr: v = roundOrientation(frame.axYr); break;
         case CnnScalar::AxZr: v = roundOrientation(frame.axZr); break;
         case CnnScalar::SideZ: v = isDisc ? discSideZ : (gz > 0.f ? 1.f : (gz < 0.f ? -1.f : 0.f)); break;
-        case CnnScalar::Pu: v = pd[0]; break;
-        case CnnScalar::Pv: v = pd[1]; break;
-        case CnnScalar::Pw: v = pd[2]; break;
+        case CnnScalar::Pu: v = static_cast<float>(pd[0]); break;
+        case CnnScalar::Pv: v = static_cast<float>(pd[1]); break;
+        case CnnScalar::Pw: v = static_cast<float>(pd[2]); break;
         case CnnScalar::GlobalR: v = std::hypot(gp.x(), gp.y()); break;
         case CnnScalar::GlobalZ: v = gz; break;
         case CnnScalar::LocalX: v = hits[i].localPosition().x(); break;
@@ -862,7 +847,7 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
     }
 
     const auto tb = Clock::now();
-    const double key[2] = {isDisc ? emuDiscAlphaKey(pA, emuDiscAlphaOffset_) : pA, pB};
+    const double key[2] = {isDisc ? std::atan(std::tan(pA * kRadPerDeg) + emuDiscAlphaOffset_) * kDegPerRad : pA, pB};
     cache.dumpTree.query(key, emuDumpK_, nbr);
     tDump += ns(tb, Clock::now());
     const uint32_t row = nbr[emuHashIndex(eid.run(), eid.event(), detId, idx, kSaltDump, emuDumpK_)].second;
@@ -874,8 +859,8 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
       return m % 2 ? rs[m / 2] : (rs[m / 2 - 1] + rs[m / 2]) / 2.;
     };
     const double biasA = median(cache.dumpRA), biasB = median(cache.dumpRB);
-    const double rawA = emuRespond(pA, biasA, cache.dumpRA[row], emuInflation_);
-    const double rawB = emuRespond(pB, biasB, cache.dumpRB[row], emuInflation_);
+    const double rawA = pA + biasA + emuInflation_ * (cache.dumpRA[row] - biasA);
+    const double rawB = pB + biasB + emuInflation_ * (cache.dumpRB[row] - biasB);
     const bool satA = std::abs(rawA) >= emuSat_, satB = std::abs(rawB) >= emuSat_;
     const double outA = sat(rawA), outB = sat(rawB);
     const float cotA = static_cast<float>(std::tan(outA * kRadPerDeg));
