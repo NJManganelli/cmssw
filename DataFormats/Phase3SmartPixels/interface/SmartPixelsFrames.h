@@ -40,7 +40,6 @@ namespace smartpixels {
     return {g.x() * pos.x() + g.y() * pos.y(), std::hypot(pos.x(), pos.y())};
   }
 
-  // sigAlpha and sigBeta are propagated by a numerical Jacobian and added in quadrature; negative values skip it.
   template <typename Det>
   inline GlobalDirection toGlobalDirection(const Det& det, double cotAlpha, double cotBeta,
                                            double sigAlpha = -1., double sigBeta = -1.) {
