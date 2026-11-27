@@ -92,7 +92,6 @@ public:
       const float tvx = tp.vx(), tvy = tp.vy(), tvz = tp.vz();
       float tphi0 = tphi, td0, tz0;
       if (q != 0.f && tpt > 0.f) {
-        // same propagation to the point of closest approach as L1TrackTruthTableProducer
         const float r2_inv = q * convertRtoPt / tpt / 2.0f;
         const float x0p = -tvx - (1.f / (2.f * r2_inv) * std::sin(tphi));
         const float y0p = -tvy + (1.f / (2.f * r2_inv) * std::cos(tphi));
@@ -101,7 +100,6 @@ public:
         td0 = q * rp - (1.f / (2.f * r2_inv));
         tz0 = tvz + std::sinh(tp.eta()) * reco::deltaPhi(tphi, tphi0) / (2.0f * r2_inv);
       } else {
-        // straight line through the production vertex, same sign convention
         td0 = tvx * std::sin(tphi) - tvy * std::cos(tphi);
         tz0 = tvz - (tvx * std::cos(tphi) + tvy * std::sin(tphi)) * std::sinh(tp.eta());
       }
@@ -208,9 +206,8 @@ public:
   }
 
 private:
-  static constexpr int kMaxDepth = 256;  // guard against malformed mother chains
+  static constexpr int kMaxDepth = 256;
 
-  // Follow the pruning chain to the GenPart collection; null if the particle was pruned.
   static reco::GenParticleRef pruned(const std::vector<const GenMap*>& maps, reco::GenParticleRef g) {
     for (const GenMap* map : maps) {
       if (!map->contains(g.id()))

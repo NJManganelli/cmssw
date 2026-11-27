@@ -2,7 +2,6 @@ import FWCore.ParameterSet.Config as cms
 from PhysicsTools.NanoAOD.common_cff import Var
 from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2Nanotables_cff import dispVtxTable
 
-#### L1T tracks from the tracklet emulation, with the track-fit helix covariance
 l1tTracksTable = cms.EDProducer(
     "L1TTTrackFlatTableProducer",
     src = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"),
@@ -45,7 +44,6 @@ l1tTracksTable = cms.EDProducer(
      )
 )
 
-#### hardware values after GTT input conversion, as extension tables of the main track tables
 gttTracksTable = l1tTracksTable.clone(
     src = cms.InputTag('l1tGTTInputProducer','Level1TTTracksConverted'),
     extension = cms.bool(True),
@@ -73,7 +71,6 @@ gttExtTracksTable = l1tExtTracksTable.clone(
 )
 
 
-#### MC truth extension of the track tables
 l1tTracksTruthTable = cms.EDProducer(
     "L1TrackTruthTableProducer",
     tracks = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"),
@@ -87,7 +84,6 @@ l1tExtTracksTruthTable = l1tTracksTruthTable.clone(
     trackTableName = cms.string("L1TExtTrack"),
 )
 
-#### TrackingParticle table, and the map every tpIdx column is derived from
 l1tTrackingParticleTable = cms.EDProducer(
     "L1TrackingParticleTableProducer",
     trackingParticles = cms.InputTag("mix", "MergedTrackTruth"),
@@ -98,7 +94,6 @@ l1tTrackingParticleTable = cms.EDProducer(
     linkedTrackAssociations = cms.VInputTag(),
     linkedTrackingParticles = cms.VInputTag(),
     doGen = cms.bool(False),
-    # GenParticlePruner chain from the TrackingParticles' GenParticles to the GenPart table
     genParticlePruningMaps = cms.VInputTag("prunedGenParticlesWithStatusOne", "prunedGenParticles",
                                            "finalGenParticles"),
 )
