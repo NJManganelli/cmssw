@@ -389,12 +389,11 @@ public:
     trkTable->addColumn<uint8_t>("spixRefitVersion", refitVersion, "2: the original seedlessRefit; 3: refit v3 (the replay's calibrated arm)");
     trkTable->addColumn<bool>("spixDiscGoing", discGoing, "refit v3: the OT track's path meets a disc (+-1 cm); false for v2");
     if (slim_) {
-      const std::string r = "sum over the accepted refit hits, left to right in visit order, of the per-hit chi2 "
-                            "increment as the refit-hit table stores it (12 mantissa bits): ";
+      const std::string r = "sum over the accepted refit hits of the per-hit chi2 increment: ";
       trkTable->addColumn<float>("spixChi2IncXTotHitSum", replayTotX, r + "local x");
       trkTable->addColumn<float>("spixChi2IncYTotHitSum", replayTotY, r + "local y");
       trkTable->addColumn<float>("spixChi2IncAlphaTotHitSum", replayTotAlpha, r + "cotAlpha");
-      const std::string h = "accepted refit hits (trackmva.hit_aggregates of the stored refit-hit values): ";
+      const std::string h = "accepted refit hits: ";
       trkTable->addColumn<float>("spixHitNAngle", aggNAngle, h + "hits with a usable cotAlpha");
       trkTable->addColumn<float>("spixHitChi2AnglePerCl", aggChi2AnglePerCl, h + "cotAlpha chi2 per such hit");
       trkTable->addColumn<float>("spixHitChi2PosPerHit", aggChi2PosPerHit, h + "position chi2 per hit");

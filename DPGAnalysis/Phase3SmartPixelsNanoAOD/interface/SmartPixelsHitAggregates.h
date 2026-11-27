@@ -1,9 +1,8 @@
 #ifndef DPGAnalysis_Phase3SmartPixelsNanoAOD_SmartPixelsHitAggregates_h
 #define DPGAnalysis_Phase3SmartPixelsNanoAOD_SmartPixelsHitAggregates_h
 
-// Per-track aggregates of the accepted refit hits, from chi2 increments rounded as the refit-hit table stores them.
+// Per-track aggregates of the accepted refit hits.
 
-#include "DataFormats/Math/interface/libminifloat.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitSidecar.h"
 
 #include <algorithm>
@@ -12,21 +11,18 @@
 
 namespace smartpixels::heads {
 
-  constexpr int kStoredChi2Bits = 12;  // mantissa bits of the chi2Inc columns of L1SmartPixelsRefitTableProducer
-
   struct HitAggregates {
     double nangle = 0., chi2AnglePerCl = 0., chi2PosPerHit = 0., meanWindowMult = 0., maxAnglePull = 0.,
            secondAnglePull = 0., maxPosPull = 0.;
-    float chi2TotX = 0.f, chi2TotY = 0.f, chi2TotAlpha = 0.f;
+    double chi2TotX = 0., chi2TotY = 0., chi2TotAlpha = 0.;
   };
 
-  // accepted hits of one track, in visit order
   class HitAggregator {
   public:
     void add(bool hasAlpha,
-             float chi2IncX,
-             float chi2IncY,
-             float chi2IncAlpha,
+             double chi2IncX,
+             double chi2IncY,
+             double chi2IncAlpha,
              double windowMult,
              double pullAlpha,
              double pullX,
@@ -36,8 +32,8 @@ namespace smartpixels::heads {
       a_.chi2TotAlpha += chi2IncAlpha;
       nacc_ += 1.;
       a_.nangle += hasAlpha;
-      sumAngle_ += hasAlpha ? static_cast<double>(chi2IncAlpha) : 0.;
-      sumPos_ += static_cast<double>(chi2IncX) + static_cast<double>(chi2IncY);
+      sumAngle_ += hasAlpha ? chi2IncAlpha : 0.;
+      sumPos_ += chi2IncX + chi2IncY;
       sumWm_ += windowMult;
       const double p = hasAlpha ? std::abs(pullAlpha) : 0.;
       if (nPull_ == 0 || p > a_.maxAnglePull) {
@@ -70,9 +66,9 @@ namespace smartpixels::heads {
       if (!(h.flags & hitflag::kHitAccepted))
         continue;
       agg.add(h.flags & hitflag::kHasAlpha,
-              MiniFloatConverter::reduceMantissaToNbitsRounding(h.chi2IncX, kStoredChi2Bits),
-              MiniFloatConverter::reduceMantissaToNbitsRounding(h.chi2IncY, kStoredChi2Bits),
-              MiniFloatConverter::reduceMantissaToNbitsRounding(h.chi2IncAlpha, kStoredChi2Bits),
+              h.chi2IncX,
+              h.chi2IncY,
+              h.chi2IncAlpha,
               h.windowMult,
               h.pullAlpha,
               h.pullX,
