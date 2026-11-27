@@ -121,7 +121,6 @@ int main(int argc, char** argv) {
   const Engine eng(cfg, pay, geo);
   const auto active = activeOf(mask);
 
-  // the reference, keyed by (run, lumi, event, track)
   std::map<std::tuple<long, long, long, int>, nlohmann::json> ref;
   {
     std::ifstream in(refPath);

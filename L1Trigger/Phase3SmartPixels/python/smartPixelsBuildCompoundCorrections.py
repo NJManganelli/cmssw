@@ -99,7 +99,6 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
                     if unfold_abs_eta:
                         # mirror the edges about 0, dropping the duplicated 0, to unfold |eta|
                         corr_numerator_data_dict['edges'] = [-x for x in corr_numerator_data_dict['edges']][::-1][:-1] + corr_numerator_data_dict['edges']
-                        # mirror the contents without negating them
                         corr_numerator_data_dict['content'] = [x for x in corr_numerator_data_dict['content']][::-1] + corr_numerator_data_dict['content']
                         corr_denominator_data_dict['edges'] = [-x for x in corr_denominator_data_dict['edges']][::-1][:-1] + corr_denominator_data_dict['edges']
                         corr_denominator_data_dict['content'] = [x for x in corr_denominator_data_dict['content']][::-1] + corr_denominator_data_dict['content']

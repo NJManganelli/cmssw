@@ -47,7 +47,6 @@ namespace smartpixels {
     return 0;
   }
 
-  // Character k of the 4-character mask switches both barrel layer k and disc k.
   inline std::array<bool, kMaxSurfaceCode + 1> activeSurfaces(const std::string& mask) {
     std::array<bool, kMaxSurfaceCode + 1> active{};
     for (unsigned k = 0; k < 4 && k < mask.size(); ++k) {

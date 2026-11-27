@@ -36,7 +36,7 @@ namespace smartpixels::v3 {
 
   constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
   constexpr double kInf = std::numeric_limits<double>::infinity();
-  constexpr int kOTSurface = 5;  // surface index standing for the outer tracker before the first visit
+  constexpr int kOTSurface = 5;
 
   inline bool isDisc(int surface) { return surface > 10; }
 
@@ -58,7 +58,7 @@ namespace smartpixels::v3 {
     bool has(int S) const { return bySurface_.count(S) && !bySurface_.at(S).empty(); }
     const std::vector<int>& bySurface(int S) const { return bySurface_.at(S); }
     const std::vector<int>& bySide(int S, int side) const { return bySide_.at(S * 2 + side); }
-    double R(int S) const { return R_.at(S); }  // S = 0 gives 0 (the inner-material bound)
+    double R(int S) const { return R_.at(S); }
     double halfZ(int S) const { return halfZ_.at(S); }
     double Z(int S) const { return Z_.at(S); }
     std::pair<double, double> rext(int S) const { return rext_.at(S); }
@@ -81,7 +81,7 @@ namespace smartpixels::v3 {
   };
   HelixPoint helixAt(const Vec5& a, double s);
   double cylinderS(const Vec5& a, double R);  // NaN if never reached or s <= 0
-  double discS(const Vec5& a, double Z);      // the plane on the side the helix heads to
+  double discS(const Vec5& a, double Z);
   double surfaceS(const Vec5& a, const Geometry& g, int S);
 
   struct Projection {
@@ -208,7 +208,7 @@ namespace smartpixels::v3 {
     double predAngleMaxAbs = 12.0;
     bool outsideIn = true;
     double discMarginCm = 1.0;
-    std::string knownBad;           // test-only planted defects; empty in every configuration
+    std::string knownBad;
     bool posErrSizeBlind = false;
     bool angErrLinkTable = false;
     int qbitsSPAlpha = 0, qbitsSPBeta = 0;
@@ -262,7 +262,6 @@ namespace smartpixels::v3 {
   class Engine {
   public:
     Engine(const Config& cfg, const Payloads& pay, const Geometry& geo, const outputs::Payload* qpay = nullptr);
-    // aOT, COT: helix and covariance of the outer-tracker track (TTTrack convention); pT = kpt / |rInv|
     TrackResult run(const Vec5& aOT, const Mat5& COT, double kpt, const std::array<bool, 23>& active,
                     const EventClusters& clusters) const;
 

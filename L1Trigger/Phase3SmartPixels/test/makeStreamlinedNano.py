@@ -17,7 +17,6 @@ from makeCrabTaggerTier import POSTURE, GEN, HEADS, model_files  # noqa: E402
 TIER_FLAVOURS = {"study": "@L1TSPStudyNanoV3", "tagger": "@L1TSPTaggerNanoV3"}
 OUTPUT = "NANOAODSIMoutput"
 SEED = re.compile(r"^l1tSmartPixelsTrackProducer(Extended)?W")
-# per-configuration content that is not shared: the composition record, the cmsDriver annotation, the file metadata
 UNSHARED = {"smartPixelsNano", "configurationMetadata", "nanoMetadata"}
 
 
@@ -182,7 +181,6 @@ def merge(a, confs):
             if set(c["dependent"]) != set(confs[scen, a.tiers[0]]["dependent"]) or diff:
                 raise RuntimeError(f"{scen}: tier {tier} differs from tier {a.tiers[0]} outside its output: {diff}")
 
-    # nanoMetadata: one producer, each file keeps the strings of its own configuration
     meta, ownMeta = {}, {}
     for (scen, tier), Q in procs.items():
         ownMeta[scen, tier] = set(Q.nanoMetadata.strings.parameterNames_())

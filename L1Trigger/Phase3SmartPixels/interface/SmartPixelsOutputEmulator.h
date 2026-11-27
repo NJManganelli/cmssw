@@ -23,7 +23,7 @@ namespace smartpixels::outputs {
   };
   PositionCode quantizePosition(double x, double x0, double step, double phase);
   struct AngleCode {
-    double q;  // the code's centre, or the range edge for a flag code
+    double q;
     int flag;  // -1 underflow, +1 overflow, 0 a value code
     int code;  // 0 .. 2^bits - 3 value codes; -1 underflow, 2^bits - 2 overflow
   };
@@ -58,8 +58,8 @@ namespace smartpixels::outputs {
   struct Scenario {
     std::string name, registryKey;
     double stepXum = 0., stepYum = 0.;  // SmartPixels x (CMS localY), y (CMS localX); 0 = float
-    int bitsA = 0, bitsB = 0;           // SmartPixels alpha, beta; 0 = float
-    bool cap = true;                    // at most three clusters per sub-area, ranked by pT
+    int bitsA = 0, bitsB = 0;
+    bool cap = true;
     bool flagOneSided = false;
     bool windowAdd = true;
     bool quantized() const { return bitsA > 0 || bitsB > 0; }
@@ -81,7 +81,6 @@ namespace smartpixels::outputs {
     std::vector<int64_t> cellStart, cellCount;
     std::vector<int32_t> cellRemap;
     int nbB() const { return static_cast<int>(bEdges.size()) - 1; }
-    // position in the library of the residual drawn for a truth-emulated cluster; exact: its own cell has >= minCell entries
     int64_t draw(double cotATrue, double cotBTrue, double u, bool* exact = nullptr) const;
 
     const ModuleInfo* module(uint32_t detId) const;
@@ -90,7 +89,6 @@ namespace smartpixels::outputs {
     LinkEntry link(int code) const;
     const std::vector<RangeGroup>& groups() const { return groups_; }
     std::array<double, 2> linkRange(int pool, int angle, double s) const;
-    // the angle-error table at the predicted cot: mean of (reported - true), width
     void tableAt(int pool, int angle, double cotPred, double& mean, double& width) const;
     double qvar(int pool, int angle, int bits) const;
 

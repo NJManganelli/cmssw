@@ -154,7 +154,6 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
   if (rangeGroup->size() != recHits.dataSize())
     throw cms::Exception("LogicError") << "SmartPixelsOutputEmulator: range-group size differs from the rec hits'";
 
-  // the test tables follow the cluster table's order
   std::vector<size_t> tableRow;
   if (testOutputs_) {
     std::unordered_map<uint32_t, size_t> first;
@@ -267,7 +266,6 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
   event.put(std::move(rangeGroup), "rangeGroup");
 }
 
-// Checks the payload's module table against this job's geometry.
 void SmartPixelsOutputEmulator::checkGeometry(const TrackerGeometry& geom, const TrackerTopology& topo) const {
   size_t inScope = 0;
   for (const auto* det : geom.detUnits()) {
