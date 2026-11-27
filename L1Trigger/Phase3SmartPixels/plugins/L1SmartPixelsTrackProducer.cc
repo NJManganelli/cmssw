@@ -65,6 +65,7 @@
 #include "correction.h"
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <unordered_map>
 #include <set>
@@ -85,6 +86,10 @@ using namespace std;
 using namespace edm;
 
 namespace {
+  struct SeedlessRefitJobCounts {
+    mutable std::atomic<unsigned long long> tracks{0}, truthMatches{0}, zeroCovTracks{0};
+  };
+
   // A surface counts as traversed when the OT helix meets it within its module extent widened by this margin [cm].
   constexpr double kTraversedMargin = 1.0;
 
@@ -112,9 +117,11 @@ namespace {
 
 }  // namespace
 
-class L1SmartPixelsTrackProducer : public edm::stream::EDProducer<edm::RunSummaryCache< std::map< std::string, std::map< int, double > > > > {
+class L1SmartPixelsTrackProducer
+    : public edm::stream::EDProducer<edm::GlobalCache<SeedlessRefitJobCounts>,
+                                     edm::RunSummaryCache<std::map<std::string, std::map<int, double> > > > {
 public:
-  explicit L1SmartPixelsTrackProducer(const edm::ParameterSet& iConfig);
+  L1SmartPixelsTrackProducer(const edm::ParameterSet& iConfig, const SeedlessRefitJobCounts*);
   ~L1SmartPixelsTrackProducer() override;
 
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions);
@@ -124,9 +131,10 @@ public:
   void configureV3(const edm::ParameterSet& iConfig);
   void produce(edm::Event&, const edm::EventSetup&) override;
 
-  static std::unique_ptr< std::map< std::string, std::map< int, double > > > initializeGlobalCache(edm::ParameterSet const& iPSet) {
-    return std::unique_ptr< std::map< std::string, std::map< int, double > > >( new std::map< std::string, std::map< int, double > >);
+  static std::unique_ptr<SeedlessRefitJobCounts> initializeGlobalCache(edm::ParameterSet const&) {
+    return std::make_unique<SeedlessRefitJobCounts>();
   }
+  static void globalEndJob(const SeedlessRefitJobCounts* counts);
 
   static std::shared_ptr< std::map< std::string, std::map< int, double > > > globalBeginRunSummary(edm::Run const&,
 												   edm::EventSetup const&,
@@ -371,7 +379,8 @@ private:
   
 };
 
-L1SmartPixelsTrackProducer::L1SmartPixelsTrackProducer(edm::ParameterSet const& iConfig) : config(iConfig) {
+L1SmartPixelsTrackProducer::L1SmartPixelsTrackProducer(edm::ParameterSet const& iConfig, const SeedlessRefitJobCounts*)
+    : config(iConfig) {
   DebugMode = iConfig.getParameter<bool>("DebugMode");
   DebugModeDetailed = iConfig.getParameter<bool>("DebugModeDetailed");
   L1TrackInputTag = iConfig.getParameter<edm::InputTag>("L1TrackInputTag");
@@ -641,16 +650,25 @@ void L1SmartPixelsTrackProducer::endStream() {
         << " scalar update(s); measAngleMaxAbs dropped " << seedlessRefitClampedMeasAngles_
         << " candidate angle(s); predAngleMaxAbs rejected " << seedlessRefitClampedPredCross_
         << " predicted crossing(s) over " << seedlessRefitTracksSeen_ << " tracks.";
-    if (seedlessRefitTruthMatches_ == 0)
+    globalCache()->tracks += seedlessRefitTracksSeen_;
+    globalCache()->truthMatches += seedlessRefitTruthMatches_;
+    globalCache()->zeroCovTracks += seedlessRefitZeroCovTracks_;
+  }
+}
+
+void L1SmartPixelsTrackProducer::globalEndJob(const SeedlessRefitJobCounts* counts) {
+  const unsigned long long tracks = counts->tracks;
+  if (tracks > 0) {
+    if (counts->truthMatches == 0)
       throw cms::Exception("SmartPixelsTruthMissing")
-          << "seedlessRefit processed " << seedlessRefitTracksSeen_
+          << "seedlessRefit processed " << tracks
           << " tracks with ZERO truth (TP) matches. The TTTrackAssociationMap almost certainly "
              "does not correspond to the input track collection (stale map + remade tracks, or "
              "wrong trackInputMode). Run reemulateL1TrackFinding (L1TrackTrigger re-run on the input digis) so tracks, "
              "digis, simlinks and maps are self-consistent.";
-    if (seedlessRefitZeroCovTracks_ == seedlessRefitTracksSeen_)
+    if (counts->zeroCovTracks == tracks)
       throw cms::Exception("SmartPixelsOTCovMissing")
-          << "ALL " << seedlessRefitTracksSeen_
+          << "ALL " << tracks
           << " OT tracks carried an all-zero helixCovMat, so the refit has no OT track uncertainty "
              "to start from. These look like schema-evolved old-layout file tracks. Run "
              "trackInputMode=reemulateL1TrackFinding (or rebuildTracksFromStubs) so the in-job fit "
