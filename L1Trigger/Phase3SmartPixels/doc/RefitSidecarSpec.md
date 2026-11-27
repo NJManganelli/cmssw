@@ -19,7 +19,11 @@ loaded model's `n_features`) and the ROOT `ClassVersion`s in
 Changelog (the parenthesized version is the simulation version the change
 shipped in).
 
-**Status (2026-10-26): v2p6pre1, a pre-release of v2.6; v2.6 is NOT minted yet.**
+**Status (2026-11-27): v2p6.** The physicist minted v2.6 with the v2p6 state of 2026-11-27; the next schema change
+becomes v2.7. Its nanos carry nanoMetadata `smartPixelsVersion` = "v2p6". Class versions at v2p6: SmartPixelsRefitHitInfo 8,
+SmartPixelsRefitTrackInfo 6, SmartPixelsRefitSidecar 8, SmartPixelsRecHit 4, SmartPixelsRecHitTruth 4.
+
+The pre-release v2p6pre1 (2026-10-26):
 - The code is pushed on both branches: `smartpixels-phase3-tier2refit` (CMSSW_20_1_0_pre1) and
   `smartpixels-phase3-tier2refit-17_0_0_pre4` (CMSSW_17_0_0_pre4). The annotated tags
   `smartpixels-phase3-digirefit-v2p6pre1` and `smartpixels-phase3-digirefit-v2p6pre1-17_0_0_pre4` mark the pre-release.
