@@ -7,9 +7,9 @@
 
 namespace smartpixels::nanoprecision {
 
-  constexpr int kLocalPosition = 16;  // localX, localY
-  constexpr int kGlobalZ = 16;        // globalZ
-  constexpr int kAngle = 12;          // localCotAlpha, localCotBeta, tpLocalCotAlpha, tpLocalCotBeta
+  constexpr int kLocalPosition = 16;
+  constexpr int kGlobalZ = 16;
+  constexpr int kAngle = 12;
 
   inline float stored(float v, int bits) { return MiniFloatConverter::reduceMantissaToNbitsRounding(v, bits); }
 
