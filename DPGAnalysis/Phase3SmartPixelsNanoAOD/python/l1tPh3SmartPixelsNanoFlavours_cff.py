@@ -78,6 +78,10 @@ def _validateComposition(st):
             raise RuntimeError(f"SmartPixels nano: no heads for {list(st.quantHeadsPending)}: set "
                                "smartPixelsNanoParams(process, quantHeadsDir=...) or list them in headsAbsent "
                                "(the physicist's word per production)")
+    if list(getattr(st, "brgblPending", [])):
+        raise RuntimeError(f"SmartPixels nano: no BR-GBL payload for {list(st.brgblPending)}: give payloadManifests, "
+                           "or smartPixelsNanoParams(process, brgbl={'testPayloads': True}) for the notruncfloat payload "
+                           "(TEST)")
     if "SPTrk" in addOns and not st.variant.value():
         raise RuntimeError("SmartPixels nano: @SPTrk needs a SmartPixels variant: compose a mode tag "
                            f"and a mask tag, or @SPActiveLayers{PASSTHROUGH_MASK} for the passthrough control")
@@ -220,6 +224,13 @@ def _addSPTrackTables(process):
         if not hasattr(process, label):
             setattr(process, label, template.clone())
     _addToNano(process, "p3L1SmartPixelsTracksTask", [label for label, _ in _SP_TABLES.values()])
+
+
+def addSPBRGBLTables(process):
+    """@SPBRGBL: the BR-GBL track, surface and track-cluster tables of every BR-GBL set (AAAA notruncfloat unless
+    smartPixelsNanoParams(..., brgbl={...}) says otherwise; with a quantization tag also each trunc scenario's set)."""
+    _begin(process, "SPBRGBL")
+    return _reconcile(process)
 
 
 def addSPClusterStubTables(process):
@@ -473,7 +484,8 @@ def smartPixelsNanoParams(process, **params):
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         SEEDLESSREFIT_DEFAULTS, _resolveSeedlessRefitConfig, _resolveTrackInputMode)
     st = _state(process)
-    unknown = set(params) - set(_POSTURE_KEYS) - set(_INPUT_KEYS) - set(SEEDLESSREFIT_DEFAULTS) - {"v3"} - set(_QUANT_KEYS)
+    unknown = (set(params) - set(_POSTURE_KEYS) - set(_INPUT_KEYS) - set(SEEDLESSREFIT_DEFAULTS) - {"v3", "brgbl"}
+               - set(_QUANT_KEYS))
     if unknown:
         raise ValueError(f"smartPixelsNanoParams: unknown setting(s) {sorted(unknown)}")
     if any(k in params for k in _QUANT_KEYS):
@@ -500,6 +512,8 @@ def smartPixelsNanoParams(process, **params):
             st.quantTestOutputs = bool(params["quantTestOutputs"])
         if "quantStartRadius" in params:
             st.quantStartRadius = bool(params["quantStartRadius"])
+    if "brgbl" in params:
+        st.brgblParams = cms.string(json.dumps(dict(params["brgbl"]), sort_keys=True))
     if "inputHasMiniAOD" in params:
         st._inputHasMiniAOD = bool(params["inputHasMiniAOD"])
     if "trackInputMode" in params:
@@ -560,6 +574,7 @@ def _reconcile(process):
     _configureSmartPixelsTracks(process, st, variant, sched)
     _configureModeTables(process, variant, sched)
     _configureQuantTrackSets(process, st, variant, sched)
+    _configureBRGBL(process, st)
     sched = _scheduled(process)
     _configureStubLinks(process, st, variant, sched)
     if _CLUSTER_TABLE in sched:
@@ -574,6 +589,53 @@ def _reconcile(process):
     _applyTier(process, st)
     _markVersion(process)
     return process
+
+
+def _configureBRGBL(process, st):
+    if "SPBRGBL" not in list(st.addOns):
+        return
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
+        addSmartPixelsBRGBL, brgblHasPayload, brgblLabels, brgblSets, brgblSuffix)
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import QUANT_TRUNC_SCENARIOS, quantScenarioSuffix
+    from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import l1tTracksTable
+    _ensureRecHits(process, st)
+    params = json.loads(st.brgblParams.value()) if hasattr(st, "brgblParams") else {}
+    pending = []
+    if getattr(st, "quantForm", None) is not None and st.quantForm.value() and "quantScenarios" not in params:
+        quant = ["notruncfloat"]
+        for q in QUANT_TRUNC_SCENARIOS:
+            dets = params.get("detectorScenarios", ("AAAA",))
+            if params.get("testPayloads") or all(brgblHasPayload(d, q, params.get("angleScenario", "both-angles"),
+                                                                 params.get("payloadManifests")) for d in dets):
+                quant.append(q)
+            else:
+                pending.append(q)
+        params["quantScenarios"] = quant
+    st.brgblPending = cms.vstring(*pending)
+    addSmartPixelsBRGBL(process, **params)
+    labels = []
+    for det, q in brgblSets(process):
+        trackLabel, mvaLabel = brgblLabels(det, q)
+        name = "L1TSmartPixelsBRGBLTrack" + ("" if q == "notruncfloat" else quantScenarioSuffix(q))
+        mva = getattr(process, mvaLabel)
+        ttTable, extTable = f"l1tSmartPixelsBRGBLTrack{brgblSuffix(det, q)}Table", f"l1tSmartPixelsBRGBL{brgblSuffix(det, q)}Table"
+        if not hasattr(process, ttTable):
+            setattr(process, ttTable, l1tTracksTable.clone(src=cms.InputTag(trackLabel, "Level1TTTracks"), name=name,
+                                                           doc="BR-GBL fit of each prompt OT track (one entry per L1TTrack)"))
+        if not hasattr(process, extTable):
+            setattr(process, extTable, cms.EDProducer(
+                "L1SmartPixelsBRGBLTableProducer",
+                tracks=cms.InputTag(trackLabel, "Level1TTTracks"),
+                mvas=cms.string("" if mva.mvaAbsent.value() else mvaLabel),
+                payloadManifest=cms.string(mva.payloadManifest.value()),
+                wordLayout=cms.string(mva.wordLayout.value()),
+                setNumberBits=cms.int32(mva.setNumberBits.value()),
+                trackTableName=cms.string(name),
+                surfaceTableName=cms.string(name.replace("Track", "Surface", 1)),
+                linkTableName=cms.string(name + "Cluster"),
+                clusterTableName=cms.string("L1TSmartPixelsCluster")))
+        labels += [ttTable, extTable]
+    _addToNano(process, "p3L1SmartPixelsBRGBLTask", labels)
 
 
 def _markVersion(process):

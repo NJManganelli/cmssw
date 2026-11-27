@@ -155,6 +155,7 @@ autoNANO.update({
     'TrkStubs': {'customize': _spxFlavours + 'addTrkStubTables'},
     'SPTrk': {'customize': _spxFlavours + 'addSPTrkTables'},
     'SPClustersStubs': {'customize': _spxFlavours + 'addSPClusterStubTables'},
+    'SPBRGBL': {'customize': _spxFlavours + 'addSPBRGBLTables'},
     'SPSeedlessRefit': {'customize': _spxFlavours + 'useSPSeedlessRefit'},
     'SPSeedlessRefitV3': {'customize': _spxFlavours + 'useSPSeedlessRefitV3'},
     'SPParallelSeedRefit': {'customize': _spxFlavours + 'useSPParallelSeedRefit'},  # reserved
