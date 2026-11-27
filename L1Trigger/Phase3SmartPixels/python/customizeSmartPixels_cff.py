@@ -637,7 +637,8 @@ def _scheduleVariantModules(process, modules, taskName):
 
 TRACKLET_TRACK_LABELS = ("l1tTTTracksFromTrackletEmulation", "l1tTTTracksFromExtendedTrackletEmulation")
 TRACKLET_ASSOCIATOR_LABELS = ("TTTrackAssociatorFromPixelDigis", "TTTrackAssociatorFromPixelDigisExtended")
-INJECTOR_PROTECTED_TYPES = ("L1SmartPixelsTrackProducer", "TTTrackAssociator_Phase2TrackerDigi_", "L1FPGATrackProducer")
+INJECTOR_PROTECTED_TYPES = ("L1SmartPixelsTrackProducer", "L1SmartPixelsBRGBLTrackProducer",
+                            "TTTrackAssociator_Phase2TrackerDigi_", "L1FPGATrackProducer")
 
 
 def _isNanoTable(label, module):
