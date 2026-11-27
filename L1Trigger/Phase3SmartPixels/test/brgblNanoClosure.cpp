@@ -3,12 +3,15 @@
 //   brgblNanoClosure <nano.root> <payload manifest> <out.root> [events]
 
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsSurface.h"
 
 #include "TFile.h"
 #include "TTree.h"
 #include "TTreeReader.h"
 #include "TTreeReaderArray.h"
 #include "TTreeReaderValue.h"
+
+#include <nlohmann/json.hpp>
 
 #include <cmath>
 #include <iostream>
@@ -29,19 +32,17 @@ int main(int argc, char** argv) {
   const PayloadFiles files(argv[2]);
   std::unique_ptr<const mva::TrackMVAs> mvas;
   if (files.manifest().at("files").contains(files.prefix() + "mva_six.json"))
-    mvas = std::make_unique<const mva::TrackMVAs>(files, true);
+    mvas = std::make_unique<const mva::TrackMVAs>(files, *payload.model, true);
 
   TFile in(argv[1]);
   TTreeReader r("Events", &in);
   TTreeReaderValue<UInt_t> run(r, "run"), lumi(r, "luminosityBlock");
   TTreeReaderValue<ULong64_t> event(r, "event");
-  const std::vector<std::string> otNames{"rInv", "phi", "tanL", "z0", "d0", "cov_rInv_rInv", "cov_phi_phi",
-                                         "cov_tanL_tanL", "cov_z0_z0", "cov_d0_d0", "chi2XYRed", "chi2ZRed",
-                                         "chi2BendRed"};
-  std::vector<std::unique_ptr<TTreeReaderArray<float>>> ot;
-  for (const auto& n : otNames)
-    ot.emplace_back(std::make_unique<TTreeReaderArray<float>>(r, ("L1TTrack_" + n).c_str()));
-  TTreeReaderArray<float> pt(r, "L1TTrack_pt"), mva(r, "L1TTrack_trkMVA1");
+  TTreeReaderArray<float> rInv(r, "L1TTrack_rInv"), phi(r, "L1TTrack_phi"), tanL(r, "L1TTrack_tanL"),
+      z0(r, "L1TTrack_z0"), d0(r, "L1TTrack_d0"), varRInv(r, "L1TTrack_cov_rInv_rInv"),
+      varPhi(r, "L1TTrack_cov_phi_phi"), varTanL(r, "L1TTrack_cov_tanL_tanL"), varZ0(r, "L1TTrack_cov_z0_z0"),
+      varD0(r, "L1TTrack_cov_d0_d0"), chi2XY(r, "L1TTrack_chi2XYRed"), chi2Z(r, "L1TTrack_chi2ZRed"),
+      chi2Bend(r, "L1TTrack_chi2BendRed"), pt(r, "L1TTrack_pt"), mva(r, "L1TTrack_trkMVA1");
   TTreeReaderArray<UChar_t> nStubs(r, "L1TTrack_nStubs");
   TTreeReaderArray<UInt_t> hitPattern(r, "L1TTrack_hitPattern");
   TTreeReaderArray<UChar_t> surface(r, "L1TSmartPixelsCluster_surface");
@@ -118,32 +119,44 @@ int main(int argc, char** argv) {
     tree.Branch("corr_inputs", &corrIn);
   }
 
+  auto clusterIndex = [](const Candidate* c) { return c ? c->c->index : -1; };
+  unsigned long long madeTracks = 0;
   long ev = 0;
   while (r.Next() && (nEvents < 0 || ev < nEvents)) {
     ++ev;
     ClusterStore store;
     for (size_t c = 0; c < surface.GetSize(); ++c) {
-      const unsigned code = surface[c];
-      const int s = code >= 1 && code <= 4 ? int(code) - 1 : (code >= 11 && code <= 14 ? int(code) - 7 : -1);
+      const int s = smartpixels::surfaceIndex(surface[c]);
       if (s < 0)
         continue;
       store.add(s, cz[c], Cluster{cr[c], cphi[c], cz[c], cdphi[c], cdcot[c], int(c)});
     }
     store.finalize();
     for (size_t i = 0; i < pt.GetSize(); ++i) {
-      OTTrack t;
-      const auto v = [&](int k) { return double((*ot[k])[i]); };
-      t.p = {v(4), v(3), v(0), v(1), v(2)};
-      t.pt = pt[i];
-      t.eta = std::asinh(v(2));
-      for (int k = 0; k < 13; ++k)
-        t.inputs[k] = (*ot[k])[i];
-      t.inputs[13] = nStubs[i];
-      t.inputs[14] = mva[i];
-      for (int b = 0; b < 7; ++b)
-        t.inputs[15 + b] = (hitPattern[i] >> b) & 1;
-      Trace tr;
-      const TrackResult res = chain.run(t, store, &tr);
+      Params variance{};
+      variance[kRInv] = varRInv[i];
+      variance[kPhi0] = varPhi[i];
+      variance[kTanL] = varTanL[i];
+      variance[kZ0] = varZ0[i];
+      variance[kD0] = varD0[i];
+      const OTTrack t = makeOTTrack({d0[i], z0[i], rInv[i], phi[i], tanL[i]},
+                                    pt[i],
+                                    variance,
+                                    chi2XY[i],
+                                    chi2Z[i],
+                                    chi2Bend[i],
+                                    nStubs[i],
+                                    mva[i],
+                                    hitPattern[i]);
+      bool madeOnTheFly = false;
+      const Windows w1 = chain.otWindows(t, store);
+      const OuterStage outer = chain.rankOuter(t, w1);
+      const Projection p = chain.project(t, outer, madeOnTheFly);
+      const Windows w5 = chain.innerWindows(t, p, store);
+      const Rankings inner = chain.rankInner(t, p, w5);
+      const Combinations cb = chain.combine(t, outer, inner, madeOnTheFly);
+      const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, madeOnTheFly);
+      madeTracks += (res.info.status & smartpixels::brgblstatus::kSetMadeOnTheFly) != 0;
       oRun = *run;
       oLumi = *lumi;
       oEvent = *event;
@@ -155,9 +168,9 @@ int main(int argc, char** argv) {
         const auto& si = res.surfaces[s];
         nwin[s] = si.windowCount;
         cross[s] = si.flags & smartpixels::brgblflag::kCrossed ? 1 : 0;
-        outerChoice[s] = tr.outerChoice[s];
-        innerTop[s] = tr.innerTop[s];
-        innerSecond[s] = tr.innerSecond[s];
+        outerChoice[s] = isOuter(s) ? clusterIndex(outer.kept[s].cluster) : -1;
+        innerTop[s] = isOuter(s) ? -1 : clusterIndex(inner[s].best);
+        innerSecond[s] = isOuter(s) ? -1 : clusterIndex(inner[s].second);
         scoreTop[s] = si.scoreTop;
         scoreSecond[s] = si.scoreSecond;
         kept[s] = si.clusterIndex;
@@ -166,19 +179,19 @@ int main(int argc, char** argv) {
       }
       nOuter1 = res.info.nOuterStep1;
       chi2Step1 = res.info.chi2Step1;
-      removal[0] = tr.removalChi2[0];
-      removal[1] = tr.removalChi2[1];
-      checked = tr.checkedSurface;
+      removal[0] = p.removalChi2[0];
+      removal[1] = p.removalChi2[1];
+      checked = p.checkedSurface;
       for (int k = 0; k < kNPar; ++k) {
         proj[k] = res.info.stepCorrection[k];
         fit[k] = res.fit[k];
       }
       chi2Proj = res.info.chi2Projection;
       nOuterProj = res.info.nOuterProjection;
-      for (int k = 0; k < 27; ++k) {
-        cost[k] = tr.cost[k];
-        chi2All[k] = tr.chi2[k];
-        nskip[k] = tr.skips[k];
+      for (int k = 0; k < kNCombinations; ++k) {
+        cost[k] = cb.cost[k];
+        chi2All[k] = cb.chi2[k];
+        nskip[k] = cb.skips[k];
       }
       best = res.info.keptCombination;
       chi2 = res.info.chi2;
@@ -193,56 +206,58 @@ int main(int argc, char** argv) {
       s5C.clear();
       s5Score.clear();
       for (int s = 0; s < kNSurf; ++s) {
-        for (size_t k = 0; k < tr.slots1[s].size(); ++k) {
+        const auto& scores1 = outer.rankings[s].scores;
+        for (size_t k = 0; k < w1[s].slots.size(); ++k) {
           s1Surf.push_back(s);
-          s1C.push_back(tr.slots1[s][k]);
-          s1Score.push_back(k < tr.scores1[s].size() ? tr.scores1[s][k] : -1.f);
+          s1C.push_back(w1[s].slots[k].c->index);
+          s1Score.push_back(k < scores1.size() ? scores1[k] : -1.f);
         }
-        for (size_t k = 0; k < tr.slots5[s].size(); ++k) {
+        for (size_t k = 0; k < w5[s].slots.size(); ++k) {
           s5Surf.push_back(s);
-          s5C.push_back(tr.slots5[s][k]);
-          s5Score.push_back(tr.scores5[s][k]);
+          s5C.push_back(w5[s].slots[k].c->index);
+          s5Score.push_back(inner[s].scores[k]);
         }
       }
       prA.clear();
       prB.clear();
-      prScore = tr.pairScores;
-      for (const auto& m : tr.pairMembers) {
-        prA.push_back(m[0]);
-        prB.push_back(m[1]);
+      prScore.clear();
+      for (const auto& row : outer.pairs) {
+        prA.push_back(row.members[0] >= 0 ? w1[6].slots[row.members[0]].c->index : row.members[0]);
+        prB.push_back(row.members[1] >= 0 ? w1[7].slots[row.members[1]].c->index : row.members[1]);
+        prScore.push_back(row.score);
       }
       if (mvas) {
         mva::TrackView v;
-        v.ot = t.p;
+        v.ot = t;
         v.fit = res.fit;
-        v.otPt = t.pt;
-        v.otEta = t.eta;
-        v.otInputs = t.inputs;
-        v.otHitPattern = hitPattern[i];
         v.info = &res.info;
         v.surfaces = res.surfaces.data();
-        const auto m = mvas->evaluate(v);
-        mvaWindow = m.window;
-        mvaClean = m.clean;
+        const int window = mvas->window(v);
+        const mva::Quantities q = mvas->quantities(v);
+        const auto x6 = mvas->sixInputs(q);
+        const mva::SixOutputs six = mvas->six(x6, q, window, res.info.radii[0]);
+        const mva::CorrectionOutputs corr = mvas->corrections(q, window);
+        mvaWindow = window;
+        mvaClean = mvas->clean(x6, window);
         for (int k = 0; k < 5; ++k) {
-          mvaLogSig[k] = m.logSigma[k];
-          mvaCorr[k] = m.correction(k);
+          mvaLogSig[k] = six.logSigma[k];
+          mvaCorr[k] = corr.correction(k);
         }
         for (int k = 0; k < 3; ++k)
-          mvaStart[k] = m.start[k];
-        for (int k = 0; k < 13; ++k)
-          mvaKnots[k] = m.knots[k];
-        for (int k = 0; k < 10; ++k)
-          mvaRaw[k] = m.rawCorrections[k];
-        const auto a6 = mvas->sixInputs(v), ac = mvas->correctionInputs(v);
-        sixIn.assign(a6.begin(), a6.end());
-        corrIn.assign(ac.begin(), ac.end());
+          mvaStart[k] = six.start[k];
+        for (size_t k = 0; k < 13 && k < six.knots.size(); ++k)
+          mvaKnots[k] = six.knots[k];
+        for (size_t k = 0; k < 10 && k < corr.raw.size(); ++k)
+          mvaRaw[k] = corr.raw[k];
+        const auto xc = mvas->correctionInputs(q);
+        sixIn.assign(x6.begin(), x6.end());
+        corrIn.assign(xc.begin(), xc.end());
       }
       tree.Fill();
     }
   }
   tree.Write();
-  std::cout << ev << " events, " << tree.GetEntries() << " tracks; coefficient sets made on the fly: final "
-            << payload.finalTable->misses() << ", step 1 " << payload.step1Table->misses() << "\n";
+  std::cout << ev << " events, " << tree.GetEntries() << " tracks; " << madeTracks
+            << " tracks with a coefficient set made on the fly\n";
   return 0;
 }

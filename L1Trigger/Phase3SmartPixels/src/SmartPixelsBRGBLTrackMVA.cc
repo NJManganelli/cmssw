@@ -5,15 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <unordered_map>
 
 namespace smartpixels::brgbl::mva {
 
   namespace {
-    constexpr double kSentinel = -1e9;
     constexpr double kBend = 0.0114257;
     constexpr std::array<int, kNSurf> kSlotsPerSurface{{8, 4, 8, 4, 8, 4, 8, 4}};
     constexpr std::array<double, 4> kDiscZ{{25.65, 32.65, 41.57, 52.97}};
-    const std::array<std::string, kNSurf> kName{{"IL1", "IL2", "IL3", "IL4", "ID1", "ID2", "ID3", "ID4"}};
 
     int64_t roundHalfEven(double v) { return static_cast<int64_t>(std::nearbyint(v)); }
 
@@ -24,7 +23,119 @@ namespace smartpixels::brgbl::mva {
         throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "unknown parameter name " << n;
       return it->second;
     }
+
+    std::vector<std::string> quantityNames() {
+      std::vector<std::string> n(kNQuantities);
+      n[kQInvPt] = "inv_pt";
+      n[kQTanL] = "tanL";
+      n[kQAbsEta] = "abs_eta";
+      n[kQNStubs] = "nStubs";
+      n[kQNMissInterior] = "nmiss_interior";
+      n[kQChi2XYRed] = "chi2XYRed";
+      n[kQChi2ZRed] = "chi2ZRed";
+      n[kQChi2BendRed] = "chi2BendRed";
+      n[kQTrkMVA1] = "trkMVA1";
+      n[kQSigKFRInv] = "sig_kf_rinv";
+      n[kQSigKFPhi] = "sig_kf_phi";
+      n[kQSigKFTanL] = "sig_kf_tanl";
+      n[kQSigKFZ0] = "sig_kf_z0";
+      n[kQRInvPt] = "r_inv_pt";
+      n[kQRTanL] = "r_tanL";
+      n[kQDZ0Refit] = "dz0_refit";
+      n[kQDTanLRefit] = "dtanl_refit";
+      n[kQDInvPtRefit] = "dinvpt_refit";
+      n[kQBgDD0] = "bg_dd0";
+      n[kQBgDZ0] = "bg_dz0";
+      n[kQBgDRInv] = "bg_drinv";
+      n[kQBgDPhi] = "bg_dphi";
+      n[kQBgDTanL] = "bg_dtanl";
+      n[kQBgChi2] = "bg_chi2";
+      n[kQRefitPerformed] = "spixRefitPerformed";
+      n[kQAnyWindowTruncated] = "spixAnyWindowTruncated";
+      n[kQNCrossings] = "spixNCrossings";
+      n[kQNAcceptedHits] = "spixNAcceptedHits";
+      n[kQMaxWindowMult] = "spixMaxWindowMult";
+      n[kQChi2IncXTot] = "spixChi2IncXTot";
+      n[kQChi2IncYTot] = "spixChi2IncYTot";
+      n[kQChi2IncAlphaTot] = "spixChi2IncAlphaTot";
+      n[kQChi2IncBetaTot] = "spixChi2IncBetaTot";
+      n[kQLnSvSigma2Sum] = "lnSvSigma2Sum";
+      n[kQAbsFitD0] = "abs_d0";
+      for (int s = 0; s < 4; ++s)
+        n[kQBgLadder + s] = "bg_ladder" + std::to_string(s + 1);
+      const std::array<const char*, kNPar> finalVar{{"d0", "z0", "rInv", "phi", "tanL"}};
+      for (int j = 0; j < kNPar; ++j)
+        n[kQFinalVar + j] = std::string("final_var_") + finalVar[j];
+      const std::array<const char*, kOTHitBit0> ot{{"rInv",
+                                                    "phi",
+                                                    "tanL",
+                                                    "z0",
+                                                    "d0",
+                                                    "cov_rInv",
+                                                    "cov_phi",
+                                                    "cov_tanL",
+                                                    "cov_z0",
+                                                    "cov_d0",
+                                                    "chi2XYRed",
+                                                    "chi2ZRed",
+                                                    "chi2BendRed",
+                                                    "nStubs",
+                                                    "trkMVA1"}};
+      for (int i = 0; i < kOTHitBit0; ++i)
+        n[kQOT + i] = std::string("ot_") + ot[i];
+      for (int b = 0; b < 7; ++b)
+        n[kQOT + int(kOTHitBit0) + b] = "ot_hitPattern_bit" + std::to_string(b);
+      const std::array<std::pair<const char*, const char*>, kNSurfaceQuantities> perSurface{{{"", "_crossed"},
+                                                                                             {"", "_attached"},
+                                                                                             {"", "_schi2X"},
+                                                                                             {"", "_schi2Y"},
+                                                                                             {"", "_schi2Alpha"},
+                                                                                             {"", "_schi2Beta"},
+                                                                                             {"bg_", "_used"},
+                                                                                             {"bg_", "_postu"},
+                                                                                             {"bg_", "_postv"},
+                                                                                             {"bg_", "_dpos"},
+                                                                                             {"bg_", "_s1"},
+                                                                                             {"bg_", "_s2"},
+                                                                                             {"bg_", "_dct"},
+                                                                                             {"bg_", "_dph"}}};
+      for (int s = 0; s < kNSurf; ++s)
+        for (int k = 0; k < kNSurfaceQuantities; ++k)
+          n[quantity(s, SurfaceQuantity(k))] = perSurface[k].first + kSurfaceName[s] + perSurface[k].second;
+      return n;
+    }
+
+    std::vector<int> indices(const std::vector<Encoder>& inputs) {
+      std::vector<int> out;
+      for (const auto& e : inputs)
+        out.push_back(quantityIndex(e.name));
+      return out;
+    }
+
+    std::vector<double> pick(const Quantities& q, const std::vector<int>& idx, const std::vector<Encoder>& inputs) {
+      std::vector<double> out(idx.size());
+      for (size_t i = 0; i < idx.size(); ++i) {
+        out[i] = q[idx[i]];
+        if (!std::isfinite(out[i]))
+          throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "non-finite network input " << inputs[i].name;
+      }
+      return out;
+    }
   }  // namespace
+
+  int quantityIndex(const std::string& name) {
+    static const std::unordered_map<std::string, int> index = [] {
+      std::unordered_map<std::string, int> m;
+      const auto names = quantityNames();
+      for (int i = 0; i < kNQuantities; ++i)
+        m.emplace(names[i], i);
+      return m;
+    }();
+    const auto it = index.find(name);
+    if (it == index.end())
+      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "no definition of the network input " << name;
+    return it->second;
+  }
 
   double log2Mitchell(double v) {
     int p;
@@ -81,7 +192,19 @@ namespace smartpixels::brgbl::mva {
     return out;
   }
 
-  Network::Network(const nlohmann::json& j) : j_(j), q_(j.at("q").get<int>()), inputs_(encoders(j.at("inputs"))) {
+  Fixed quantize(const std::vector<Encoder>& encoders, const std::vector<double>& raw, int q) {
+    if (raw.size() != encoders.size())
+      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << raw.size() << " inputs for " << encoders.size();
+    Fixed x;
+    const int64_t lo = -(int64_t(1) << (q - 1)), hi = (int64_t(1) << (q - 1)) - 1;
+    for (size_t j = 0; j < raw.size(); ++j) {
+      x.code.push_back(std::clamp(roundHalfEven(std::ldexp(encoders[j].encode(raw[j]), encoders[j].frac)), lo, hi));
+      x.frac.push_back(encoders[j].frac);
+    }
+    return x;
+  }
+
+  Network::Network(const nlohmann::json& j) : q_(j.at("q").get<int>()), inputs_(encoders(j.at("inputs"))) {
     for (const auto& [name, l] : j.at("layers").items()) {
       Layer L;
       L.W = l.at("W_int").get<std::vector<std::vector<int>>>();
@@ -93,28 +216,16 @@ namespace smartpixels::brgbl::mva {
       for (const auto& row : L.W)
         if (row.size() != L.wFrac.size())
           throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << name << ": inconsistent widths";
-      layers_.emplace(name, std::move(L));
+      layerNames_.push_back(name);
+      layers_.push_back(std::move(L));
     }
   }
 
-  const Layer& Network::layer(const std::string& name) const {
-    const auto it = layers_.find(name);
-    if (it == layers_.end())
+  int Network::layer(const std::string& name) const {
+    const auto it = std::find(layerNames_.begin(), layerNames_.end(), name);
+    if (it == layerNames_.end())
       throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the network has no layer " << name;
-    return it->second;
-  }
-
-  Fixed Network::quantizeInputs(const std::vector<double>& raw) const {
-    if (raw.size() != inputs_.size())
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << raw.size() << " inputs for " << inputs_.size();
-    Fixed x;
-    const int64_t lo = -(int64_t(1) << (q_ - 1)), hi = (int64_t(1) << (q_ - 1)) - 1;
-    for (size_t j = 0; j < raw.size(); ++j) {
-      const double y = inputs_[j].encode(raw[j]);
-      x.code.push_back(std::clamp(roundHalfEven(std::ldexp(y, inputs_[j].frac)), lo, hi));
-      x.frac.push_back(inputs_[j].frac);
-    }
-    return x;
+    return it - layerNames_.begin();
   }
 
   std::vector<int64_t> Network::accumulate(const Layer& L, const Fixed& x, int& acc) const {
@@ -133,19 +244,19 @@ namespace smartpixels::brgbl::mva {
     return out;
   }
 
-  std::vector<double> Network::linear(const std::string& name, const Fixed& x) const {
+  std::vector<double> Network::linear(int layer, const Fixed& x) const {
     int acc;
-    const auto sums = accumulate(layer(name), x, acc);
+    const auto sums = accumulate(layers_.at(layer), x, acc);
     std::vector<double> out;
     for (auto s : sums)
       out.push_back(std::ldexp(double(s), -acc));
     return out;
   }
 
-  Fixed Network::activate(const std::string& name, const Fixed& x) const {
-    const Layer& L = layer(name);
+  Fixed Network::activate(int layer, const Fixed& x) const {
+    const Layer& L = layers_.at(layer);
     if (!L.actFrac)
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << name << " has no activation format";
+      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << layerNames_[layer] << " has no activation format";
     int acc;
     const auto sums = accumulate(L, x, acc);
     Fixed h;
@@ -190,14 +301,22 @@ namespace smartpixels::brgbl::mva {
     return n;
   }
 
-  TrackMVAs::TrackMVAs(const PayloadFiles& files, bool corrections) {
+  TrackMVAs::TrackMVAs(const PayloadFiles& files, const Model& model, bool corrections) : model_(model) {
     const std::string& p = files.prefix();
     const auto sj = files.json(p + "mva_six.json");
     if (sj.at("schema").get<std::string>() != "brgbl-mva-net-1")
       throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "unknown network schema";
     six_ = std::make_unique<Network>(sj);
+    sixIdx_ = indices(six_->inputs());
     lateD0_ = encoders(sj.at("late_d0"));
+    lateIdx_ = indices(lateD0_);
     skipIdx_ = sj.at("skip_idx").get<std::vector<int>>();
+    trunk0_ = six_->layer("trunk0");
+    trunk1_ = six_->layer("trunk1");
+    sixLayer_ = six_->layer("six");
+    skipLayer_ = six_->layer("skip");
+    start1_ = six_->layer("start1");
+    start2_ = six_->layer("start2");
     const auto order = sj.at("six_order").get<std::vector<std::string>>();
     const std::array<const char*, 5> widths{{"d0", "z0", "tanL", "rInv", "phi0"}};
     for (int i = 0; i < 5; ++i) {
@@ -212,24 +331,21 @@ namespace smartpixels::brgbl::mva {
     for (double r : sj.at("knots_cm").get<std::vector<double>>())
       knotsLn_.push_back(std::log(r));
     windowD0_ = sj.at("window_abs_d0_cm").get<double>();
+    for (const auto& [name, r] : sj.at("output_ranges").items())
+      outputRanges_[name] = {{r.at(0).get<double>(), r.at(1).get<double>()}};
     const char* windows[2] = {"prompt", "displaced"};
     for (int w = 0; w < 2; ++w) {
       const std::string name = p + "mva_clean_" + windows[w] + ".json";
       files.text(name);
       clean_[w] = std::make_unique<Forest>(files.path(name));
     }
-    const auto model = files.json(p + "model.json");
-    const auto& sig = model.at("sigma_noise_cm (surface index, |eta| bin of 0.4, coordinate u/v/dcot/dphi)");
-    for (int s = 0; s < kNSurf; ++s)
-      for (int b = 0; b < 7; ++b)
-        for (int c = 0; c < 4; ++c)
-          sigma_[s][b][c] = sig.at(s).at(b).at(c).get<double>();
-    for (int s = 0; s < 4; ++s)
-      for (int l = 0; l < 2; ++l)
-        ladderR_[s][l] = model.at("ladder_median_radius").at(s).at(l).get<double>();
     if (corrections) {
       const auto cj = files.json(p + "mva_corr.json");
       corr_ = std::make_unique<Network>(cj);
+      corrIdx_ = indices(corr_->inputs());
+      l0_ = corr_->layer("l0");
+      l1_ = corr_->layer("l1");
+      l2_ = corr_->layer("l2");
       const auto& o = cj.at("output");
       const auto params = o.at("params").get<std::vector<std::string>>();
       if (params.size() != 5 || o.at("n_windows").get<int>() != 2)
@@ -243,168 +359,128 @@ namespace smartpixels::brgbl::mva {
     }
   }
 
-  double TrackMVAs::sigmaNoise(int s, double absEta, int c) const {
-    return sigma_[s][std::min(static_cast<int>(absEta / 0.4), 6)][c];
-  }
+  int TrackMVAs::window(const TrackView& t) const { return std::abs(t.fit[kD0]) > windowD0_ ? 1 : 0; }
 
-  std::array<double, 2> TrackMVAs::d0Inputs(const TrackView& t) const {
-    const bool fit = t.info->status & brgblstatus::kFitPerformed;
-    return {std::abs(t.fit[kD0]), fit ? double(t.info->setCovDiagonal[kD0]) : double(t.otInputs[9])};
-  }
-
-  namespace {
-    // Every input either network may name, from the BR-GBL track, its sidecar record and the OT track.
-    std::map<std::string, double> quantities(const TrackView& t,
-                                             const std::array<std::array<std::array<double, 4>, 7>, kNSurf>& sigma,
-                                             const std::array<std::array<double, 2>, 4>& ladderR) {
-      std::map<std::string, double> q;
-      const auto& in = t.otInputs;
-      auto inv = [](double pt) { return 1. / std::max(pt, 1e-3); };
-      const double fitPt = kBend / std::max(std::abs(t.fit[kRInv]), 1e-12);
-      const BRGBLTrackInfo& info = *t.info;
-      const bool fitted = info.status & brgblstatus::kFitPerformed;
-      q["inv_pt"] = inv(t.otPt);
-      q["tanL"] = in[2];
-      q["abs_eta"] = std::abs(t.otEta);
-      q["nStubs"] = in[13];
-      q["nmiss_interior"] = interiorMissingLayers(t.otHitPattern);
-      q["chi2XYRed"] = in[10];
-      q["chi2ZRed"] = in[11];
-      q["chi2BendRed"] = in[12];
-      q["trkMVA1"] = in[14];
-      q["sig_kf_rinv"] = std::sqrt(std::abs(double(in[5])));
-      q["sig_kf_phi"] = std::sqrt(std::abs(double(in[6])));
-      q["sig_kf_tanl"] = std::sqrt(std::abs(double(in[7])));
-      q["sig_kf_z0"] = std::sqrt(std::abs(double(in[8])));
-      q["r_inv_pt"] = inv(fitPt);
-      q["r_tanL"] = t.fit[kTanL];
-      q["dz0_refit"] = std::abs(t.fit[kZ0] - t.ot[kZ0]);
-      q["dtanl_refit"] = std::abs(t.fit[kTanL] - t.ot[kTanL]);
-      q["dinvpt_refit"] = inv(fitPt) - inv(t.otPt);
-      const char* otNames[] = {"ot_rInv", "ot_phi", "ot_tanL", "ot_z0", "ot_d0", "ot_cov_rInv", "ot_cov_phi",
-                               "ot_cov_tanL", "ot_cov_z0", "ot_cov_d0", "ot_chi2XYRed", "ot_chi2ZRed",
-                               "ot_chi2BendRed", "ot_nStubs", "ot_trkMVA1"};
-      for (int i = 0; i < 15; ++i)
-        q[otNames[i]] = in[i];
-      for (int b = 0; b < 7; ++b)
-        q["ot_hitPattern_bit" + std::to_string(b)] = in[15 + b];
-      q["bg_dd0"] = t.fit[kD0] - t.ot[kD0];
-      q["bg_dz0"] = t.fit[kZ0] - t.ot[kZ0];
-      q["bg_drinv"] = t.fit[kRInv] - t.ot[kRInv];
-      q["bg_dphi"] = wrapPhi(t.fit[kPhi0] - t.ot[kPhi0]);
-      q["bg_dtanl"] = t.fit[kTanL] - t.ot[kTanL];
-      q["bg_chi2"] = fitted ? info.chi2 : 0.;
-      const int b = std::min(static_cast<int>(std::abs(t.otEta) / 0.4), 6);
-      bool truncated = false;
-      int nCross = 0, nUsed = 0, maxWin = 0;
-      double totU = 0, totV = 0, totA = 0, totB = 0, lnv = 0;
-      for (int s = 0; s < kNSurf; ++s) {
-        const BRGBLSurfaceInfo& si = t.surfaces[s];
-        const bool crossed = si.flags & brgblflag::kCrossed, used = si.flags & brgblflag::kUsed;
-        const auto& sg = sigma[s][b];
-        nCross += crossed;
-        nUsed += used;
-        if (crossed) {
-          maxWin = std::max<int>(maxWin, si.windowCount);
-          truncated |= si.windowCount > kSlotsPerSurface[s];
-        }
-        const double pu = si.postU / sg[0], pv = si.postV / sg[1], pb = si.dCotTheta / sg[2], pa = si.dPhi / sg[3];
-        auto sq = [&](double p) { return used ? (p > 0 ? 1. : (p < 0 ? -1. : 0.)) * p * p : kSentinel; };
-        if (used) {
-          totU += pu * pu;
-          totV += pv * pv;
-          totA += pa * pa;
-          totB += pb * pb;
-          lnv += std::log(std::max(double(si.cxxU), 1e-30) / std::max(sg[0] * sg[0], 1e-30)) +
-                 std::log(std::max(double(si.cxxV), 1e-30) / std::max(sg[1] * sg[1], 1e-30));
-        }
-        const std::string& n = kName[s];
-        q[n + "_crossed"] = crossed;
-        q[n + "_attached"] = used;
-        q[n + "_schi2X"] = sq(pu);
-        q[n + "_schi2Y"] = sq(pv);
-        q[n + "_schi2Alpha"] = sq(pa);
-        q[n + "_schi2Beta"] = sq(pb);
-        const std::string g = "bg_" + n + "_";
-        q[g + "used"] = used;
-        q[g + "postu"] = used ? si.postU : kSentinel;
-        q[g + "postv"] = used ? si.postV : kSentinel;
-        const double dpos = s < 4 ? si.r - ladderR[s][(info.setCode >> s) & 1] : std::abs(si.z) - kDiscZ[s - 4];
-        q[g + "dpos"] = used ? dpos : kSentinel;
-        q[g + "s1"] = si.scoreTop > -998 ? si.scoreTop : 0.;
-        q[g + "s2"] = si.scoreSecond > -998 ? si.scoreSecond : 0.;
-        q[g + "dct"] = used ? si.dCotTheta : kSentinel;
-        q[g + "dph"] = used ? si.dPhi : kSentinel;
+  Quantities TrackMVAs::quantities(const TrackView& t) const {
+    Quantities q;
+    const auto& in = t.ot.inputs;
+    auto inv = [](double pt) { return 1. / std::max(pt, 1e-3); };
+    const double fitPt = kBend / std::max(std::abs(t.fit[kRInv]), 1e-12);
+    const double absEta = std::abs(t.ot.eta);
+    const BRGBLTrackInfo& info = *t.info;
+    const bool fitted = info.status & brgblstatus::kFitPerformed;
+    q[kQInvPt] = inv(t.ot.pt);
+    q[kQTanL] = in[kOTTanL];
+    q[kQAbsEta] = absEta;
+    q[kQNStubs] = in[kOTNStubs];
+    q[kQNMissInterior] = interiorMissingLayers(t.ot.hitPattern);
+    q[kQChi2XYRed] = in[kOTChi2XYRed];
+    q[kQChi2ZRed] = in[kOTChi2ZRed];
+    q[kQChi2BendRed] = in[kOTChi2BendRed];
+    q[kQTrkMVA1] = in[kOTMVA1];
+    q[kQSigKFRInv] = std::sqrt(std::abs(double(in[kOTVarRInv])));
+    q[kQSigKFPhi] = std::sqrt(std::abs(double(in[kOTVarPhi])));
+    q[kQSigKFTanL] = std::sqrt(std::abs(double(in[kOTVarTanL])));
+    q[kQSigKFZ0] = std::sqrt(std::abs(double(in[kOTVarZ0])));
+    q[kQRInvPt] = inv(fitPt);
+    q[kQRTanL] = t.fit[kTanL];
+    q[kQDZ0Refit] = std::abs(t.fit[kZ0] - t.ot.p[kZ0]);
+    q[kQDTanLRefit] = std::abs(t.fit[kTanL] - t.ot.p[kTanL]);
+    q[kQDInvPtRefit] = inv(fitPt) - inv(t.ot.pt);
+    for (int i = 0; i < kNOTInputs; ++i)
+      q[kQOT + i] = in[i];
+    q[kQBgDD0] = t.fit[kD0] - t.ot.p[kD0];
+    q[kQBgDZ0] = t.fit[kZ0] - t.ot.p[kZ0];
+    q[kQBgDRInv] = t.fit[kRInv] - t.ot.p[kRInv];
+    q[kQBgDPhi] = wrapPhi(t.fit[kPhi0] - t.ot.p[kPhi0]);
+    q[kQBgDTanL] = t.fit[kTanL] - t.ot.p[kTanL];
+    q[kQBgChi2] = fitted ? info.chi2 : 0.;
+    bool truncated = false;
+    int nCross = 0, nUsed = 0, maxWin = 0;
+    double totU = 0, totV = 0, totA = 0, totB = 0, lnv = 0;
+    for (int s = 0; s < kNSurf; ++s) {
+      const BRGBLSurfaceInfo& si = t.surfaces[s];
+      const bool crossed = si.flags & brgblflag::kCrossed, used = si.flags & brgblflag::kUsed;
+      const double su = model_.sigma(s, absEta, 0), sv = model_.sigma(s, absEta, 1);
+      const double sb = model_.sigma(s, absEta, 2), sa = model_.sigma(s, absEta, 3);
+      nCross += crossed;
+      nUsed += used;
+      if (crossed) {
+        maxWin = std::max<int>(maxWin, si.windowCount);
+        truncated |= si.windowCount > kSlotsPerSurface[s];
       }
-      q["spixRefitPerformed"] = info.attachedPattern > 0;
-      q["spixAnyWindowTruncated"] = truncated;
-      q["spixNCrossings"] = nCross;
-      q["spixNAcceptedHits"] = nUsed;
-      q["spixMaxWindowMult"] = maxWin;
-      q["spixChi2IncXTot"] = totU;
-      q["spixChi2IncYTot"] = totV;
-      q["spixChi2IncAlphaTot"] = totA;
-      q["spixChi2IncBetaTot"] = totB;
-      q["lnSvSigma2Sum"] = lnv;
-      for (int s = 0; s < 4; ++s)
-        q["bg_ladder" + std::to_string(s + 1)] = (info.setCode >> s) & 1;
-      const std::array<std::pair<const char*, int>, 5> vars{
-          {{"rInv", kRInv}, {"phi", kPhi0}, {"tanL", kTanL}, {"z0", kZ0}, {"d0", kD0}}};
-      const std::array<int, kNPar> otCov{{9, 8, 5, 6, 7}};
-      for (const auto& [name, j] : vars)
-        q[std::string("final_var_") + name] = fitted ? double(info.setCovDiagonal[j]) : double(in[otCov[j]]);
-      return q;
-    }
-
-    std::vector<double> pick(const std::map<std::string, double>& q, const std::vector<Encoder>& inputs) {
-      std::vector<double> out;
-      for (const auto& e : inputs) {
-        const auto it = q.find(e.name);
-        if (it == q.end())
-          throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "no definition of the network input " << e.name;
-        if (!std::isfinite(it->second))
-          throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "non-finite network input " << e.name;
-        out.push_back(it->second);
+      const double pu = si.postU / su, pv = si.postV / sv, pb = si.dCotTheta / sb, pa = si.dPhi / sa;
+      auto sq = [](double p) { return (p > 0 ? 1. : (p < 0 ? -1. : 0.)) * p * p; };
+      if (used) {
+        totU += pu * pu;
+        totV += pv * pv;
+        totA += pa * pa;
+        totB += pb * pb;
+        lnv += std::log(std::max(double(si.cxxU), 1e-30) / std::max(su * su, 1e-30)) +
+               std::log(std::max(double(si.cxxV), 1e-30) / std::max(sv * sv, 1e-30));
       }
-      return out;
+      const double dpos = isDisc(s) ? std::abs(si.z) - kDiscZ[s - 4]
+                                    : si.r - model_.ladderMedianRadius(s, (info.setCode >> s) & 1);
+      q[quantity(s, kSQCrossed)] = crossed;
+      q[quantity(s, kSQAttached)] = used;
+      q[quantity(s, kSQSChi2X)] = used ? sq(pu) : kMissing;
+      q[quantity(s, kSQSChi2Y)] = used ? sq(pv) : kMissing;
+      q[quantity(s, kSQSChi2Alpha)] = used ? sq(pa) : kMissing;
+      q[quantity(s, kSQSChi2Beta)] = used ? sq(pb) : kMissing;
+      q[quantity(s, kSQUsed)] = used;
+      q[quantity(s, kSQPostU)] = used ? si.postU : kMissing;
+      q[quantity(s, kSQPostV)] = used ? si.postV : kMissing;
+      q[quantity(s, kSQDPos)] = used ? dpos : kMissing;
+      q[quantity(s, kSQS1)] = si.scoreTop > -998 ? si.scoreTop : 0.;
+      q[quantity(s, kSQS2)] = si.scoreSecond > -998 ? si.scoreSecond : 0.;
+      q[quantity(s, kSQDct)] = used ? si.dCotTheta : kMissing;
+      q[quantity(s, kSQDph)] = used ? si.dPhi : kMissing;
     }
-  }  // namespace
-
-  std::vector<double> TrackMVAs::sixInputs(const TrackView& t) const {
-    return pick(quantities(t, sigma_, ladderR_), six_->inputs());
+    q[kQRefitPerformed] = info.attachedPattern > 0;
+    q[kQAnyWindowTruncated] = truncated;
+    q[kQNCrossings] = nCross;
+    q[kQNAcceptedHits] = nUsed;
+    q[kQMaxWindowMult] = maxWin;
+    q[kQChi2IncXTot] = totU;
+    q[kQChi2IncYTot] = totV;
+    q[kQChi2IncAlphaTot] = totA;
+    q[kQChi2IncBetaTot] = totB;
+    q[kQLnSvSigma2Sum] = lnv;
+    q[kQAbsFitD0] = std::abs(t.fit[kD0]);
+    for (int s = 0; s < 4; ++s)
+      q[kQBgLadder + s] = (info.setCode >> s) & 1;
+    for (int j = 0; j < kNPar; ++j)
+      q[kQFinalVar + j] = fitted ? double(info.setCovDiagonal[j]) : double(in[kOTVariance[j]]);
+    return q;
   }
 
-  std::vector<double> TrackMVAs::correctionInputs(const TrackView& t) const {
-    return pick(quantities(t, sigma_, ladderR_), corr_->inputs());
+  std::vector<double> TrackMVAs::sixInputs(const Quantities& q) const { return pick(q, sixIdx_, six_->inputs()); }
+
+  std::vector<double> TrackMVAs::correctionInputs(const Quantities& q) const {
+    return pick(q, corrIdx_, corr_->inputs());
   }
 
-  Outputs TrackMVAs::evaluate(const TrackView& t) const {
-    Outputs out;
-    out.window = std::abs(t.fit[kD0]) > windowD0_ ? 1 : 0;
-    const auto raw = sixInputs(t);
-    const Fixed x = six_->quantizeInputs(raw);
-    const Fixed h1 = six_->activate("trunk1", six_->activate("trunk0", x));
-    auto six = six_->linear("six", h1);
-    const auto skip = six_->linear("skip", select(x, skipIdx_));
+  SixOutputs TrackMVAs::six(const std::vector<double>& sixInputs,
+                            const Quantities& q,
+                            int window,
+                            double firstRadius) const {
+    SixOutputs out;
+    const Fixed x = six_->quantizeInputs(sixInputs);
+    const Fixed h1 = six_->activate(trunk1_, six_->activate(trunk0_, x));
+    auto six = six_->linear(sixLayer_, h1);
+    const auto skip = six_->linear(skipLayer_, select(x, skipIdx_));
     for (size_t i = 0; i < six.size(); ++i)
       six[i] += skip[i];
     for (int i = 0; i < 5; ++i)
-      out.logSigma[i] = six[out.window * 6 + sixIndex_[i]] + sixBase_[out.window][sixIndex_[i]];
+      out.logSigma[i] = six[window * 6 + sixIndex_[i]] + sixBase_[window][sixIndex_[i]];
 
-    const auto d0 = d0Inputs(t);
-    Fixed dq;
-    const int64_t lo = -(int64_t(1) << (six_->q() - 1)), hi = (int64_t(1) << (six_->q() - 1)) - 1;
-    for (int i = 0; i < 2; ++i) {
-      dq.code.push_back(std::clamp(roundHalfEven(std::ldexp(lateD0_[i].encode(d0[i]), lateD0_[i].frac)), lo, hi));
-      dq.frac.push_back(lateD0_[i].frac);
-    }
-    const auto a = six_->linear("start2", six_->activate("start1", concat(h1, dq)));
-    std::vector<double> L(a.size());
+    const Fixed d0 = quantize(lateD0_, pick(q, lateIdx_, lateD0_), six_->q());
+    const auto a = six_->linear(start2_, six_->activate(start1_, concat(h1, d0)));
+    auto& L = out.knots;
+    L.resize(a.size());
     L[0] = a[0];
     for (size_t k = 1; k < a.size(); ++k)
       L[k] = L[k - 1] - std::abs(a[k]);
-    for (size_t k = 0; k < L.size() && k < out.knots.size(); ++k)
-      out.knots[k] = L[k];
     auto read = [&](double r) {
       const double x = std::log(r);
       const int n = knotsLn_.size();
@@ -413,26 +489,54 @@ namespace smartpixels::brgbl::mva {
       const double f = std::clamp((x - knotsLn_[k]) / (knotsLn_[k + 1] - knotsLn_[k]), 0., 1.);
       return L[k] + f * (L[k + 1] - L[k]);
     };
-    out.start[0] = read(0.01);
-    out.start[1] = read(0.1);
-    out.start[2] = t.info->radii[0] > 0 ? read(t.info->radii[0]) : -999.f;
+    out.start = {{read(0.01), read(0.1), firstRadius > 0 ? read(firstRadius) : -999.}};
+    return out;
+  }
 
-    std::vector<float> xf(raw.begin(), raw.end());
-    out.clean = clean_[out.window]->margin(xf);
+  double TrackMVAs::clean(const std::vector<double>& sixInputs, int window) const {
+    return clean_[window]->margin(std::vector<float>(sixInputs.begin(), sixInputs.end()));
+  }
 
+  CorrectionOutputs TrackMVAs::corrections(const Quantities& q, int window) const {
+    CorrectionOutputs out;
+    const Fixed x = corr_->quantizeInputs(correctionInputs(q));
+    out.raw = corr_->linear(l2_, corr_->activate(l1_, corr_->activate(l0_, x)));
+    for (int i = 0; i < 5; ++i)
+      out.correction(corrParam_[i]) = out.raw[window * 5 + i] * corrScale_[window][i] / corrUnit_[i];
+    return out;
+  }
+
+  Outputs TrackMVAs::evaluate(const TrackView& t) const {
+    Outputs out;
+    out.window = window(t);
+    const Quantities q = quantities(t);
+    const auto x = sixInputs(q);
+    const SixOutputs s = six(x, q, out.window, t.info->radii[0]);
+    out.logSigma = s.logSigma;
+    out.start = s.start;
+    out.clean = clean(x, out.window);
     if (corr_) {
-      const Fixed xc = corr_->quantizeInputs(correctionInputs(t));
-      const auto g = corr_->linear("l2", corr_->activate("l1", corr_->activate("l0", xc)));
-      for (size_t i = 0; i < g.size() && i < out.rawCorrections.size(); ++i)
-        out.rawCorrections[i] = g[i];
-      for (int i = 0; i < 5; ++i)
-        out.correction(corrParam_[i]) = g[out.window * 5 + i] * corrScale_[out.window][i] / corrUnit_[i];
+      out.correction = corrections(q, out.window).correction;
       out.hasCorrections = true;
     }
     return out;
   }
 
-  Word::Word(const nlohmann::json& layout, const nlohmann::json& mvaRanges, int setNumberBits, int totalBits) {
+  Word::Word(const nlohmann::json& layout, int setNumberBits, int totalBits) {
+    build(layout, nullptr, setNumberBits, totalBits);
+  }
+
+  Word::Word(const nlohmann::json& layout,
+             const std::map<std::string, std::array<double, 2>>& mvaRanges,
+             int setNumberBits,
+             int totalBits) {
+    build(layout, &mvaRanges, setNumberBits, totalBits);
+  }
+
+  void Word::build(const nlohmann::json& layout,
+                   const std::map<std::string, std::array<double, 2>>* mvaRanges,
+                   int setNumberBits,
+                   int totalBits) {
     static const std::map<std::string, Field::Kind> kinds{{"flag", Field::kFlag},
                                                           {"signed", Field::kSigned},
                                                           {"range", Field::kRange},
@@ -443,6 +547,7 @@ namespace smartpixels::brgbl::mva {
     if (setNumberBits < 1 || setNumberBits > 62)
       throw cms::Exception("Configuration") << "setNumberBits " << setNumberBits
                                             << " cannot hold the set number's two reserved codes";
+    hasRanges_ = mvaRanges != nullptr;
     int used = 0, reserved = -1, setFields = 0;
     for (const auto& f : layout.at("fields")) {
       Field x;
@@ -456,10 +561,17 @@ namespace smartpixels::brgbl::mva {
       }
       if (x.kind == Field::kSigned)
         x.hi = f.at("range").get<double>();
-      if (x.kind == Field::kRange) {
-        const auto& r = f.contains("range_from") ? mvaRanges.at(f.at("range_from").get<std::string>()) : f.at("range");
-        x.lo = r.at(0).get<double>();
-        x.hi = r.at(1).get<double>();
+      if (x.kind == Field::kRange && mvaRanges) {
+        if (f.contains("range_from")) {
+          const auto it = mvaRanges->find(f.at("range_from").get<std::string>());
+          if (it == mvaRanges->end())
+            throw cms::Exception("Configuration") << "no output range for the word's field " << x.name;
+          x.lo = it->second[0];
+          x.hi = it->second[1];
+        } else {
+          x.lo = f.at("range").at(0).get<double>();
+          x.hi = f.at("range").at(1).get<double>();
+        }
       }
       if (x.kind == Field::kBins)
         x.edges = f.at("edges").get<std::vector<double>>();
@@ -476,7 +588,15 @@ namespace smartpixels::brgbl::mva {
     fields_[reserved].bits = totalBits - used;
   }
 
-  int64_t Word::encode(const Field& f, double v) const {
+  int Word::field(const std::string& name) const {
+    for (size_t i = 0; i < fields_.size(); ++i)
+      if (fields_[i].name == name)
+        return i;
+    throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the word has no field " << name;
+  }
+
+  int64_t Word::encode(int field, double v) const {
+    const Field& f = fields_.at(field);
     const int64_t top = (int64_t(1) << f.bits) - 1;
     switch (f.kind) {
       case Field::kFlag:
@@ -487,6 +607,8 @@ namespace smartpixels::brgbl::mva {
         return std::clamp(roundHalfEven(v / lsb), -half, half - 1) & top;
       }
       case Field::kRange: {
+        if (!hasRanges_)
+          throw cms::Exception("LogicError") << "the word's field " << f.name << " has no range";
         const double step = (f.hi - f.lo) / std::ldexp(1., f.bits);
         return std::clamp(static_cast<int64_t>(std::floor((v - f.lo) / step)), int64_t(0), top);
       }
@@ -494,60 +616,54 @@ namespace smartpixels::brgbl::mva {
         return std::clamp(static_cast<int64_t>(v), int64_t(0), top);
       case Field::kBins:
         return std::clamp<int64_t>(std::upper_bound(f.edges.begin(), f.edges.end(), v) - f.edges.begin() - 1, 0, top);
+      case Field::kSetNumber:
+        throw cms::Exception("LogicError") << "the set number is encoded by setNumberCode";
       default:
         return 0;
     }
   }
 
-  std::array<uint64_t, 3> Word::pack(const std::map<std::string, double>& values, int64_t setNumberCode) const {
+  std::array<uint64_t, 3> Word::pack(const std::vector<int64_t>& codes) const {
+    if (codes.size() != fields_.size())
+      throw cms::Exception("LogicError") << codes.size() << " codes for a word of " << fields_.size() << " fields";
     std::array<uint64_t, 3> w{};
     int pos = 0;
-    for (const auto& f : fields_) {
-      int64_t code = 0;
-      if (f.kind == Field::kSetNumber)
-        code = setNumberCode;
-      else if (f.kind != Field::kZero) {
-        const auto it = values.find(f.name);
-        if (it == values.end())
-          throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "no value for the word's field " << f.name;
-        code = encode(f, it->second);
-      }
-      for (int b = 0; b < f.bits; ++b, ++pos)
+    for (size_t i = 0; i < fields_.size(); ++i) {
+      const int64_t code = fields_[i].kind == Field::kZero ? 0 : codes[i];
+      for (int b = 0; b < fields_[i].bits; ++b, ++pos)
         if (code >> b & 1)
           w[pos / 64] |= uint64_t(1) << (pos % 64);
     }
     return w;
   }
 
-  std::map<std::string, int64_t> Word::unpackCodes(const std::array<uint64_t, 3>& w) const {
-    std::map<std::string, int64_t> out;
+  std::vector<int64_t> Word::unpack(const std::array<uint64_t, 3>& w) const {
+    std::vector<int64_t> out;
     int pos = 0;
     for (const auto& f : fields_) {
       int64_t code = 0;
       for (int b = 0; b < f.bits; ++b, ++pos)
         code |= int64_t(w[pos / 64] >> (pos % 64) & 1) << b;
-      out[f.name] = code;
+      out.push_back(code);
     }
     return out;
   }
 
-  double Word::decode(const std::string& name, int64_t code) const {
-    for (const auto& f : fields_) {
-      if (f.name != name)
-        continue;
-      switch (f.kind) {
-        case Field::kSigned: {
-          const int64_t half = int64_t(1) << (f.bits - 1);
-          const int64_t s = code >= half ? code - 2 * half : code;
-          return s * 2 * f.hi / std::ldexp(1., f.bits);
-        }
-        case Field::kRange:
-          return f.lo + (code + 0.5) * (f.hi - f.lo) / std::ldexp(1., f.bits);
-        default:
-          return code;
+  double Word::decode(int field, int64_t code) const {
+    const Field& f = fields_.at(field);
+    switch (f.kind) {
+      case Field::kSigned: {
+        const int64_t half = int64_t(1) << (f.bits - 1);
+        const int64_t s = code >= half ? code - 2 * half : code;
+        return s * 2 * f.hi / std::ldexp(1., f.bits);
       }
+      case Field::kRange:
+        if (!hasRanges_)
+          throw cms::Exception("LogicError") << "the word's field " << f.name << " has no range";
+        return f.lo + (code + 0.5) * (f.hi - f.lo) / std::ldexp(1., f.bits);
+      default:
+        return code;
     }
-    throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the word has no field " << name;
   }
 
 }  // namespace smartpixels::brgbl::mva

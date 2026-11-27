@@ -9,6 +9,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 
 using namespace smartpixels::brgbl;
@@ -22,6 +23,13 @@ namespace {
   }
 
   double maxAbs(const Eigen::MatrixXd& m) { return m.cwiseAbs().maxCoeff(); }
+
+  std::vector<int> slotClusters(const Window& w) {
+    std::vector<int> out;
+    for (const auto& c : w.slots)
+      out.push_back(c.c->index);
+    return out;
+  }
 
   Eigen::MatrixXd upper(const std::vector<double>& u, int m) {
     Eigen::MatrixXd out(m, m);
@@ -162,10 +170,9 @@ TEST_CASE("brgbl chain: the window wraps at +-pi", "[brgbl]") {
   store.add(2, 0., Cluster{r, -M_PI + 0.00005, 0., 0., 0., 1});
   store.add(2, 0., Cluster{r, 0.5, 0., 0., 0., 2});
   store.finalize();
-  Trace trace;
-  const TrackResult res = chain.run(t, store, &trace);
-  CHECK(res.surfaces[2].windowCount == 2);
-  CHECK(trace.slots1[2] == std::vector<int>{0, 1});
+  const Windows w = chain.otWindows(t, store);
+  CHECK(w[2].count == 2);
+  CHECK(slotClusters(w[2]) == std::vector<int>{0, 1});
 }
 
 TEST_CASE("brgbl chain: a disc window reads only the track's side", "[brgbl]") {
@@ -180,9 +187,7 @@ TEST_CASE("brgbl chain: a disc window reads only the track's side", "[brgbl]") {
   store.add(4, -25.65, Cluster{r, phi, -25.65, 0., 0., 0});
   store.add(4, 25.65, Cluster{r, phi, 25.65, 0., 0., 1});
   store.finalize();
-  Trace trace;
-  chain.run(t, store, &trace);
-  CHECK(trace.slots1[4] == std::vector<int>{1});
+  CHECK(slotClusters(chain.otWindows(t, store)[4]) == std::vector<int>{1});
 }
 
 TEST_CASE("brgbl manifest refusals", "[brgbl]") {
@@ -231,10 +236,11 @@ TEST_CASE("brgbl track MVAs: the fixed-point layer rounds half to even and satur
                     "o":{"W_int":[[1,1]],"w_frac":[0,0],"b":[0.25],"act_frac":null}}})"));
   const Fixed x = net.quantizeInputs({0.25, 0.75});
   CHECK(x.code == std::vector<int64_t>{0, 2});
-  const Fixed h = net.activate("h", net.quantizeInputs({2.5, 1.5}));
+  const Fixed h = net.activate(net.layer("h"), net.quantizeInputs({2.5, 1.5}));
   CHECK(h.code[0] == 2);
   CHECK(h.code[1] == 255);
-  const auto o = net.linear("o", net.quantizeInputs({1.0, 0.5}));
+  const auto o = net.linear(net.layer("o"), net.quantizeInputs({1.0, 0.5}));
+  CHECK_THROWS(net.layer("p"));
   CHECK(o[0] == 1.5);
 }
 
@@ -247,22 +253,31 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
                     {"name":"chi2","bits":4,"kind":"bins","edges":[0,1,2,4]},
                     {"name":"setNumber","bits":15,"kind":"set"},
                     {"name":"reserved","bits":3,"kind":"zero"}]})");
-  const auto ranges = nlohmann::json::parse(R"({"clean":[-4.0,8.0]})");
+  const std::map<std::string, std::array<double, 2>> ranges{{"clean", {{-4.0, 8.0}}}};
   const Word w(layout, ranges, 16);
+  const int fValid = w.field("valid"), fZ0 = w.field("z0"), fClean = w.field("clean"), fChi2 = w.field("chi2"),
+            fSet = w.field("setNumber"), fReserved = w.field("reserved");
+  auto roundTrip = [&](double valid, double z0, double clean, double chi2, int64_t set) {
+    std::vector<int64_t> c(w.fields().size(), 0);
+    c[fValid] = w.encode(fValid, valid);
+    c[fZ0] = w.encode(fZ0, z0);
+    c[fClean] = w.encode(fClean, clean);
+    c[fChi2] = w.encode(fChi2, chi2);
+    c[fSet] = set;
+    return w.unpack(w.pack(c));
+  };
   CHECK(w.fields().back().bits == 192 - 1 - 16 - 6 - 4 - 16);
   const double lsb = 2 * 20.47 / 65536;
   for (double z0 : {-20.47, -1.0, 0.0, 20.47 - lsb, 30.0}) {
-    const auto codes =
-        w.unpackCodes(w.pack({{"valid", 1}, {"z0", z0}, {"clean", 7.99}, {"chi2", 3}}, w.noSetCode()));
-    CHECK(codes.at("valid") == 1);
-    CHECK(w.decode("z0", codes.at("z0")) == Catch::Approx(std::clamp(z0, -20.47, 20.47 - lsb)).margin(lsb / 2 + 1e-12));
-    CHECK(codes.at("clean") == 63);
-    CHECK(codes.at("chi2") == 2);
-    CHECK(codes.at("setNumber") == 65535);
-    CHECK(codes.at("reserved") == 0);
+    const auto codes = roundTrip(1, z0, 7.99, 3, w.noSetCode());
+    CHECK(codes[fValid] == 1);
+    CHECK(w.decode(fZ0, codes[fZ0]) == Catch::Approx(std::clamp(z0, -20.47, 20.47 - lsb)).margin(lsb / 2 + 1e-12));
+    CHECK(codes[fClean] == 63);
+    CHECK(codes[fChi2] == 2);
+    CHECK(codes[fSet] == 65535);
+    CHECK(codes[fReserved] == 0);
   }
-  CHECK(w.unpackCodes(w.pack({{"valid", 0}, {"z0", 0}, {"clean", -10}, {"chi2", -1}}, w.setNumberCode(0))).at("clean") ==
-        0);
+  CHECK(roundTrip(0, 0, -10, -1, w.setNumberCode(0))[fClean] == 0);
   CHECK(w.noSetCode() == 65535);
   CHECK(w.outOfRangeCode() == 65534);
   CHECK(w.setNumberCode(0) == 0);
@@ -270,7 +285,80 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
   CHECK(w.setNumberCode(65534) == 65534);
   CHECK(w.setNumberCode(70000) == 65534);
   CHECK(w.setNumberCode(-1) == 65534);
-  CHECK(w.unpackCodes(w.pack({{"valid", 1}, {"z0", 0}, {"clean", 0}, {"chi2", 0}}, w.setNumberCode(70000)))
-            .at("setNumber") == 65534);
+  CHECK(roundTrip(1, 0, 0, 0, w.setNumberCode(70000))[fSet] == 65534);
   CHECK_THROWS(Word(layout, ranges, 0));
+  const Word layoutOnly(layout, 16);
+  CHECK(layoutOnly.unpack(w.pack(std::vector<int64_t>(w.fields().size(), 1))) ==
+        w.unpack(w.pack(std::vector<int64_t>(w.fields().size(), 1))));
+}
+
+namespace {
+  // Four clusters on a disc at the helix crossing, 1 um apart in r dphi.
+  void addDiscClusters(ClusterStore& store, int surface, double z, const Params& p, int first) {
+    const double r = rAtZ(z, p), phi = phiAtR(r, p);
+    for (int k = 0; k < 4; ++k)
+      store.add(surface, z, Cluster{r, phi + (k + 1) * 1e-4 / r, z, phi, p[kTanL], first + k});
+  }
+}  // namespace
+
+TEST_CASE("brgbl chain: the disc pair ranker's rows, member codes and order", "[brgbl]") {
+  const Payload& pl = payload();
+  const Chain chain(pl, true);
+  OTTrack t;
+  t.p = {0., 0., 1e-4, 0.4, 4.};
+  t.pt = 0.0114257 / 1e-4;
+  t.eta = std::asinh(4.);
+  ClusterStore store;
+  addDiscClusters(store, 6, 41.57, t.p, 0);
+  addDiscClusters(store, 7, 52.97, t.p, 10);
+  store.finalize();
+  const Windows w = chain.otWindows(t, store);
+  const OuterStage outer = chain.rankOuter(t, w);
+  CHECK(outer.pairType == 1);
+  CHECK(slotClusters(w[6]) == std::vector<int>{0, 1, 2, 3});
+  CHECK(slotClusters(w[7]) == std::vector<int>{10, 11, 12, 13});
+  REQUIRE(outer.pairs.size() == 24);
+  CHECK(outer.pairs[0].members == std::array<int, 2>{{kPairNone, 0}});
+  CHECK(outer.pairs[3].members == std::array<int, 2>{{kPairNone, 3}});
+  CHECK(outer.pairs[4].members == std::array<int, 2>{{0, kPairNone}});
+  CHECK(outer.pairs[5].members == std::array<int, 2>{{0, 0}});
+  CHECK(outer.pairs[23].members == std::array<int, 2>{{3, 3}});
+
+  t.p[kTanL] = 3.;
+  t.eta = std::asinh(3.);
+  ClusterStore one;
+  addDiscClusters(one, 6, 41.57, t.p, 0);
+  one.finalize();
+  const OuterStage single = chain.rankOuter(t, chain.otWindows(t, one));
+  REQUIRE(single.pairs.size() == 4);
+  for (int k = 0; k < 4; ++k)
+    CHECK(single.pairs[k].members == std::array<int, 2>{{k, kPairNotCrossed}});
+}
+
+TEST_CASE("brgbl chain: a track without clusters keeps the OT parameters", "[brgbl]") {
+  const Payload& pl = payload();
+  const Chain chain(pl, true);
+  OTTrack t;
+  t.p = {0.01, 2., 3e-3, -2.5, 0.7};
+  t.pt = 0.0114257 / 3e-3;
+  t.eta = std::asinh(0.7);
+  ClusterStore store;
+  store.finalize();
+  bool made = false;
+  const Windows w1 = chain.otWindows(t, store);
+  const OuterStage outer = chain.rankOuter(t, w1);
+  const Projection p = chain.project(t, outer, made);
+  const Windows w5 = chain.innerWindows(t, p, store);
+  const Rankings inner = chain.rankInner(t, p, w5);
+  const Combinations cb = chain.combine(t, outer, inner, made);
+  const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, made);
+  CHECK(!res.fitPerformed);
+  CHECK(res.fit == t.p);
+  CHECK(res.info.keptCombination == 0);
+  CHECK(res.info.chi2 == -999.f);
+  CHECK(res.info.chi2Step1 == -1.f);
+  CHECK(res.info.setNumber == -1);
+  for (int k = 0; k < kNCombinations; ++k)
+    CHECK(cb.cost[k] == 0.);
+  CHECK(chain.run(t, store).fit == t.p);
 }
