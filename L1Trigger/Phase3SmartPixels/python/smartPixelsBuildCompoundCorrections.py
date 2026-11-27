@@ -82,8 +82,8 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
         relative_data['content'] = []
         unfolded_abs_eta_numerator_data = copy.deepcopy(relative_data)
         for i, corr_numerator_data_content_i in enumerate(corr_numerator_data['content']):
-            if isinstance(corr_numerator_data_content_i, int):
-                if unfolded_abs_eta:
+            if isinstance(corr_numerator_data_content_i, (int, float)):
+                if unfold_abs_eta:
                     raise NotImplementedError("unfold_abs_eta=True not implemented for 1D binnings")
                 if corr_denominator_data['content'][i] == 0:
                     relative_data['content'].append(0)
@@ -292,7 +292,6 @@ if __name__ == "__main__":
                     test = test_corr.evaluate(tp_pt, tp_eta)
                     h.fill(pt=tp_pt, eta=tp_eta, sample=test)
                 elif "difference" in tname:
-                    yerr=True
                     if tname.startswith("d0"):
                         test = test_corr.evaluate(trk_d0, tp_d0)
                         assert np.isclose(test, trk_d0 - tp_d0).all()
@@ -305,10 +304,11 @@ if __name__ == "__main__":
                     elif tname.startswith("eta"):
                         test = test_corr.evaluate(trk_eta, tp_eta)
                         assert np.isclose(test, trk_eta - tp_eta).all()
-                    elif tname.startswith("z0"):
+                    elif tname.startswith("phi"):
                         test = test_corr.evaluate(trk_phi, tp_phi)
                         assert np.isclose(test, trk_phi - tp_phi).all()
                     print(f"\tDifference check passed for {tname}")
+                    continue
                 else:
                     continue
 
