@@ -1,8 +1,6 @@
 import FWCore.ParameterSet.Config as cms
 
 l1tSmartPixelsTrackProducer = cms.EDProducer('L1SmartPixelsTrackProducer',
-    # unsigned PDG ID selecting the tracking particles (11, 13, 211, 15, 6 = pions in jets, 1 = all)
-    MyProcess = cms.int32(1),
     DebugMode = cms.bool(False),
     L1Tk_minNStub = cms.int32(4),     # minimum number of stubs on an L1 track
     L1TrackInputTag = cms.InputTag("l1tTTTracksFromTrackletEmulation",  "Level1TTTracks"),
