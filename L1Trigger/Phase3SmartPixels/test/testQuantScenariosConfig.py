@@ -101,7 +101,8 @@ def _load_fails(path, text):
     return False
 
 
-HEADS = "quantHeadsDir='/work/quant_dev/heads'"
+# a placeholder: the configuration only records the directory, and no configuration made here is run
+HEADS = "quantHeadsDir='heads'"
 PARAMS = f"smartPixelsNanoParams(process, quantCollections=['prompt'], {HEADS})"
 BASE = ["@L1TSPStudyNanoV3"]
 
