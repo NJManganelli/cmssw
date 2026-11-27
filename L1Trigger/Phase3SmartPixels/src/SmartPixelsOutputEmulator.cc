@@ -81,12 +81,11 @@ namespace smartpixels::outputs {
                             double kpt) {
     if (!std::isfinite(cotBend))
       return 0.;
-    const double rh[3] = {std::cos(phi), std::sin(phi), 0.};
-    const double ph[3] = {-std::sin(phi), std::cos(phi), 0.};
-    const double w[3] = {ex[0] - cotBend * ez[0], ex[1] - cotBend * ez[1], ex[2] - cotBend * ez[2]};
-    const double a = (rh[0] * w[0] + rh[1] * w[1]) + rh[2] * w[2];
-    const double b = (ph[0] * w[0] + ph[1] * w[1]) + ph[2] * w[2];
-    const double c = -(z / std::max(r, 1e-9)) * w[2];
+    const double w0 = ex[0] - cotBend * ez[0], w1 = ex[1] - cotBend * ez[1], w2 = ex[2] - cotBend * ez[2];
+    const double cosPhi = std::cos(phi), sinPhi = std::sin(phi);
+    const double a = cosPhi * w0 + sinPhi * w1;
+    const double b = -sinPhi * w0 + cosPhi * w1;
+    const double c = -(z / std::max(r, 1e-9)) * w2;
     const double amp = std::hypot(a, b);
     if (!(amp > 0.))
       return 0.;
