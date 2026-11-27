@@ -206,6 +206,8 @@ namespace smartpixels::brgbl::mva {
   }
 
   Network::Network(const nlohmann::json& j) : q_(j.at("q").get<int>()), inputs_(encoders(j.at("inputs"))) {
+    if (j.value("rounding", "") != "half_to_even")
+      throw cms::Exception("Configuration") << "the network's rounding is not half_to_even";
     for (const auto& [name, l] : j.at("layers").items()) {
       Layer layer;
       layer.wFrac = l.at("w_frac").get<std::vector<int>>();
