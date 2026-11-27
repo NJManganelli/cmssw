@@ -6,7 +6,6 @@
  (c) with a quantization tag and testPayloads, each trunc scenario's set reads that scenario's rec hits;
  (d) refusals: an unknown quantization scenario, an unknown angle scenario, a trunc scenario without a payload set,
      a prompt OT fit with another parameter count.
-Run inside the container with the development area's environment:
   python3 $CMSSW_BASE/src/L1Trigger/Phase3SmartPixels/test/testBRGBLConfig.py
 """
 import json

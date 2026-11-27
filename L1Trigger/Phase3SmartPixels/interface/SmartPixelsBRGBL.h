@@ -4,6 +4,7 @@
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLModel.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLSidecar.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
@@ -19,12 +20,11 @@ namespace conifer {
 
 namespace smartpixels::brgbl {
 
-  constexpr std::array<int, 4> kOuter{{2, 3, 6, 7}};
-  constexpr std::array<int, 4> kInner{{0, 1, 4, 5}};
-  constexpr int kNRadii = 6;
+  constexpr std::array<int, 4> kOuter{{kIL3, kIL4, kID3, kID4}};
+  constexpr std::array<int, 4> kInner{{kIL1, kIL2, kID1, kID2}};
   constexpr int kNCombinations = 27;
   constexpr float kMissing = -1e9f;
-  inline bool isOuter(int s) { return s == 2 || s == 3 || s == 6 || s == 7; }
+  constexpr bool isOuter(int s) { return std::find(kOuter.begin(), kOuter.end(), s) != kOuter.end(); }
 
   enum OTInput {
     kOTRInv = 0,
@@ -47,7 +47,6 @@ namespace smartpixels::brgbl {
   };
   constexpr std::array<int, kNPar> kOTVariance{{kOTVarD0, kOTVarZ0, kOTVarRInv, kOTVarPhi, kOTVarTanL}};
 
-  // The OT-only window of one file, W = f sqrt(a^2 + (b/pT)^2) per direction, and its 68 % widths.
   class OTWindowTable {
   public:
     OTWindowTable(const nlohmann::json& j, const std::string& target);
@@ -55,9 +54,13 @@ namespace smartpixels::brgbl {
     std::pair<double, double> width68(int surface, double pt, double absEta) const;
 
   private:
+    struct Widths {
+      double aU = 0, bU = 0, aV = 0, bV = 0;
+      std::pair<double, double> at(double pt) const { return {std::hypot(aU, bU / pt), std::hypot(aV, bV / pt)}; }
+    };
     struct Row {
       bool valid = false;
-      std::array<double, 4> w68{}, shape{};  // a_u, b_u, a_v, b_v
+      Widths w68, shape;
       std::array<std::optional<std::pair<double, double>>, 3> f;
     };
     std::array<std::array<Row, 26>, kNSurf> rows_;
@@ -69,7 +72,9 @@ namespace smartpixels::brgbl {
     std::pair<double, double> window(int surface, int nOuter, double pt, double absEta) const;
 
   private:
-    std::array<std::vector<double>, kNSurf> tab_;  // [n 0-2][|eta| bin of 0.2][pT class][u, v]
+    static constexpr int kNOuter = 3, kNEtaBins = 13, kNPtClasses = 3;
+    using PtClasses = std::array<std::pair<double, double>, kNPtClasses>;
+    std::array<std::array<std::array<PtClasses, kNEtaBins>, kNOuter>, kNSurf> tab_;
   };
 
   class Forest {
@@ -94,7 +99,6 @@ namespace smartpixels::brgbl {
     double scoreThreshold = 0.1, pairThreshold = 0.3, price = 50, outerCheck = 100, dctClip = 50;
   };
 
-  // The payload files of a manifest; every file is checked against the manifest's md5 when it is read.
   class PayloadFiles {
   public:
     explicit PayloadFiles(const std::string& manifest);
@@ -118,7 +122,7 @@ namespace smartpixels::brgbl {
     Constants constants;
     std::unique_ptr<OTWindowTable> outerWindows, innerWindows;
     std::unique_ptr<NarrowedWindowTable> narrowedWindows;
-    std::array<std::unique_ptr<Forest>, kNSurf> rankers;  // IL3, IL4 and the four inner surfaces
+    std::array<std::unique_ptr<Forest>, kNSurf> rankers;
     std::unique_ptr<Forest> pairRanker;
     std::unique_ptr<Model> model;
     std::unique_ptr<CoefTable> finalTable, step1Table;
@@ -147,7 +151,6 @@ namespace smartpixels::brgbl {
     int index;
   };
 
-  // Clusters per surface (discs per side), stably sorted by azimuth.
   class ClusterStore {
   public:
     void add(int surface, double z, const Cluster& c) { lists_[slot(surface, z >= 0 ? 1 : -1)].push_back(c); }
@@ -155,14 +158,16 @@ namespace smartpixels::brgbl {
     const std::vector<Cluster>& clusters(int surface, int zSide) const { return lists_[slot(surface, zSide)]; }
 
   private:
-    static int slot(int surface, int zSide) { return isDisc(surface) ? 4 + 2 * (surface - 4) + (zSide > 0) : surface; }
+    static int slot(int surface, int zSide) {
+      return isDisc(surface) ? kID1 + 2 * (surface - kID1) + (zSide > 0) : surface;
+    }
     std::array<std::vector<Cluster>, 12> lists_;
   };
 
   struct Candidate {
     const Cluster* c;
     double u, v, dct, dph, dist;
-    double uOT = 0, vOT = 0;  // against the OT helix, v as a z difference on every surface
+    double otU = 0, otDz = 0;
     int rank = 0;
   };
 
@@ -204,7 +209,7 @@ namespace smartpixels::brgbl {
 
   struct Point {
     int surface;
-    double u, v, r, z;
+    double u, dz, r, z;
   };
 
   struct Fit {
@@ -247,8 +252,7 @@ namespace smartpixels::brgbl {
     bool fitPerformed = false;
     BRGBLTrackInfo info;
     std::array<BRGBLSurfaceInfo, kNSurf> surfaces;
-    std::shared_ptr<const CoefSet> keptSet;
-    Vec5 mirror = Vec5::Ones();  // the kept set's parameter signs in the detector frame
+    Mat5 covariance = Mat5::Zero();
   };
 
   // The chi2 decrease and the parameter change when the coordinates `rows` leave a fit with correction K x,

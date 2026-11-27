@@ -183,9 +183,8 @@ namespace smartpixels::brgbl {
   }
 
   CoefSet Model::make(const SetKey& key, bool withCov) const {
-    const int ladder = key.code % 16, cls = key.code / 16;
     const double eta = (key.etaBin + 0.5) * 0.1, tl = std::sinh(eta), pt = setPt_[key.ptBin];
-    const double z0 = cls == 0 ? z0SetNoClass_ : z0Set_[std::min<int>(cls - 1, z0Set_.size() - 1)];
+    const double z0 = key.z0Class ? z0Set_[std::min<int>(*key.z0Class, z0Set_.size() - 1)] : z0SetNoClass_;
     std::vector<int> surfaces;
     for (int s = 0; s < kNSurf; ++s)
       if (key.pattern >> s & 1)
@@ -198,10 +197,10 @@ namespace smartpixels::brgbl {
       std::vector<double> radii;
       for (int s : surfaces) {
         if (isDisc(s)) {
-          const double r = rAtZ(discZ_[s - 4], p);
+          const double r = rAtZ(discZ_[s - kID1], p);
           radii.push_back(std::isfinite(r) ? r : 8.);
         } else
-          radii.push_back(ladderR_[s][ladder >> s & 1]);
+          radii.push_back(ladderR_[s][key.ladder >> s & 1]);
       }
       coefficients(p, eta, pt, surfaces, radii, ks[q], ps[q]);
     }
@@ -223,8 +222,8 @@ namespace smartpixels::brgbl {
       : model_(model), withCov_(withCov) {
     std::unordered_map<uint64_t, CoefSet> trained;
     for (const auto& t : training.at("sets")) {
-      const SetKey key{t.at("eta_bin").get<int>(), t.at("code").get<int>(), t.at("pt_bin").get<int>(),
-                       t.at("pattern").get<int>()};
+      const SetKey key = SetKey::fromCode(
+          t.at("eta_bin").get<int>(), t.at("code").get<int>(), t.at("pt_bin").get<int>(), t.at("pattern").get<int>());
       const int m = t.at("m").get<int>();
       CoefSet set;
       const auto k = t.at("K").get<std::vector<double>>();
@@ -238,7 +237,7 @@ namespace smartpixels::brgbl {
     const auto& rows = keys.at("keys");
     for (size_t i = 0; i < rows.size(); ++i) {
       const auto& r = rows[i];
-      const SetKey key{r.at(0).get<int>(), r.at(1).get<int>(), r.at(2).get<int>(), r.at(3).get<int>()};
+      const SetKey key = SetKey::fromCode(r.at(0).get<int>(), r.at(1).get<int>(), r.at(2).get<int>(), r.at(3).get<int>());
       const auto t = trained.find(key.packed());
       CoefSet set = t != trained.end() ? std::move(t->second) : model_.make(key, withCov_);
       if (t != trained.end())
