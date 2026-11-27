@@ -86,7 +86,7 @@ public:
           tpPdgId[i] = tp->pdgId();
           tpFromHardInteraction[i] = (tp->eventId().event() == 0) && (tp->eventId().bunchCrossing() == 0);
           tpPhi[i] = phi;
-          tpTanL[i] = std::sinh(tp->eta());  // tanL = pz/pt = sinh(eta)
+          tpTanL[i] = std::sinh(tp->eta());
           tpCharge[i] = charge;
           tpVx[i] = vx;
           tpVy[i] = vy;
@@ -102,7 +102,6 @@ public:
             const float y0p = dely + (1.f / (2.f * r2_inv) * std::cos(phi));
             const float rp = std::sqrt(x0p * x0p + y0p * y0p);
             tpD0[i] = charge * rp - (1.f / (2.f * r2_inv));
-            // phi at the point of closest approach, the one a helix built with d0 and z0 needs
             tpPhi0[i] = std::atan2(-r2_inv * x0p, r2_inv * y0p);
             const float delphi = reco::deltaPhi(phi, tpPhi0[i]);
             tpZ0[i] = vz + std::sinh(tp->eta()) * delphi / (2.0f * r2_inv);
