@@ -2,6 +2,7 @@
 #include "FWCore/ParameterSet/interface/FileInPath.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBL.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLWord.h"
 
 #include <nlohmann/json.hpp>
 

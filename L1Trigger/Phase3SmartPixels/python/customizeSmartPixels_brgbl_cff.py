@@ -75,8 +75,8 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=("n
             angleScenario))
     if process.smartPixelsBRGBL.angleScenario.value() != angleScenario:
         raise ValueError("BR-GBL: one angle scenario per job")
-    from L1Trigger.Phase3SmartPixels.l1SmartPixelsBRGBLTrackProducer_cfi import l1SmartPixelsBRGBLTrackProducer
-    from L1Trigger.Phase3SmartPixels.l1SmartPixelsBRGBLTrackMVAProducer_cfi import l1SmartPixelsBRGBLTrackMVAProducer
+    from L1Trigger.Phase3SmartPixels.l1tSmartPixelsBRGBLTrackProducer_cfi import l1tSmartPixelsBRGBLTrackProducer
+    from L1Trigger.Phase3SmartPixels.l1tSmartPixelsBRGBLTrackMVAProducer_cfi import l1tSmartPixelsBRGBLTrackMVAProducer
     labels = []
     for det in detectorScenarios:
         for q in quantScenarios:
@@ -97,8 +97,8 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=("n
                 recHits = cms.InputTag(QUANT_EMULATOR_LABEL, q)
             trackLabel, mvaLabel = brgblLabels(det, q)
             if not hasattr(process, trackLabel):
-                setattr(process, trackLabel, l1SmartPixelsBRGBLTrackProducer.clone())
-                setattr(process, mvaLabel, l1SmartPixelsBRGBLTrackMVAProducer.clone())
+                setattr(process, trackLabel, l1tSmartPixelsBRGBLTrackProducer.clone())
+                setattr(process, mvaLabel, l1tSmartPixelsBRGBLTrackMVAProducer.clone())
             t, m = getattr(process, trackLabel), getattr(process, mvaLabel)
             t.tracks = BRGBL_OT_TRACKS
             t.recHits = recHits
