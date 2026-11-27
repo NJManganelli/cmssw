@@ -1,11 +1,6 @@
-// What the SmartPixels sensor sends in the trunc quantization scenarios (truncfloat, trunc4744, trunc4444): one
-// SmartPixelsRecHitCollection per scenario with every cluster of the input in its original DetSet order (a cluster
-// the cap does not send is flagged, so the cluster-table indices and the truth alignment stay valid), and one
-// range-group vector per event in the same order. The emulation is SmartPixelsOutputEmulator (src/), the port of the
-// Python's emulate.py; every input is read at the nano's stored precision.
-//
-// The angle truth (class, true angles) is read only to emulate the network's response for clusters with angle
-// truth; no output is labelled by it except the TEST-ONLY tables (testOutputs).
+// Produces what a SmartPixels sensor sends in each quantization scenario: one SmartPixelsRecHitCollection per
+// scenario with every input cluster in its original DetSet order (a cluster the cap removes is flagged, not
+// dropped), and one range-group vector per event in the same order.
 
 #include "DataFormats/Common/interface/Handle.h"
 #include "DataFormats/DetId/interface/DetId.h"
@@ -107,7 +102,6 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
           << "SmartPixelsOutputEmulator: the rec hits' angleSource is '"
           << rhCfg.getParameter<std::string>("angleSource") << "'; the quantization scenarios need 'emu'";
   }
-  // the inputs, in DetSet order, at the nano's stored precision
   std::vector<so::ClusterIn> in;
   in.reserve(recHits.dataSize());
   for (const auto& ds : recHits) {
@@ -135,7 +129,6 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
       c.emuClass = tr.emuClass();
       c.trueCotAlpha = np::stored(tr.trueCotAlpha(), np::kAngle);
       c.trueCotBeta = np::stored(tr.trueCotBeta(), np::kAngle);
-      // as the cluster table computes them (globalR and globalPhi are stored at full float)
       const auto gp = pdu->toGlobal(rh.localPosition());
       c.globalR = std::hypot(gp.x(), gp.y());
       c.globalPhi = std::atan2(gp.y(), gp.x());
@@ -161,7 +154,7 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
   if (rangeGroup->size() != recHits.dataSize())
     throw cms::Exception("LogicError") << "SmartPixelsOutputEmulator: range-group size differs from the rec hits'";
 
-  // the TEST-ONLY tables are in the cluster table's order (barrel modules, then discs)
+  // the test tables follow the cluster table's order
   std::vector<size_t> tableRow;
   if (testOutputs_) {
     std::unordered_map<uint32_t, size_t> first;
@@ -245,7 +238,7 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
         flagB[r] = o.flagBeta;
       }
       const std::string t = "TEST-ONLY (" + s.name + " emulator output, cluster-table order): ";
-      std::string suffix = s.name;  // the table-name suffix of the quantization scenario (quantScenarioSuffix)
+      std::string suffix = s.name;
       suffix[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(suffix[0])));
       auto tab = std::make_unique<nanoaod::FlatTable>(n, "L1TSmartPixelsClusterOut" + suffix, false, false);
       tab->addColumn<uint32_t>("detId", det, t + "module rawId");
@@ -274,9 +267,7 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
   event.put(std::move(rangeGroup), "rangeGroup");
 }
 
-// The payload's module table (the Python's links and sub-area origins) against this job's geometry: surface, ring
-// (barrel: the module number along z; disc: pxfBlade), facing (disc: ez.z > 0; barrel: the normal points outward),
-// half-width and half-length; and every module of the refit geometry is in the table.
+// Checks the payload's module table against this job's geometry.
 void SmartPixelsOutputEmulator::checkGeometry(const TrackerGeometry& geom, const TrackerTopology& topo) const {
   size_t inScope = 0;
   for (const auto* det : geom.detUnits()) {
@@ -327,8 +318,7 @@ void SmartPixelsOutputEmulator::fillDescriptions(edm::ConfigurationDescriptions&
   desc.add<std::vector<std::string>>("scenarios", {"truncfloat", "trunc4744", "trunc4444"});
   desc.add<bool>("testOutputs", false)
       ->setComment(
-          "TEST ONLY: one integer table per scenario (L1TSmartPixelsClusterOut<Scenario>, e.g. "
-          "L1TSmartPixelsClusterOutTrunc4744) for the closure");
+          "Test only: also produce one table of the emulator's integer outputs per scenario.");
   descriptions.add("spixSmartPixelsOutputs", desc);
 }
 

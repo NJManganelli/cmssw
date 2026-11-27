@@ -1,29 +1,8 @@
 #!/usr/bin/env python3
-"""Generate ready-to-submit CRAB tasks for the SmartPixels tagger pseudo-nano tier (CMSSW_20_1_0_pre1, D121; or, with
---campaign spring24, the old Phase2Spring24 samples in a CMSSW_17 area, which alone can read them):
-ONE TASK PER MASK, as canon_v5 (the physicist, 2026-10-22: no merged multi-mask collections), so every file's
-L1 downstream (PF / Puppi, jets and their NG scores, e/gamma, muons, GT bits) comes from that mask's tracks.
-
-Per mask, writes (run inside the CMSSW environment, which `crab submit` needs anyway):
-  1. the pset, made by cmsDriver.py from NANO:@L1TSPTaggerNanoV3+@SPActiveLayers<mask>, with the canonical study
-     posture (rebuildTracksFromStubs, extended tracks, the 5-parameter prompt fit, the emulator angles) and the
-     generator inputs made in-job, as canon_v5; optionally the track heads (--heads DIR: the conifer models,
-     shipped flat in the sandbox, SPEC.md);
-  2. the CRAB config (the July unified-nano generator's conventions, makeCrabUnifiedNano.py), with the pset and,
-     with --heads, the model files as JobType.inputFiles.
-
-NOTHING is queried or submitted: the dataset is left blank (TODO) unless --inputDataset is given. A DAS query and
-`crab submit` need the physicist's grid proxy and explicit go. The d121 inputs must be post-cms-sw/cmssw#51503
-PU200 D121 GEN-SIM-DIGI-RAW (TTbar, H->tautau, ...), as the local test files; the spring24 inputs are the
-Phase2Spring24 GEN-SIM-DIGI-RAW-MINIAOD samples (customiseSpring24Inputs: the input fixes, without nano_l1_hlt).
-
-The campaign comes from the dataset NAME (no file access, no DAS query; campaign_of): MINIAOD presence from the data
-tier, the campaign from the processed-dataset name (..._STD_D121_... -> d121, Phase2Spring24... -> spring24). An
-unrecognised name needs --campaign; an explicit --campaign overrides the inference and is still checked against the
-tier. Without --inputDataset (TODO marker), --campaign is required.
+"""Generate CRAB tasks, one per detector mask, for the SmartPixels tagger nano tier; nothing is queried or submitted.
 
   python3 makeCrabTaggerTier.py --inputDataset /PRIMARY/PROCESSED/TIER [--masks AAAA AAAI IAAA IIII]
-                                [--heads /path/to/heads_cmssw/models] [--campaign d121|spring24]
+                                [--heads <models directory>] [--campaign d121|spring24]
 """
 import argparse
 import os
@@ -40,8 +19,7 @@ POSTURE = ("import DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cf
            "from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import smartPixelsNanoParams; "
            "smartPixelsNanoParams(process, trackInputMode='rebuildTracksFromStubs', extendedTracks=True, "
            "promptHnpar=5, angleSource='emu')")
-# the generator inputs / input fixes per campaign: the campaign states the input kind (d121 GEN-SIM-DIGI-RAW without
-# MINIAOD; spring24 GEN-SIM-DIGI-RAW-MINIAOD), the configuration never reads the input
+# the generator inputs or input fixes of each campaign
 GEN = {"d121": "process = p3nano.produceMiniAODGenInputs(process)",
        "spring24": "process = p3nano.customiseSpring24Inputs(process)"}
 HEADS = ("from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import addSmartPixelsTrackHeads; "
@@ -53,11 +31,7 @@ CAMPAIGN_OF_PROCESSED = {"d121": re.compile(r"_STD_D121_"), "spring24": re.compi
 
 
 def campaign_of(dataset, campaign=None):
-    """The campaign of a task from the dataset NAME alone (no file access, no DAS query): MINIAOD presence from the
-    data tier (a tier containing MINIAOD: the campaign must take MINIAOD inputs, i.e. the rebuildGenPruningMaps path;
-    otherwise produceMiniAODGenInputs), the campaign from the processed-dataset name (CAMPAIGN_OF_PROCESSED). An
-    explicit campaign overrides the inference and is still checked against the tier. Without a dataset (the TODO
-    marker) the campaign must be explicit."""
+    """The campaign of a task from the dataset name alone: MINIAOD presence from the data tier, the campaign from the processed-dataset name; an explicit campaign overrides the inference and is still checked against the tier."""
     if not dataset:
         if campaign is None:
             raise SystemExit("makeCrabTaggerTier: no --inputDataset to infer the campaign from: give --inputDataset "

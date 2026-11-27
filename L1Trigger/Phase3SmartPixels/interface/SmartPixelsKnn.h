@@ -1,20 +1,9 @@
 #ifndef L1Trigger_Phase3SmartPixels_SmartPixelsKnn_h
 #define L1Trigger_Phase3SmartPixels_SmartPixelsKnn_h
 
-// Exact k-nearest-neighbour search on a static point set (Euclidean, any dimension),
-// for the SmartPixels-output angle emulator.
-//
-// Why not a CMSSW facility: CommonTools/RecoAlgos KDTreeLinkerAlgo and FKDTree answer
-// box (range) queries only, and ROOT TKDTree's search is not const, so it cannot be
-// shared read-only between streams. This tree is built once (GlobalCache) and every
-// query is const and allocation-free apart from the caller's result buffer.
-//
-// DETERMINISTIC ORDER: neighbours are ordered by (squared distance, point index), and
-// the squared distance is the sequential per-dimension sum of (q - p)^2, contraction-free
-// (SPX_NO_FP_CONTRACT), exactly as the python reference (emu_common.knn_exact) computes
-// it, so both select and order the same points. Pruning is exact: a subtree is skipped
-// only when its splitting-plane distance is STRICTLY larger than the current k-th
-// distance, so equal-distance points are still visited and the index tie-break holds.
+// Exact k-nearest-neighbour search on a static point set, with const queries. Neighbours are ordered by
+// (squared distance, point index); a subtree is skipped only when strictly farther than the current k-th
+// distance, so that equal distances are resolved by index.
 
 #include <algorithm>
 #include <cstdint>
@@ -37,7 +26,6 @@ namespace smartpixels {
   class KnnTree {
   public:
     KnnTree() = default;
-    // points: n x dim, row-major
     KnnTree(std::vector<double> points, unsigned dim) : pts_(std::move(points)), dim_(dim) {
       const uint32_t n = dim_ ? pts_.size() / dim_ : 0;
       perm_.resize(n);
@@ -62,7 +50,6 @@ namespace smartpixels {
       return d2;
     }
 
-    // out: the k nearest (d2, index), ascending by (d2, index); fewer if the set is smaller.
     SPX_NO_FP_CONTRACT void query(const double* q, unsigned k, std::vector<std::pair<double, uint32_t>>& out) const {
       SPX_FP_CONTRACT_OFF_BODY
       out.clear();
@@ -132,7 +119,7 @@ namespace smartpixels {
         }
       }
       if (spread <= 0.)
-        return id;  // all points identical: one leaf
+        return id;
       const uint32_t mid = lo + (hi - lo) / 2;
       std::nth_element(perm_.begin() + lo, perm_.begin() + mid, perm_.begin() + hi, [&](uint32_t a, uint32_t b) {
         return point(a)[best] < point(b)[best];

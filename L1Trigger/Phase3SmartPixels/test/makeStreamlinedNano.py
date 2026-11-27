@@ -1,34 +1,7 @@
 #!/usr/bin/env python3
-"""One cmsRun job, one SmartPixels nano file per (detector scenario, tier): the "streamlined production".
+"""One cmsRun job that writes one SmartPixels nano file per (detector scenario, tier): the common part runs once and only the modules that depend on a scenario's SmartPixels tracks are cloned.
 
-The common, expensive part (input, OT stub -> DTC -> tracklet rebuild and its truth, the SmartPixels cluster and
-rec-hit chain, the calorimeter / muon / generator inputs and every table built from them) runs once. Each detector
-scenario adds only what depends on its SmartPixels tracks: the two refit producers and their truth associators, the
-track-dependent L1 emulation (GTT, vertexing, PF / Puppi, jets and taggers, e/gamma, track muons, sums, GT), and the
-tables built from them. Each output file holds exactly the products of that scenario's one-scenario job.
-
-How the job is made (no producer or flavour changes; nothing is written by hand):
-  1. one configuration per (scenario, tier) with today's recipe (cmsDriver, NANO:@<tier flavour>+@SPActiveLayers<s>,
-     the canonical posture of makeCrabTaggerTier.py), each loaded and dumped in its own interpreter;
-  2. per scenario, the modules that depend on its SmartPixels track producers (InputTags followed forward, plus the GT
-     algo block, which reads its menu paths by name);
-  3. the merge: the first scenario's configuration as it is; for every other scenario its dependent modules cloned
-     with a "Scen<s>" suffix (before "Table" for table producers), its GT menu paths cloned with suffixed path names
-     and the algo block re-pointed at them (the algorithm names, hence the L1_*_final bits, stay canonical); one
-     NanoAODOutputModule per (scenario, tier) with that configuration's output commands mapped to the clones, plus
-     drops of every other scenario's tables, GT bits and nanoMetadata strings.
-The merge refuses unless every constructed module outside the dependent sets, every ES module, service and top-level
-PSet is identical in all configurations, and the tiers of a scenario differ only in their output and nanoMetadata.
-
-  python3 makeStreamlinedNano.py --scenarios AAAA AAAI IAAA AAII IAAI IIAA IIII --tiers study tagger \\
-      --filein file:<input> --events 10 --outdir <dir> -o streamlined_cfg.py [--phys] [--campaign d121|spring24] \\
-      [--heads <models directory>] [--refit-v3-payload <manifest>]
-
---heads: every tier carries the track heads (addSmartPixelsTrackHeads, as makeCrabTaggerTier.py --heads); the model
-files every scenario needs are copied, flat, beside the merged configuration, and cmsRun runs in that directory.
-
-The first scenario is the base. The per-(scenario, tier) configurations stay in --workdir: run alone, they are the
-one-scenario jobs the outputs must equal.
+  python3 makeStreamlinedNano.py --scenarios AAAA AAAI --tiers study tagger --filein file:<input> --events 10 --outdir <dir> -o streamlined_cfg.py
 """
 import argparse
 import json
@@ -52,9 +25,6 @@ def scenario_label(label, scen):
     return f"{label[:-5]}Scen{scen}Table" if label.endswith("Table") else f"{label}Scen{scen}"
 
 
-# ---------------------------------------------------------------------------
-# 1. one configuration per (scenario, tier)
-# ---------------------------------------------------------------------------
 def make_config(a, scen, tier, path):
     camp = CAMPAIGNS[a.campaign]
     flavours = [TIER_FLAVOURS[tier]] + (["@PHYS"] if a.phys else []) + [f"@SPActiveLayers{scen}"]
@@ -73,9 +43,6 @@ def make_config(a, scen, tier, path):
         subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT)
 
 
-# ---------------------------------------------------------------------------
-# 2. dump one configuration and its scenario-dependent modules (own interpreter)
-# ---------------------------------------------------------------------------
 def input_labels(pset):
     import FWCore.ParameterSet.Config as cms
     out = set()
@@ -155,9 +122,6 @@ def dump_one(cfg, out_py, out_json):
         json.dump({"dependent": sorted(dep), "menuPaths": sorted(paths)}, fh, indent=1)
 
 
-# ---------------------------------------------------------------------------
-# 3. the merge
-# ---------------------------------------------------------------------------
 def load_dump(path):
     namespace = {}
     with open(path) as fh:
@@ -229,7 +193,6 @@ def merge(a, confs):
     for key, value in meta.items():
         setattr(P.nanoMetadata.strings, key, cms.string(value))
 
-    # the dependent modules of every other scenario, cloned
     renamed, keptLabels = {base_scen: {label: label for label in dep0}}, {}
     for scen in a.scenarios[1:]:
         Q = procs[scen, a.tiers[0]]
@@ -265,7 +228,6 @@ def merge(a, confs):
     for scen in a.scenarios:
         keptLabels[scen] = table_labels(P, renamed[scen].values())
 
-    # one output per (scenario, tier)
     template = getattr(P, OUTPUT)
     for scen in a.scenarios:
         for tier in a.tiers:

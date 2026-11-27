@@ -6,17 +6,7 @@ import rich
 import copy
 
 def build_relative_and_compound_corrections(in_file, out_file, override_flow="clamp", toysim_2d_activate_z0_swizzle=False, unfold_abs_eta=False):
-    """
-    Take SmartPixels ToyDetector pt-parameterized resolutions and build relative corrections
-    between configuration and the no-SmartPixels ('0000' / 'IIII') resolutions.
-    Then, build compound corrections that combine the absolute resolutions with HashPRNG nodes
-    and generalize inputs to include pt, eta, phi, z0, and d0 of tracking particle (TP). Outputs absolute smearing to add to TP.
-    Then build compound corrections combining the relative resolutions with actual reconstructed versus TP kinematics,
-    generalizing to TP kinematics, TP-to-track matching category, and the reconstructed L1Track kinematics. 
-    Outputs absolute smearing to add to TP.
-
-    toysim_2d_activate_z0_swizzle should be utilized when 2D toysim files are converted, in order to create a z0 resolution copying the d0 relative resolution but the z0 absolute difference
-    """
+    """Build, from the toy-detector resolutions, the corrections relative to the '0000' configuration and the compound corrections that smear a tracking particle; toysim_2d_activate_z0_swizzle builds the z0 compounds from the d0 relative resolutions for 2D inputs."""
     to_replace = ["_0001", "_0010", "_0100", "_1000",
                   "_0011", "_0101", "_1001", "_0110", "_1010", "_1100",
                   "_0111", "_1011", "_1101", "_1110",
@@ -60,7 +50,7 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
                 output=cs.Variable(name=f"{variable}_track_tp_difference", type="real", description=f"L1 Track minus Tracking Particle {variable}"),
                 data=cs.Formula(
                     nodetype="formula",
-                    variables=[f"{variable}_track", f"{variable}_tp"], #[ x, y, z, t ]...
+                    variables=[f"{variable}_track", f"{variable}_tp"],
                     parser="TFormula",
                     expression="(x - y)",
                 ),
@@ -101,37 +91,32 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
                     relative_data['content'].append(corr_numerator_data_content_i / corr_denominator_data['content'][i])
             elif isinstance(corr_numerator_data_content_i, dict):
                 corr_numerator_data_dict = copy.deepcopy(corr_numerator_data_content_i)
-                corr_denominator_data_dict = copy.deepcopy(corr_denominator_data['content'][i]) # just a clear reference
+                corr_denominator_data_dict = copy.deepcopy(corr_denominator_data['content'][i])
                 if "eta" in corr_numerator_data_dict['input'] and all([x >= 0 for x in corr_numerator_data_dict['edges']]):
                     if not unfold_abs_eta and not unfold_abs_eta_warning_printed:
                         print(f"WARNING: node {corr_numerator_data_dict} appears to have an eta node with no negative edge bins. It's recommended to utilize `unfold_abs_eta` for use in SmartPixels")
                         unfold_abs_eta_warning_printed=True
                     if unfold_abs_eta:
-                        # Flip the edges and negate, except the presumed 0 which is already the start of the positive side of the edges, to unfold the abs(eta) input for lookups
+                        # mirror the edges about 0, dropping the duplicated 0, to unfold |eta|
                         corr_numerator_data_dict['edges'] = [-x for x in corr_numerator_data_dict['edges']][::-1][:-1] + corr_numerator_data_dict['edges']
-                        # assert( len(corr_numerator_data_dict['edges']) == (2*len(corr_denominator_data_dict['edges']) - 1) ), "Unfolding abs(eta) bin logic failure"
-                        # Flip the contents and do NOT negate and do NOT remove last element, to unfold the abs(eta) input for lookups
+                        # mirror the contents without negating them
                         corr_numerator_data_dict['content'] = [x for x in corr_numerator_data_dict['content']][::-1] + corr_numerator_data_dict['content']
                         corr_denominator_data_dict['edges'] = [-x for x in corr_denominator_data_dict['edges']][::-1][:-1] + corr_denominator_data_dict['edges']
                         corr_denominator_data_dict['content'] = [x for x in corr_denominator_data_dict['content']][::-1] + corr_denominator_data_dict['content']
                 corr_numerator_data_dict['flow'] = override_flow if override_flow else corr_numerator_data_dict.get('flow')
                 unfolded_abs_eta_numerator_data['content'].append(copy.deepcopy(corr_numerator_data_dict))
-                # Now we compute the per-element ratio
                 for j, corr_num_data_content_i_j in enumerate(corr_numerator_data_dict['content']):
                     if (corr_num_data_content_i_j == 0) and (corr_denominator_data_dict['content'][j] == 0):
-                        # both are 0, this is our regime where coverage ends, e.g. |eta| > 0.8 in v2p0, so we return a ratio of 1 and permit clamping to it
+                        # both are 0 outside the coverage: the ratio is 1 and lookups clamp to it
                         corr_numerator_data_dict['content'][j] = 1.0
                     elif corr_denominator_data_dict['content'][j] == 0:
-                        # just 0 denominator, though this code path should be inaccessible...
                         corr_numerator_data_dict['content'][j] = 0.0
                     else:
-                        # Take the ratio
                         corr_numerator_data_dict['content'][j] = corr_num_data_content_i_j / corr_denominator_data_dict['content'][j]
-                # now append to the (outer) list contents
                 relative_data['content'].append(corr_numerator_data_dict)
             else:
                 raise NotImplementedError(f"Unhandled level-1 content type: {corr_numerator_data_content_i}")
-        relative_data['flow'] = override_flow if override_flow else corr_numerator_data.get('flow') #corr_numerator_data.get('flow', 'clamp')
+        relative_data['flow'] = override_flow if override_flow else corr_numerator_data.get('flow')
 
         new_inputs = [cs.Variable(name=var.name, type=var.type, description=var.description) for var in corr.inputs]
         new_output = cs.Variable(name=corr.output.name, type=corr.output.type, description=corr.output.description)
@@ -155,9 +140,6 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
             name=corr.name.replace("_smear", "_relative_smear"),
             description=corr.description,
             version=corr.version,
-            #inputs=corr.inputs,
-            #output=corr.output,
-            #data = cs.Binning(**relative_data)
             inputs=new_inputs,
             output=new_output,
             data=cs.Binning(
@@ -168,11 +150,9 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
                 flow=relative_data['flow'],
             )
         )
-        #new_corr.data.content[0].value.expression = "x + 0.1 * x"  # Example modification
-        new_cset_corrections.append(old_corr_reconstituted) # copy the old correction too
-        new_cset_corrections.append(new_corr) # add the new correction
+        new_cset_corrections.append(old_corr_reconstituted)
+        new_cset_corrections.append(new_corr)
 
-        # Now create a compound correction using the old correction and a HashPRNG node
         new_cset_compound_corrections.append(
             cs.CompoundCorrection(
                 name=key.replace("_smear", "_smear_compound"),
@@ -192,7 +172,6 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
             )
         )
 
-        # Now create the compound correction that combines the relative correction with a Formula shift node
         new_cset_compound_corrections.append(
             cs.CompoundCorrection(
                 name=key.replace("_smear", "_relative_smear_compound"),
@@ -243,9 +222,6 @@ def build_relative_and_compound_corrections(in_file, out_file, override_flow="cl
                     stack=[new_corr_key, f"z0_track_tp_difference"],
                 )
             )
-        # if (key.endswith("1111") or key.endswith("0000")) and ("pt" in key or "d0" in key):
-        #     rich.print(new_cset_compound_corrections[-2])
-        #     rich.print(new_cset_compound_corrections[-1])
 
     new_cset = correctionlib.schemav2.CorrectionSet(
         schema_version=2,
@@ -334,7 +310,6 @@ if __name__ == "__main__":
                         test = test_corr.evaluate(trk_phi, tp_phi)
                         assert np.isclose(test, trk_phi - tp_phi).all()
                     print(f"\tDifference check passed for {tname}")
-                    # h = hist.Hist(pt_axis)
                 else:
                     continue
 
@@ -346,7 +321,3 @@ if __name__ == "__main__":
                     plt.legend([f"{edge0:.1f} < $\eta$ < {edge1:.1f}" for edge0, edge1 in zip(h[slc].axes["eta"].edges[:-1], h[slc].axes["eta"].edges[1:])], ncol=3)
                     plt.title(f"Smearing for {tname}")
                     pdf.savefig(fig, bbox_inches="tight")
-
-                    # if tname.startswith("z0_relative_smear"):
-                    #     print("z0 mean std:", np.mean(test), np.std(test))
-                    #     print("z0 mean std [0.6 < eta < 0.7]:", np.mean(test[0.6 < np.abs(tp_eta) < 0.7]), np.std(test[0.6 < np.abs(tp_eta) < 0.7]))
