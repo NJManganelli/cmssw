@@ -20,7 +20,7 @@ namespace smartpixels::brgbl::mva {
       static const std::map<std::string, int> m{{"d0", kD0}, {"z0", kZ0}, {"rInv", kRInv}, {"phi0", kPhi0}, {"tanL", kTanL}};
       const auto it = m.find(n);
       if (it == m.end())
-        throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "unknown parameter name " << n;
+        throw cms::Exception("Configuration") << "unknown parameter name " << n;
       return it->second;
     }
 
@@ -133,7 +133,7 @@ namespace smartpixels::brgbl::mva {
     }();
     const auto it = index.find(name);
     if (it == index.end())
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "no definition of the network input " << name;
+      throw cms::Exception("Configuration") << "no definition of the network input " << name;
     return it->second;
   }
 
@@ -146,7 +146,7 @@ namespace smartpixels::brgbl::mva {
   double Encoder::encode(double x) const {
     if (x <= -1e8)
       return 0.;
-    double r;
+    double r = x;
     switch (kind) {
       case kLin:
         r = x;
@@ -160,10 +160,11 @@ namespace smartpixels::brgbl::mva {
       case kLog1m:
         r = -log2Mitchell(std::max(1 - x, 0.) + std::ldexp(1., -14));
         break;
-      default:
+      case kSlog1p:
         r = (x > 0 ? 1. : (x < 0 ? -1. : 0.)) * log2Mitchell(1 + std::abs(x) / eps);
+        break;
     }
-    const double lim = std::ldexp(1., I - 1);
+    const double lim = std::ldexp(1., intBits - 1);
     return std::clamp(std::ldexp(r - c, k), -lim, lim);
   }
 
@@ -179,12 +180,12 @@ namespace smartpixels::brgbl::mva {
       x.name = e.at("name").get<std::string>();
       const auto kind = kinds.find(e.at("kind").get<std::string>());
       if (kind == kinds.end())
-        throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "unknown encoder kind for " << x.name;
+        throw cms::Exception("Configuration") << "unknown encoder kind for " << x.name;
       x.kind = kind->second;
       x.eps = e.at("eps").get<double>();
       x.c = e.at("c").get<double>();
       x.k = e.at("k").get<int>();
-      x.I = e.at("I").get<int>();
+      x.intBits = e.at("I").get<int>();
       x.valid = e.value("valid", -1);
       x.frac = e.at("frac").get<int>();
       out.push_back(x);
@@ -213,10 +214,10 @@ namespace smartpixels::brgbl::mva {
       const auto weights = l.at("W_int").get<std::vector<std::vector<int>>>();
       const auto bias = l.at("b").is_null() ? std::vector<double>(weights.size(), 0.) : l.at("b").get<std::vector<double>>();
       if (bias.size() != weights.size())
-        throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << name << ": inconsistent widths";
+        throw cms::Exception("Configuration") << "layer " << name << ": inconsistent widths";
       for (size_t o = 0; o < weights.size(); ++o) {
         if (weights[o].size() != layer.wFrac.size())
-          throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << name << ": inconsistent widths";
+          throw cms::Exception("Configuration") << "layer " << name << ": inconsistent widths";
         layer.outputs.push_back({weights[o], bias[o]});
       }
       if (l.contains("act_frac") && !l.at("act_frac").is_null())
@@ -229,7 +230,7 @@ namespace smartpixels::brgbl::mva {
   int Network::layer(const std::string& name) const {
     const auto it = std::find(layerNames_.begin(), layerNames_.end(), name);
     if (it == layerNames_.end())
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the network has no layer " << name;
+      throw cms::Exception("Configuration") << "the network has no layer " << name;
     return it - layerNames_.begin();
   }
 
@@ -262,7 +263,7 @@ namespace smartpixels::brgbl::mva {
   Fixed Network::activate(int layer, const Fixed& x) const {
     const Layer& l = layers_.at(layer);
     if (!l.actFrac)
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << layerNames_[layer] << " has no activation format";
+      throw cms::Exception("Configuration") << "layer " << layerNames_[layer] << " has no activation format";
     int acc;
     const auto sums = accumulate(l, x, acc);
     Fixed h;
@@ -311,7 +312,7 @@ namespace smartpixels::brgbl::mva {
     const std::string& p = files.prefix();
     const auto sj = files.json(p + "mva_six.json");
     if (sj.at("schema").get<std::string>() != "brgbl-mva-net-1")
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "unknown network schema";
+      throw cms::Exception("Configuration") << "unknown network schema";
     six_ = std::make_unique<Network>(sj);
     sixIdx_ = indices(six_->inputs());
     lateD0_ = encoders(sj.at("late_d0"));
@@ -332,7 +333,7 @@ namespace smartpixels::brgbl::mva {
         seen |= 1 << par;
       }
     if (order.size() != kNPar + 1 || seen != (1 << kNPar) - 1)
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "six_order is not clean and the five parameters";
+      throw cms::Exception("Configuration") << "six_order is not clean and the five parameters";
     for (int w = 0; w < 2; ++w)
       for (int i = 0; i < 6; ++i)
         sixBase_[w][i] = sj.at("six_base").at(w).at(i).get<double>();
@@ -356,7 +357,7 @@ namespace smartpixels::brgbl::mva {
       const auto& o = cj.at("output");
       const auto params = o.at("params").get<std::vector<std::string>>();
       if (params.size() != 5 || o.at("n_windows").get<int>() != 2)
-        throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "correction network: 2 x 5 outputs expected";
+        throw cms::Exception("Configuration") << "correction network: 2 x 5 outputs expected";
       for (int i = 0; i < 5; ++i) {
         corrParam_[i] = parIndex(params[i]);
         corrUnit_[i] = o.at("unit").at(i).get<double>();

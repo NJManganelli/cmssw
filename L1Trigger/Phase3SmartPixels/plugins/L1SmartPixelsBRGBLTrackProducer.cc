@@ -89,7 +89,7 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
   // not send keeps its index unused.
   const auto order = smartpixels::clusterTableOrder(recHits, topo, maxLayer_, maxDisk_);
   if (order.size() != recHits.size())
-    throw cms::Exception("SmartPixelsBRGBL") << recHits.size() - order.size()
+    throw cms::Exception("Configuration") << recHits.size() - order.size()
                                              << " rec-hit modules lie outside the cluster table's scope";
   bg::ClusterStore store;
   int index = 0;
@@ -120,7 +120,7 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
   for (size_t it = 0; it < ot.size(); ++it) {
     const L1Track& trk = ot[it];
     if (trk.nFitPars() != expectedOTFitParameters_)
-      throw cms::Exception("SmartPixelsBRGBL") << "OT track with " << trk.nFitPars() << " fit parameters; "
+      throw cms::Exception("Configuration") << "OT track with " << trk.nFitPars() << " fit parameters; "
                                                << expectedOTFitParameters_ << " expected";
     const bg::OTTrack t = bg::otTrack(trk);
     const bg::TrackResult res = chain_.run(t, store);

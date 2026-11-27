@@ -26,6 +26,7 @@ namespace smartpixels::brgbl {
   constexpr int kNCombinations = 27;
   constexpr float kMissing = -1e9f;
   constexpr bool isOuter(int s) { return std::find(kOuter.begin(), kOuter.end(), s) != kOuter.end(); }
+  inline int zSide(const Params& p) { return p[kTanL] >= 0 ? 1 : -1; }
   inline double chordDr(double dr) { return std::abs(dr) > 0.05 ? dr : (dr >= 0 ? 0.05 : -0.05); }
 
   enum OTInput {
@@ -60,12 +61,12 @@ namespace smartpixels::brgbl {
       double aU = 0, bU = 0, aV = 0, bV = 0;
       std::pair<double, double> at(double pt) const { return {std::hypot(aU, bU / pt), std::hypot(aV, bV / pt)}; }
     };
-    struct Row {
+    struct Cell {
       bool valid = false;
       Widths w68, shape;
       std::array<std::optional<std::pair<double, double>>, 3> f;
     };
-    std::array<std::array<Row, 26>, kNSurf> rows_;
+    std::array<std::array<Cell, 26>, kNSurf> cells_;
   };
 
   class NarrowedWindowTable {
