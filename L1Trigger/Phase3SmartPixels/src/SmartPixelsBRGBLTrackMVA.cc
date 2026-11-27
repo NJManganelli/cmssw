@@ -13,7 +13,6 @@
 namespace smartpixels::brgbl::mva {
 
   namespace {
-    constexpr double kBend = 0.0114257;
     constexpr std::array<int, kNSurf> kSlotsPerSurface{{8, 4, 8, 4, 8, 4, 8, 4}};
     constexpr std::array<double, 4> kDiscZ{{25.65, 32.65, 41.57, 52.97}};
 
@@ -375,7 +374,7 @@ namespace smartpixels::brgbl::mva {
     Quantities q;
     const auto& in = t.ot.inputs;
     auto inv = [](double pt) { return 1. / std::max(pt, 1e-3); };
-    const double fitPt = kBend / std::max(std::abs(t.fit[kRInv]), 1e-12);
+    const double fitPt = model_.kBend() / std::max(std::abs(t.fit[kRInv]), 1e-12);
     const double absEta = std::abs(t.ot.eta);
     const BRGBLTrackInfo& info = *t.info;
     const bool fitted = info.status & brgblstatus::kFitPerformed;
