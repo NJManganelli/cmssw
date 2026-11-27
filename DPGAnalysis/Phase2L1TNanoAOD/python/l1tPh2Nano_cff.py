@@ -22,18 +22,13 @@ def addPh2L1Objects(process):
 
     return process
 
-### L1T track tables ("L1TrkNano" additions on top of the Phase-2 L1Nano)
 from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import *
 def addPh2L1Tracks(process):
     process.l1tPh2NanoTask.add(p2L1TracksTask)
     return process
 
 def _ensureTrackTruthAssociators(process):
-    """Schedule the TTCluster/TTStub/TTTrack truth associators in the nano
-    task if the upstream workflow did not run them, pointing the track
-    associators at the tracklet emulation collections. Requires MC inputs
-    with Phase-2 tracker digi sim links (GEN-SIM-DIGI-RAW). An associator a
-    job removed on purpose (its maps are read from the input) stays removed."""
+    """Schedule the track-trigger truth associators in the nano task when the workflow did not run them."""
     if not hasattr(process, "TTTrackAssociatorFromPixelDigis"):
         process.load("SimTracker.TrackTriggerAssociation.TrackTriggerAssociator_cff")
         process.TTTrackAssociatorFromPixelDigis.TTTracks = cms.VInputTag(
@@ -51,47 +46,30 @@ def _ensureTrackTruthAssociators(process):
     return process
 
 def addPh2L1TrackTruth(process):
-    """nStubs + TTTrackAssociationMap truth columns on the track tables;
-    inputs for track-quality GBDT training. Inserts the truth associators
-    into the process when the workflow did not run them."""
+    """Add the track truth columns, scheduling the truth associators if needed."""
     _ensureTrackTruthAssociators(process)
     process.l1tPh2NanoTask.add(p2L1TrackTruthTask)
     return process
 
 def addPh2L1TrackingParticles(process):
-    """TrackingParticle table L1TTP (default selection: charged, |p| > 1 GeV): the denominator for
-    efficiency studies. Track/stub/cluster/refit truth link to it by row (tpIdx), encoded
-    from the key -> row map this producer puts; without it those links read -2.
-    Opt-in: it is ~15k rows/event at PU200, about half of an L1 track nano."""
+    """Add the TrackingParticle table L1TTP (charged, |p| > 1 GeV by default), which the truth links of the other tables index."""
     process.l1tPh2NanoTask.add(l1tTrackingParticleTable)
     return process
 
 def addPh2L1TrackingParticlesWithGen(process):
-    """addPh2L1TrackingParticles plus the generator link: genPartIdx (into GenPart; negative
-    codes for pileup / pruned / indirect-ancestor links, see the producer) and genFromB /
-    genFromC hadron ancestry. Needs the gen chain (addGenObjects; finalGenParticles)."""
+    """Add the TrackingParticle table with its generator-particle link and heavy-flavour ancestry columns; needs addGenObjects."""
     process.l1tTrackingParticleTable = l1tTrackingParticleTable.clone(doGen = True)
     process.l1tPh2NanoTask.add(process.l1tTrackingParticleTable)
     return process
 
 def addPh2L1PFCandTrackTruth(process):
-    """Track genuine/fake truth propagated onto the Puppi candidate tables
-    (for candidate-only tiers without the track tables)."""
+    """Add the track truth columns to the Puppi candidate tables."""
     _ensureTrackTruthAssociators(process)
     process.l1tPh2NanoTask.add(p2L1PFCandTrackTruthTask)
     return process
 
 def extendPh2L1DisplacedVertices(process):
-    """Extend the upstream L1DispVertex table with the extended-track columns.
-
-    The MAIN table is upstream's dispVtxTable (base p2L1TablesTask, added by
-    addPh2L1Objects) and already carries the vertex kinematics, the GBDT score and the
-    isReal truth label. This adds only firstIndexTrk/secondIndexTrk (indices into the
-    L1TExtTrack table) and inTraj, as a nano extension table -- so addPh2L1Objects must
-    have run, otherwise the output rejects an extension with no main table.
-
-    Schedules the DisplacedVertexProducer if the workflow did not run it; the truth
-    label needs the extended-track associator (ensured here)."""
+    """Extend the upstream L1DispVertex table with the extended-track index columns; addPh2L1Objects must have run."""
     _ensureTrackTruthAssociators(process)
     if not hasattr(process, "DisplacedVertexProducer"):
         process.load("L1Trigger.L1TTrackMatch.DisplacedVertexProducer_cfi")
@@ -100,7 +78,6 @@ def extendPh2L1DisplacedVertices(process):
     return process
 
 
-### L1 PF / Puppi candidate tables (superset of the jet-tagger training inputs)
 from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2PFCandsNanotables_cff import *
 def addPh2L1PFCandidates(process):
     process.l1tPh2NanoTask.add(p2L1PFCandsTask)
@@ -113,7 +90,7 @@ from PhysicsTools.NanoAOD.jetMC_cff import * ## for GenJets
 from PhysicsTools.NanoAOD.met_cff import metMCTable ## for GenMET
 from PhysicsTools.NanoAOD.globals_cff import puTable ## for PU
 from PhysicsTools.NanoAOD.taus_cff import * ## for Gen taus
-from PhysicsTools.NanoAOD.genVertex_cff import * ## for generator vertex
+from PhysicsTools.NanoAOD.genVertex_cff import *
 def addGenObjects(process):
 
     process.genNanoTask = cms.Task()

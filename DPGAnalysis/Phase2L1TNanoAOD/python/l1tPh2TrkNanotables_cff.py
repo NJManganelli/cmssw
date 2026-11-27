@@ -2,18 +2,14 @@ import FWCore.ParameterSet.Config as cms
 from PhysicsTools.NanoAOD.common_cff import Var
 from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2Nanotables_cff import dispVtxTable
 
-#### L1T tracks from the tracklet emulation, with float and hardware (track word) values and
-#### the track-fit helix covariance (TTTrack::helixCovMat) as 15 upper-triangle columns
-#### cov_<p>_<q> over (rInv, phi, tanL, z0, d0), same units and conventions as those columns.
-#### The covariance is part of every track table (helixCov=True), so it always describes
-#### the table's own rows.
+#### L1T tracks from the tracklet emulation, with the track-fit helix covariance
 l1tTracksTable = cms.EDProducer(
     "L1TTTrackFlatTableProducer",
     src = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"),
     name = cms.string("L1TTrack"),
     doc = cms.string("L1T Prompt Tracks"),
     cut = cms.string(""),
-    singleton = cms.bool(False), # the number of entries is variable
+    singleton = cms.bool(False),
     helixCov = cms.bool(True),
     variables = cms.PSet(
         rInv = Var("rInv()", float, doc="rInv"),
@@ -77,9 +73,7 @@ gttExtTracksTable = l1tExtTracksTable.clone(
 )
 
 
-#### MC truth extension (nStubs always; genuine/fake + TrackingParticle info
-#### when the TTTrackAssociator ran in the workflow) -- inputs for the
-#### track-quality GBDT training
+#### MC truth extension of the track tables
 l1tTracksTruthTable = cms.EDProducer(
     "L1TrackTruthTableProducer",
     tracks = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"),
@@ -93,13 +87,7 @@ l1tExtTracksTruthTable = l1tTracksTruthTable.clone(
     trackTableName = cms.string("L1TExtTrack"),
 )
 
-#### TrackingParticle table: the efficiency DENOMINATOR for L1 track studies. One row per
-#### TP passing `selection` (default charged with 3-momentum |p| > minP; see the producer for
-#### linked / charged1GeVOrLinked / all). It also puts the TP key -> L1TTP row map that
-#### every tpIdx link (track, stub, cluster, refit) is encoded from, so the selection lives
-#### only here; without it scheduled those links read -2. d0/z0 at the POCA with the same propagation
-#### and sign convention as tp_d0/tp_z0 above. ~15k+ rows/event at PU200 (1 GeV), so it is
-#### opt-in via addPh2L1TrackingParticles rather than part of p2L1TrackTruthTask.
+#### TrackingParticle table, and the map every tpIdx column is derived from
 l1tTrackingParticleTable = cms.EDProducer(
     "L1TrackingParticleTableProducer",
     trackingParticles = cms.InputTag("mix", "MergedTrackTruth"),
@@ -120,12 +108,7 @@ p2L1TrackTruthTask = cms.Task(
     l1tExtTracksTruthTable,
 )
 
-#### GTT displaced vertices: EXTENSION of the upstream dispVtxTable
-#### (l1tPh2Nanotables_cff, part of the base p2L1TablesTask). The upstream table already
-#### provides score, isReal, d_T, R_T, cos_T, del_Z, x, y, z, openingAngle and parentPt
-#### from the same DisplacedVertexProducer:dispVertices product, so only the columns
-#### unique to the extended-track pairing are added here. Both tables must be scheduled:
-#### an extension without its main table is rejected by the NanoAOD output.
+#### GTT displaced vertices: columns added to the upstream dispVtxTable, which must be scheduled too
 l1tDisplacedVertexTable = dispVtxTable.clone(
     extension = cms.bool(True),
     variables = cms.PSet(

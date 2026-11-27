@@ -1,19 +1,5 @@
-// Flat table of an L1 TTTrack collection: the configured `variables` plus, unless
-// helixCov is False, the track fit's helix covariance TTTrack::helixCovMat() as
-// the 15 independent elements of the symmetric 5x5 matrix, upper triangle, named
-// cov_<p>_<q>. Being part of the track table itself, the covariance always
-// describes the table's own rows (same src, same cut).
-//
-// PARAMETER ORDER AND UNITS are TTTrack's own (enum Hpar): rInv [1/cm],
-// phi [rad], tanL [unitless], z0 [cm], d0 [cm] -- the same quantities as the
-// rInv/phi/tanL/z0/d0 columns, in the same sign conventions, so each column's
-// square root is the fit's claimed uncertainty on that column. For the hybrid
-// chain the matrix is the TMTT Kalman state covariance with the 1/2R row and
-// column rescaled to 1/R (KFParamsComb::trackParamsCov). The azimuth in the KF
-// state is sector-local; a constant rotation leaves the covariance unchanged.
-//
-// ALL ZERO when the producer of the tracks did not fill the matrix (a
-// default-constructed TTTrack::CovMat): that is "not provided", not "exact".
+// Flat table of an L1 TTTrack collection: the configured variables plus the 15 independent elements of the helix
+// covariance TTTrack::helixCovMat(), in TTTrack's parameter order and units (all zero when the fit did not fill it).
 #include "PhysicsTools/NanoAOD/interface/SimpleFlatTableProducer.h"
 
 #include "DataFormats/L1TrackTrigger/interface/TTTrack.h"
@@ -43,7 +29,7 @@ public:
     if (!helixCov_)
       return out;
 
-    // the rows the base selected, by the same rule
+    // the objects the base class selected, by the same rule
     std::vector<const L1Track*> rows;
     if (prod.isValid() || !this->skipNonExistingSrc_) {
       if (this->singleton_) {
