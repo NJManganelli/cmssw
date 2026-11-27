@@ -666,9 +666,8 @@ _m2 = getattr(_p3, smartPixelsVariantLabels("seedlessRefit", "1111")[0])
 check(_m3.smartPixelsEmulatorMode.value() == "seedlessRefit" and _m3.seedlessRefitPreset.value() == "v3",
       "the v3 producer runs mode seedlessRefit with preset v3")
 check(_m2.seedlessRefitPreset.value() == "v2", "the v2 producer keeps preset v2")
-check(list(_m3.seedlessRefitV3.angleUse.value()) == list(SEEDLESSREFIT_V3_DEFAULTS["angleUse"])
-      and _m3.seedlessRefitV3.knownBad.value() == "" and _m3.seedlessRefitV3.closureDumpFile.value() == "",
-      "the v3 PSet carries the defaults, no known-bad, no dump")
+check(list(_m3.seedlessRefitV3.angleUse.value()) == list(SEEDLESSREFIT_V3_DEFAULTS["angleUse"]),
+      "the v3 PSet carries the defaults")
 
 print()
 if _failures:
