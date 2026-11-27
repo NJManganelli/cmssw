@@ -11,6 +11,7 @@
 #include "FWCore/Utilities/interface/Exception.h"
 
 #include "DataFormats/NanoAOD/interface/FlatTable.h"
+#include "DPGAnalysis/Phase3SmartPixelsNanoAOD/interface/SmartPixelsHitAggregates.h"
 #include "FWCore/Utilities/interface/Digest.h"
 
 #include "ap_fixed.h"
@@ -422,47 +423,36 @@ public:
                    c2x = hits.column("chi2IncX"), c2y = hits.column("chi2IncY"), c2a = hits.column("chi2IncAlpha"),
                    wm = hits.column("windowMult"), pa = hits.column("pullAlpha"), px = hits.column("pullX"),
                    py = hits.column("pullY");
-        std::vector<double> nacc(n, 0.), nangle(n, 0.), sumAngle(n, 0.), sumPos(n, 0.), sumWm(n, 0.), max1(n, 0.),
-            max2(n, 0.), maxPos(n, 0.);
-        std::vector<float> totX(n, 0.f), totY(n, 0.f), totA(n, 0.f);
-        std::vector<int> nPull(n, 0);
+        std::vector<smartpixels::heads::HitAggregator> aggs(n);
         for (size_t h = 0; h < trk.size(); ++h) {
           if (!(acc[h] > 0))
             continue;
           const auto t = static_cast<long>(trk[h]);
           if (t < 0 || static_cast<size_t>(t) >= n)
             throw cms::Exception("L1SmartPixelsTrackHeads") << "hit trackIdx " << t << " outside " << n << " tracks";
-          nacc[t] += 1.;
-          totX[t] += static_cast<float>(c2x[h]);
-          totY[t] += static_cast<float>(c2y[h]);
-          totA[t] += static_cast<float>(c2a[h]);
-          nangle[t] += hasA[h];
-          sumAngle[t] += c2a[h] * hasA[h];
-          sumPos[t] += c2x[h] + c2y[h];
-          sumWm[t] += wm[h];
-          const double a = hasA[h] > 0 ? std::abs(pa[h]) : 0.;
-          // the largest, and the largest after removing one occurrence of the maximum
-          if (nPull[t] == 0 || a > max1[t]) {
-            max2[t] = nPull[t] == 0 ? 0. : max1[t];
-            max1[t] = a;
-          } else if (nPull[t] == 1 || a > max2[t])
-            max2[t] = a;
-          ++nPull[t];
-          maxPos[t] = std::max(maxPos[t], std::max(std::abs(px[h]), std::abs(py[h])));
+          aggs[t].add(hasA[h] > 0,
+                      static_cast<float>(c2x[h]),
+                      static_cast<float>(c2y[h]),
+                      static_cast<float>(c2a[h]),
+                      wm[h],
+                      pa[h],
+                      px[h],
+                      py[h]);
         }
         for (size_t i = 0; i < n; ++i) {
+          const auto a = aggs[i].result();
           auto& x = X[i];
-          x.push_back(featureValue(nangle[i]));
-          x.push_back(featureValue(sumAngle[i] / std::max(nangle[i], 1.)));
-          x.push_back(featureValue(sumPos[i] / std::max(nacc[i], 1.)));
-          x.push_back(featureValue(sumWm[i] / std::max(nacc[i], 1.)));
-          x.push_back(featureValue(max1[i]));
-          x.push_back(featureValue(nPull[i] < 2 ? 0. : max2[i]));
-          x.push_back(featureValue(maxPos[i]));
+          x.push_back(featureValue(a.nangle));
+          x.push_back(featureValue(a.chi2AnglePerCl));
+          x.push_back(featureValue(a.chi2PosPerHit));
+          x.push_back(featureValue(a.meanWindowMult));
+          x.push_back(featureValue(a.maxAnglePull));
+          x.push_back(featureValue(a.secondAnglePull));
+          x.push_back(featureValue(a.maxPosPull));
           if (hitsum) {
-            x[24] = totX[i];
-            x[25] = totY[i];
-            x[26] = totA[i];
+            x[24] = a.chi2TotX;
+            x[25] = a.chi2TotY;
+            x[26] = a.chi2TotAlpha;
           }
         }
       }
