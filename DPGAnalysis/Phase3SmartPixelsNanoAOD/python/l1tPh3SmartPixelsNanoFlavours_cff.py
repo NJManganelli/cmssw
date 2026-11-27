@@ -79,9 +79,9 @@ def _validateComposition(st):
                                "smartPixelsNanoParams(process, quantHeadsDir=...) or list them in headsAbsent "
                                "(the physicist's word per production)")
     if list(getattr(st, "brgblPending", [])):
-        raise RuntimeError(f"SmartPixels nano: no BR-GBL payload for {list(st.brgblPending)}: give payloadManifests, "
-                           "or smartPixelsNanoParams(process, brgbl={'testPayloads': True}) for the notruncfloat payload "
-                           "(TEST)")
+        raise RuntimeError(f"SmartPixels nano: no BR-GBL payload for {list(st.brgblPending)}: give "
+                           "smartPixelsNanoParams(process, brgbl={'payloadManifests': {'<det>:<quant>': manifest}}), "
+                           "or brgbl={'testPayloads': True} for the notruncfloat payload (TEST)")
     if "SPTrk" in addOns and not st.variant.value():
         raise RuntimeError("SmartPixels nano: @SPTrk needs a SmartPixels variant: compose a mode tag "
                            f"and a mask tag, or @SPActiveLayers{PASSTHROUGH_MASK} for the passthrough control")
