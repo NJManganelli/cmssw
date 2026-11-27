@@ -19,6 +19,7 @@
 #include "MagneticField/Engine/interface/MagneticField.h"
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
 
+#include <atomic>
 #include <cmath>
 #include <memory>
 
@@ -48,6 +49,7 @@ private:
   const edm::EDPutTokenT<L1TrackCollection> tracksPut_;
   const edm::EDPutTokenT<std::vector<TTTrackRef>> otPut_;
   const edm::EDPutTokenT<smartpixels::BRGBLSidecar> sidecarPut_;
+  mutable std::atomic<unsigned long long> tracks_{0}, madeTracks_{0};
 };
 
 L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::ParameterSet& cfg)
@@ -125,22 +127,25 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
       outCov = trk.helixCovMat();
     out.push_back(bg::withParameters(trk, res.fit, bField, outCov));
     refs.emplace_back(tracksHandle, it);
+    if (res.info.status & smartpixels::brgblstatus::kSetMadeOnTheFly)
+      ++madeTracks_;
     sidecar.trackInfo.push_back(res.info);
     sidecar.surfaceInfo.insert(sidecar.surfaceInfo.end(), res.surfaces.begin(), res.surfaces.end());
   }
+  tracks_ += ot.size();
   iEvent.emplace(tracksPut_, std::move(out));
   iEvent.emplace(otPut_, std::move(refs));
   iEvent.emplace(sidecarPut_, std::move(sidecar));
 }
 
 void L1SmartPixelsBRGBLTrackProducer::endJob() {
-  const auto made = payload_->finalTable->misses() + payload_->step1Table->misses();
-  if (made > 0)
-    edm::LogWarning("SmartPixelsBRGBL") << made << " coefficient sets were made on the fly for keys outside the "
-                                        << "payload's reachable list (final " << payload_->finalTable->misses()
-                                        << ", step 1 " << payload_->step1Table->misses() << ")";
+  if (const auto made = madeTracks_.load())
+    edm::LogWarning("SmartPixelsBRGBL") << made << " of " << tracks_.load()
+                                        << " tracks used a coefficient set made on the fly for a key outside the "
+                                           "payload's reachable list";
   else
-    edm::LogInfo("SmartPixelsBRGBL") << "no coefficient set was made outside the payload's reachable list";
+    edm::LogInfo("SmartPixelsBRGBL") << "no track used a coefficient set outside the payload's reachable list ("
+                                     << tracks_.load() << " tracks)";
 }
 
 void L1SmartPixelsBRGBLTrackProducer::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {

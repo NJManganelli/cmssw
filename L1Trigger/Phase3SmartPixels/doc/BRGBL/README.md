@@ -49,8 +49,8 @@ The fit uses one coefficient set per (|eta| bin of 0.1, pT bin, surface pattern,
 with a disc cluster), in the eta > 0 frame, mirrored for eta < 0. Disc coordinates are the z difference at the
 cluster's radius. The sets from training tracks come from the payload; every other reachable set is made from the
 fit model (Gaussian prior, cumulative Highland scattering, measurement errors per surface and |eta| bin) when the
-module is constructed. A key outside the payload's reachable list is made for that call only, counted, and reported
-at the end of the job.
+module is constructed. A key outside the payload's reachable list is made once for the track that needs it; the
+tracks that use such a set carry a status bit and are counted in the end-of-job message.
 
 ## Track MVAs and the output word
 
