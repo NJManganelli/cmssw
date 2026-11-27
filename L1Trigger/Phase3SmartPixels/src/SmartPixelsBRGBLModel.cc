@@ -17,6 +17,11 @@ namespace smartpixels::brgbl {
       return m;
     }
 
+    bool isValid(const CoefSet& set, bool withCov) {
+      return Eigen::LLT<Eigen::MatrixXd>(set.P).info() == Eigen::Success &&
+             (!withCov || (set.cov.diagonal().array() > 0).all());
+    }
+
     Eigen::MatrixXd symmetricFromUpper(const std::vector<double>& u, int m) {
       Eigen::MatrixXd out(m, m);
       size_t k = 0;
@@ -215,6 +220,7 @@ namespace smartpixels::brgbl {
         out.cov += (ce - out.K * cpx.transpose() - cpx * out.K.transpose() + out.K * cxx * out.K.transpose()) / 2;
       }
     }
+    out.valid = isValid(out, withCov);
     return out;
   }
 
@@ -232,6 +238,7 @@ namespace smartpixels::brgbl {
       if (withCov)
         set.cov = symmetricFromUpper(t.at("cov").get<std::vector<double>>(), kNPar);
       set.fromTraining = true;
+      set.valid = isValid(set, withCov);
       trained.emplace(key.packed(), std::move(set));
     }
     const auto& rows = keys.at("keys");
@@ -243,6 +250,8 @@ namespace smartpixels::brgbl {
       if (t != trained.end())
         trained.erase(t);
       set.number = i;
+      if (!set.valid)
+        invalid_.push_back(key);
       sets_.emplace(key.packed(), std::make_shared<const CoefSet>(std::move(set)));
     }
     if (!trained.empty())

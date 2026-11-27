@@ -366,3 +366,43 @@ TEST_CASE("brgbl chain: a track without clusters keeps the OT parameters", "[brg
     CHECK(cb.cost[k] == 0.);
   CHECK(chain.run(t, store).fit == t.p);
 }
+
+TEST_CASE("brgbl coefficient sets: an invalid set is found and avoided", "[brgbl]") {
+  const Payload& pl = payload();
+  const SetKey bad = SetKey::fromCode(10, 128, 0, 64);
+  MadeSets made;
+  CHECK(!made.get(*pl.finalTable, bad)->valid);
+  CHECK(made.get(*pl.step1Table, bad)->valid);
+  if (pl.finalTable->find(bad))
+    CHECK(std::any_of(pl.finalTable->invalidKeys().begin(), pl.finalTable->invalidKeys().end(), [&](const SetKey& k) {
+      return k.packed() == bad.packed();
+    }));
+
+  const Chain chain(pl, true);
+  OTTrack t;
+  t.p = {0., 6., 0.0114257 / 2.5, 0.3, std::sinh(1.05)};
+  t.pt = 2.5;
+  t.eta = 1.05;
+  const Cluster cluster{20., 0.3, 41.57, 0.3, t.p[kTanL], 7};
+  Windows w1{};
+  w1[kID3].crossed = true;
+  w1[kID3].count = 1;
+  w1[kID3].slots.push_back(Candidate{&cluster, 0., 0., 0., 0., 0., 1e-3, 1e-3, 0});
+  OuterStage outer;
+  outer.kept[kID3] = {&w1[kID3].slots[0], 1., -999};
+  MadeSets trackSets;
+  const Projection p = chain.project(t, outer, trackSets);
+  CHECK(p.nOuter == 1);
+  const Windows w5{};
+  const Rankings inner{};
+  Combinations cb;
+  REQUIRE_NOTHROW(cb = chain.combine(t, outer, inner, trackSets));
+  CHECK(cb.best == -1);
+  CHECK(cb.invalidSetAvoided);
+  const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, trackSets);
+  CHECK(!res.fitPerformed);
+  CHECK(res.fit == t.p);
+  CHECK(res.info.keptCombination == -1);
+  CHECK(res.info.status & smartpixels::brgblstatus::kInvalidSetAvoided);
+  CHECK(res.surfaces[kID3].clusterIndex == -1);
+}
