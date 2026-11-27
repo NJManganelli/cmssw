@@ -1,25 +1,6 @@
-// SmartPixelsTruthDumper: the truth of every particle crossing an Inner Tracker pixel module (TBPX, TFPX, TEPX),
-// for the SmartPixels sensor team. Four flat TTrees -- crossings, particles, sensors, and an events index -- that
-// test/truthDumpToParquet.py turns into parquet. Column definitions, units and conventions: the schema note,
-// ~/smartpixels/doc-archive/smartpixels-truth-dump/README.md.
-//
-// WHERE THE TRUTH COMES FROM. g4SimHits PSimHits exist for the hard interaction only: pileup is mixed in at
-// digitization from separate files and its PSimHits are not persisted. What digitization keeps for every
-// interaction is the PixelDigiSimLink (which G4 track put which fraction of a pixel's charge) and the
-// TrackingParticles above the mixing threshold. So a crossing has one of three sources:
-//  0 sim hit      one entry per IT PSimHit. A (particle, module) pair can hold several: loopers re-entering, and
-//                 secondaries Geant4 did not save (delta rays, conversion electrons), whose hits carry the trackId
-//                 of their saved ancestor (hit_by_secondary flags them).
-//  1 helix        a linked pair without a sim hit whose particle is a charged TrackingParticle: the TP helix
-//                 (smartpixels::TpHelix: uniform bz at the origin, no scattering, no energy loss -- the model of the
-//                 nano's tpLocalCotAlpha/Beta) crossed with the module mid-plane, the crossing nearest the particle's
-//                 charge centroid on the module; entry/exit on the two sensor faces along the local straight line.
-//  2 charge only  a linked pair with neither (below the TP threshold, neutral, or no TP): the charge centroid only.
-//                 Switchable (chargeOnlyCrossings).
-// Every entry carries the particle's digitized charge on its module (link fraction x digi ADC).
-//
-// FRAME. Module-local coordinates of the geometry this job builds; the config switches the alignment off, which is
-// the frame the digitizer (idealForDigi) and the PSimHits use. cotAlpha = local px/pz, cotBeta = local py/pz.
+// Dumps the truth of every particle crossing an inner-tracker pixel module to flat TTrees (crossings, particles,
+// sensors, events). A crossing comes from a sim hit (source 0), from the TrackingParticle helix where only a sim link
+// exists (1), or from the linked charge alone (2). Unaligned module-local frame; cotAlpha = px/pz, cotBeta = py/pz.
 
 #include "CommonTools/UtilAlgos/interface/TFileService.h"
 #include "DataFormats/Common/interface/DetSetVector.h"
@@ -79,8 +60,7 @@ namespace {
   constexpr uint8_t kKinSimTrack = 0, kKinTp = 1, kKinNone = 2;
   constexpr uint8_t kEndNone = 0, kEndTpDecay = 1, kEndSimVertex = 2;
 
-  // particle key = (EncodedEventId raw << 32) | G4 track id: the pair a PixelDigiSimLink and a PSimHit carry.
-  // G4 track ids start at 1, so key 0 never names a particle.
+  // particle key = (EncodedEventId raw << 32) | G4 track id; G4 ids start at 1, so key 0 names no particle
   inline uint64_t pkey(uint32_t eid, uint32_t tid) { return (static_cast<uint64_t>(eid) << 32) | tid; }
 
   inline bool isHardEid(const EncodedEventId& e) { return e.bunchCrossing() == 0 && e.event() == 0; }
@@ -105,7 +85,7 @@ namespace {
     uint64_t key = 0;
     uint32_t detId = 0;
     uint8_t source = kSimHit;
-    uint8_t pairIndex = 0, pairEntries = 1;  // sim hits of the same (particle, module) pair, by time of flight
+    uint8_t pairIndex = 0, pairEntries = 1;
     float entry[3] = {kNaN, kNaN, kNaN}, exit[3] = {kNaN, kNaN, kNaN}, mid[3] = {kNaN, kNaN, kNaN};
     float gmid[3] = {kNaN, kNaN, kNaN};
     float p = kNaN, dir[3] = {kNaN, kNaN, kNaN}, gp[3] = {kNaN, kNaN, kNaN}, cotA = kNaN, cotB = kNaN;
@@ -133,7 +113,7 @@ namespace {
     uint8_t endSource = kEndNone;
     int32_t genIndex = -1;
     int16_t genStatus = -1;
-    bool generatorMade = false, origin = false;  // origin: production vertex known
+    bool generatorMade = false, origin = false;
     int32_t parentPdgId = 0;
     uint64_t parentKey = 0;
     bool parentInTable = false;
@@ -196,12 +176,10 @@ private:
   Crossing x_;
   Particle p_;
   Sensor s_;
-  // events index
   unsigned long long firstCrossing_ = 0, firstParticle_ = 0;
   unsigned nCrossings_ = 0, nParticles_ = 0, nBySource_[3] = {0, 0, 0};
   unsigned nSimHitsIT_ = 0, nLinkPairs_ = 0, nLinkPairsHard_ = 0, nLinkPairsHardNoSimHit_ = 0;
   unsigned nLinkPairsPileup_ = 0, nLinkPairsPileupChargedTp_ = 0, nHelixMiss_ = 0, nSimHitNoDet_ = 0;
-  // job totals (loud-failure checks and the endJob summary)
   unsigned long long totBySource_[3] = {0, 0, 0}, totLinkPairs_ = 0, totHelixMiss_ = 0, totHardNoSimHit_ = 0;
   unsigned long long totGenMismatch_ = 0, totParticles_ = 0, totGeneratorMadeNoGen_ = 0;
 };
@@ -443,7 +421,6 @@ void SmartPixelsTruthDumper::analyze(const edm::Event& iEvent, const edm::EventS
   lumi_ = iEvent.id().luminosityBlock();
   event_ = iEvent.id().event();
 
-  // ---- lookups
   std::unordered_map<uint64_t, std::pair<int, int>> tpOf;  // key -> (TP index, position among its g4Tracks)
   for (size_t i = 0; i < tps.size(); ++i) {
     const uint32_t e = tps[i].eventId().rawId();
@@ -455,10 +432,10 @@ void SmartPixelsTruthDumper::analyze(const edm::Event& iEvent, const edm::EventS
   for (size_t i = 0; i < simTracks.size(); ++i)
     if (isHardEid(simTracks[i].eventId()))
       stOf.emplace(simTracks[i].trackId(), i);
-  std::unordered_map<int, size_t> genOf;  // HepMC barcode -> genParticles index
+  std::unordered_map<int, size_t> genOf;
   for (size_t i = 0; i < genBarcodes.size(); ++i)
     genOf.emplace(genBarcodes[i], i);
-  std::unordered_map<uint32_t, size_t> endOf;  // G4 id -> earliest SimVertex that ends it
+  std::unordered_map<uint32_t, size_t> endOf;
   for (size_t i = 0; i < simVertices.size(); ++i) {
     const SimVertex& v = simVertices[i];
     if (v.noParent() || !endsTrack(v.processType()))
@@ -471,9 +448,8 @@ void SmartPixelsTruthDumper::analyze(const edm::Event& iEvent, const edm::EventS
   nSimHitsIT_ = nLinkPairs_ = nLinkPairsHard_ = nLinkPairsHardNoSimHit_ = 0;
   nLinkPairsPileup_ = nLinkPairsPileupChargedTp_ = nHelixMiss_ = nSimHitNoDet_ = 0;
   std::vector<Crossing> xs;
-  std::map<std::pair<uint32_t, uint64_t>, std::vector<size_t>> simPairs;  // (detId, key) -> sim-hit entries
+  std::map<std::pair<uint32_t, uint64_t>, std::vector<size_t>> simPairs;
 
-  // ---- 1. sim hits
   for (const auto& tok : simHitTokens_)
     for (const PSimHit& h : iEvent.get(tok)) {
       const DetId did(h.detUnitId());
@@ -502,7 +478,6 @@ void SmartPixelsTruthDumper::analyze(const edm::Event& iEvent, const edm::EventS
       c.tof = h.tof();
       c.process = h.processType();
       c.hitPdg = h.particleType();
-      // the helix of the same particle, for measuring how good the helix source is
       const auto tit = tpOf.find(c.key);
       if (tit != tpOf.end() && tps[tit->second.first].charge() != 0) {
         const smartpixels::TpHelix hx(tps[tit->second.first], bz);
@@ -531,7 +506,6 @@ void SmartPixelsTruthDumper::analyze(const edm::Event& iEvent, const edm::EventS
     }
   }
 
-  // ---- 2. charge per (particle, module) from the sim links; helix or charge-only entries where no sim hit exists
   for (const auto& ds : links) {
     const DetId did(ds.detId());
     if (!isInnerTracker(did))
@@ -629,7 +603,6 @@ void SmartPixelsTruthDumper::analyze(const edm::Event& iEvent, const edm::EventS
     }
   }
 
-  // ---- 3. particles
   std::map<uint64_t, Particle> parts;
   for (const auto& c : xs)
     ++parts[c.key].nCrossings;
@@ -747,7 +720,6 @@ void SmartPixelsTruthDumper::analyze(const edm::Event& iEvent, const edm::EventS
       c.bySecondary = p.kinSource != kKinNone && c.hitPdg != p.pdgId;
     }
 
-  // ---- 4. write: crossings by detId (then particle, source, time order), particles by key
   std::stable_sort(xs.begin(), xs.end(), [](const Crossing& a, const Crossing& b) {
     if (a.detId != b.detId)
       return a.detId < b.detId;
@@ -788,7 +760,6 @@ void SmartPixelsTruthDumper::endJob() {
                                           << totParticles_ << " (generator-made without a generator link "
                                           << totGeneratorMadeNoGen_ << ", rejected generator links "
                                           << totGenMismatch_ << ")";
-  // truth is the whole point of this job: an input without it must not produce a quietly empty dump
   if (totBySource_[kSimHit] == 0 || totLinkPairs_ == 0)
     throw cms::Exception("SmartPixelsTruthDumper")
         << "no IT sim hits (" << totBySource_[kSimHit] << ") or no IT sim links (" << totLinkPairs_
