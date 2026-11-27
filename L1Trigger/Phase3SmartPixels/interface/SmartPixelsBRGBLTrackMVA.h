@@ -15,7 +15,6 @@ namespace smartpixels::brgbl::mva {
 
   double log2Mitchell(double v);
 
-  // One input of a network: its encoder and its fixed-point fraction.
   struct Encoder {
     std::string name;
     enum Kind { kLin, kLog, kLog1p, kSlog1p, kLog1m } kind = kLin;
@@ -25,13 +24,15 @@ namespace smartpixels::brgbl::mva {
   };
 
   struct Layer {
-    std::vector<std::vector<int>> W;  // [output][input]
+    struct Output {
+      std::vector<int> weights;
+      double bias = 0;
+    };
+    std::vector<Output> outputs;
     std::vector<int> wFrac;
-    std::vector<double> b;
     std::optional<int> actFrac;
   };
 
-  // A quantized value: integer code at a binary fraction.
   struct Fixed {
     std::vector<int64_t> code;
     std::vector<int> frac;
@@ -52,7 +53,7 @@ namespace smartpixels::brgbl::mva {
     Fixed activate(int layer, const Fixed& x) const;
 
   private:
-    std::vector<int64_t> accumulate(const Layer& L, const Fixed& x, int& acc) const;
+    std::vector<int64_t> accumulate(const Layer& layer, const Fixed& x, int& acc) const;
     int q_;
     std::vector<Encoder> inputs_;
     std::vector<std::string> layerNames_;
@@ -123,7 +124,7 @@ namespace smartpixels::brgbl::mva {
     kNSurfaceQuantities
   };
 
-  constexpr int kNQuantities = kNTrackQuantities + kNSurf * kNSurfaceQuantities;
+  constexpr int kNQuantities = kNTrackQuantities + int(kNSurf) * kNSurfaceQuantities;
   constexpr int quantity(int surface, SurfaceQuantity q) {
     return kNTrackQuantities + surface * kNSurfaceQuantities + q;
   }
@@ -137,10 +138,12 @@ namespace smartpixels::brgbl::mva {
     const BRGBLSurfaceInfo* surfaces = nullptr;
   };
 
+  enum Start { kStart0p01 = 0, kStart0p1, kStartFirst, kNStart };
+
   struct SixOutputs {
-    std::array<double, 5> logSigma{};  // d0, z0, tanL, 1/R, phi0
+    std::array<double, kNPar> logSigma{};
     std::vector<double> knots;
-    std::array<double, 3> start{};  // at 0.01 cm, 0.1 cm and the first crossing (-999 without one)
+    std::array<double, kNStart> start{};
   };
 
   struct CorrectionOutputs {
@@ -151,9 +154,9 @@ namespace smartpixels::brgbl::mva {
   struct Outputs {
     int window = 0;
     double clean = -999;
-    std::array<double, 5> logSigma{};  // d0, z0, tanL, 1/R, phi0
-    std::array<double, 3> start{};
-    Vec5 correction = Vec5::Zero();  // true - fit, in the chain's parameter order
+    std::array<double, kNPar> logSigma{};
+    std::array<double, kNStart> start{};
+    Vec5 correction = Vec5::Zero();
     bool hasCorrections = false;
   };
 
@@ -181,7 +184,7 @@ namespace smartpixels::brgbl::mva {
     std::vector<int> skipIdx_;
     int trunk0_ = -1, trunk1_ = -1, sixLayer_ = -1, skipLayer_ = -1, start1_ = -1, start2_ = -1;
     int l0_ = -1, l1_ = -1, l2_ = -1;
-    std::array<int, 5> sixIndex_{};
+    std::array<int, kNPar> sixIndex_{};
     std::array<std::array<double, 6>, 2> sixBase_{};
     std::vector<double> knotsLn_;
     double windowD0_ = 0.02;
@@ -192,14 +195,14 @@ namespace smartpixels::brgbl::mva {
     std::map<std::string, std::array<double, 2>> outputRanges_;
   };
 
-  // The 192-bit output word: fields packed from bit 0 upward in the payload's order.
   class Word {
   public:
     struct Field {
       std::string name;
       int bits = 0;
       enum Kind { kFlag, kSigned, kRange, kRaw, kBins, kSetNumber, kZero } kind = kRaw;
-      double lo = 0, hi = 0;  // kSigned: +-hi; kRange: [lo, hi]
+      double signedRange = 0;
+      double lo = 0, hi = 0;
       std::vector<double> edges;
     };
     Word(const nlohmann::json& layout, int setNumberBits, int totalBits = 192);
