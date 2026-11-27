@@ -349,7 +349,7 @@ namespace smartpixels::brgbl {
     x.insert(x.end(), {float(n.u), float(n.v), float(c.u - n.u), float(c.v - n.v), float(next)});
   }
 
-  Fit Chain::fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, bool& madeOnTheFly) const {
+  Fit Chain::fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, MadeSets& made) const {
     Fit f;
     if (pts.empty())
       return f;
@@ -368,8 +368,7 @@ namespace smartpixels::brgbl {
                    disc ? std::optional<int>(pl_.model->z0Class(t.p[kZ0] * sg)) : std::nullopt,
                    ptBin4(t.pt),
                    pattern};
-    f.set = table.get(f.key);
-    madeOnTheFly |= !f.set->number;
+    f.set = made.get(table, f.key);
     f.m = 2 * pts.size();
     Eigen::VectorXd fin(f.m), x(f.m);
     for (size_t i = 0; i < pts.size(); ++i) {
@@ -412,14 +411,14 @@ namespace smartpixels::brgbl {
   }
 
   TrackResult Chain::run(const OTTrack& t, const ClusterStore& store) const {
-    bool madeOnTheFly = false;
+    MadeSets made;
     const Windows w1 = otWindows(t, store);
     const OuterStage outer = rankOuter(t, w1);
-    const Projection p = project(t, outer, madeOnTheFly);
+    const Projection p = project(t, outer, made);
     const Windows w5 = innerWindows(t, p, store);
     const Rankings inner = rankInner(t, p, w5);
-    const Combinations c = combine(t, outer, inner, madeOnTheFly);
-    return result(t, w1, outer, p, w5, inner, c, madeOnTheFly);
+    const Combinations c = combine(t, outer, inner, made);
+    return result(t, w1, outer, p, w5, inner, c, made);
   }
 
   Windows Chain::otWindows(const OTTrack& t, const ClusterStore& store) const {
@@ -538,13 +537,13 @@ namespace smartpixels::brgbl {
     }
   }
 
-  Projection Chain::project(const OTTrack& t, const OuterStage& outer, bool& madeOnTheFly) const {
+  Projection Chain::project(const OTTrack& t, const OuterStage& outer, MadeSets& made) const {
     Projection p;
     std::vector<Point> pts;
     for (int s : kOuter)
       if (const Candidate* c = outer.kept[s].cluster)
         pts.push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
-    p.step1 = fit(t, pts, *pl_.step1Table, madeOnTheFly);
+    p.step1 = fit(t, pts, *pl_.step1Table, made);
     p.nOuter = pts.size();
     p.nProjection = p.nOuter;
     p.chi2Step1 = p.nOuter > 0 ? p.step1.chi2 : -1.;
@@ -647,7 +646,7 @@ namespace smartpixels::brgbl {
     return innerTop(inner[s]);
   }
 
-  Combinations Chain::combine(const OTTrack& t, const OuterStage& outer, const Rankings& inner, bool& madeOnTheFly) const {
+  Combinations Chain::combine(const OTTrack& t, const OuterStage& outer, const Rankings& inner, MadeSets& made) const {
     Combinations cb;
     for (int s : kOuter)
       if (outer.kept[s].cluster && cb.outerPair.size() < 2)
@@ -659,7 +658,7 @@ namespace smartpixels::brgbl {
       for (int s = 0; s < kNSurf; ++s)
         if (const Candidate* c = clusterOf(s, innerOption(s, cb.innerPair, {{b / 2, b % 2}}), outer, inner))
           cb.basePoints[b].push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
-      cb.bases[b] = fit(t, cb.basePoints[b], *pl_.finalTable, madeOnTheFly);
+      cb.bases[b] = fit(t, cb.basePoints[b], *pl_.finalTable, made);
     }
     constexpr std::array<std::array<int, 2>, 3> kOuterOptions{{{{0, 0}}, {{0, 2}}, {{2, 0}}}};
     double bestCost = std::numeric_limits<double>::infinity();
@@ -713,7 +712,7 @@ namespace smartpixels::brgbl {
                             const Windows& w5,
                             const Rankings& inner,
                             const Combinations& cb,
-                            bool madeOnTheFly) const {
+                            MadeSets& made) const {
     const Constants& k = pl_.constants;
     TrackResult res;
     res.info.pairType = outer.pairType;
@@ -772,7 +771,7 @@ namespace smartpixels::brgbl {
       si.dPhi = wrapPhi(c->dph + dirPhiAtR(c->c->r, ref) - dirPhiAtR(c->c->r, res.fit));
       kept.push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
     }
-    const Fit fk = fit(t, kept, *pl_.finalTable, madeOnTheFly);
+    const Fit fk = fit(t, kept, *pl_.finalTable, made);
     res.fitPerformed = fk.m > 0;
     res.info.nCoordinates = fk.m;
     if (res.fitPerformed) {
@@ -803,7 +802,9 @@ namespace smartpixels::brgbl {
     for (int s = 0; s < kNSurf; ++s)
       if (res.surfaces[s].flags & brgblflag::kCrossed)
         res.info.crossedPattern |= 1 << s;
-    if (madeOnTheFly)
+    auto madeOnTheFly = [](const Fit& f) { return f.set && !f.set->number; };
+    if (madeOnTheFly(p.step1) || madeOnTheFly(fk) ||
+        std::any_of(cb.bases.begin(), cb.bases.end(), madeOnTheFly))
       res.info.status |= brgblstatus::kSetMadeOnTheFly;
 
     std::array<double, kNSurf> radii;

@@ -8,11 +8,11 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -99,15 +99,22 @@ namespace smartpixels::brgbl {
   public:
     CoefTable(const Model& model, const nlohmann::json& training, const nlohmann::json& keys, bool withCov);
 
-    std::shared_ptr<const CoefSet> get(const SetKey& key) const;
-    unsigned long long misses() const { return misses_.load(); }
+    std::shared_ptr<const CoefSet> find(const SetKey& key) const;
+    CoefSet make(const SetKey& key) const { return model_.make(key, withCov_); }
     size_t size() const { return sets_.size(); }
 
   private:
     const Model& model_;
     bool withCov_;
     std::unordered_map<uint64_t, std::shared_ptr<const CoefSet>> sets_;
-    mutable std::atomic<unsigned long long> misses_{0};
+  };
+
+  class MadeSets {
+  public:
+    std::shared_ptr<const CoefSet> get(const CoefTable& table, const SetKey& key);
+
+  private:
+    std::vector<std::tuple<const CoefTable*, uint64_t, std::shared_ptr<const CoefSet>>> sets_;
   };
 
 }  // namespace smartpixels::brgbl
