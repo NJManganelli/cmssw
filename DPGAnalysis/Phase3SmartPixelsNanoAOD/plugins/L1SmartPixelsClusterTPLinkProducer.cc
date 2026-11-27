@@ -1,6 +1,4 @@
-// The TrackingParticles the IT cluster table links to: the dominant charge contributor of
-// every SmartPixels rec hit (the TP behind L1TSmartPixelsCluster_tpIdx), once each. Input
-// of the "linked" L1TTP selection (L1TrackingParticleTableProducer linkedTrackingParticles).
+// Produces the TrackingParticles the SmartPixels cluster table links to: the dominant one of every rec hit, once each.
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
