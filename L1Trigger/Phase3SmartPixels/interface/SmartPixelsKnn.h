@@ -10,17 +10,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(__clang__)
-#define SPX_NO_FP_CONTRACT
-#define SPX_FP_CONTRACT_OFF_BODY _Pragma("clang fp contract(off)")
-#elif defined(__GNUC__)
-#define SPX_NO_FP_CONTRACT __attribute__((optimize("fp-contract=off")))
-#define SPX_FP_CONTRACT_OFF_BODY
-#else
-#define SPX_NO_FP_CONTRACT
-#define SPX_FP_CONTRACT_OFF_BODY
-#endif
-
 namespace smartpixels {
 
   class KnnTree {
@@ -40,8 +29,7 @@ namespace smartpixels {
     unsigned dim() const { return dim_; }
     const double* point(uint32_t i) const { return &pts_[size_t(i) * dim_]; }
 
-    SPX_NO_FP_CONTRACT static double dist2(const double* a, const double* b, unsigned dim) {
-      SPX_FP_CONTRACT_OFF_BODY
+    static double dist2(const double* a, const double* b, unsigned dim) {
       double d2 = 0.;
       for (unsigned j = 0; j < dim; ++j) {
         const double t = a[j] - b[j];
@@ -50,8 +38,7 @@ namespace smartpixels {
       return d2;
     }
 
-    SPX_NO_FP_CONTRACT void query(const double* q, unsigned k, std::vector<std::pair<double, uint32_t>>& out) const {
-      SPX_FP_CONTRACT_OFF_BODY
+    void query(const double* q, unsigned k, std::vector<std::pair<double, uint32_t>>& out) const {
       out.clear();
       if (nodes_.empty() || k == 0)
         return;
