@@ -243,7 +243,6 @@ private:
   
   edm::ParameterSet config;
 
-  int MyProcess;
   bool DebugMode;
   bool DebugModeDetailed;
   int L1Tk_minNStub;
@@ -373,7 +372,6 @@ private:
 };
 
 L1SmartPixelsTrackProducer::L1SmartPixelsTrackProducer(edm::ParameterSet const& iConfig) : config(iConfig) {
-  MyProcess = iConfig.getParameter<int>("MyProcess");
   DebugMode = iConfig.getParameter<bool>("DebugMode");
   DebugModeDetailed = iConfig.getParameter<bool>("DebugModeDetailed");
   L1TrackInputTag = iConfig.getParameter<edm::InputTag>("L1TrackInputTag");
@@ -664,13 +662,6 @@ void L1SmartPixelsTrackProducer::endStream() {
 }
 
 void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
-
-  if (!(MyProcess == 13 || MyProcess == 11 || MyProcess == 211 || MyProcess == 6 || MyProcess == 15 ||
-        MyProcess == 1)) {
-    edm::LogVerbatim("SmartPixelsTrackProducer") << "The specified MyProcess is invalid! Exiting...";
-    return;
-  }
-
   edm::Handle<TTTrackCollection> TTTrackHandle;
   iEvent.getByToken(ttTrackToken_, TTTrackHandle);
 
@@ -2204,7 +2195,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
 
 void L1SmartPixelsTrackProducer::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
   edm::ParameterSetDescription desc;
-  desc.add<int>("MyProcess", 1)->setComment("Process ID");
   desc.add<bool>("DebugMode", false)->setComment("Printout lots of debug statements");
   desc.add<bool>("DebugModeDetailed", false)->setComment("Printout extremely detailed information");
   desc.add<int>("L1Tk_minNStub", 4)->setComment("L1 tracks with >= 4 stubs");
