@@ -1,27 +1,8 @@
 #ifndef DataFormats_Phase3SmartPixels_SmartPixelsRecHit_h
 #define DataFormats_Phase3SmartPixels_SmartPixelsRecHit_h
 
-// A SmartPixels measurement: one per IT pixel CLUSTER, carrying what a
-// smart-pixel sensor would emit for that cluster.
-//
-// NAMING follows the CMSSW convention deliberately. A "Cluster" is the raw
-// grouping of adjacent fired pixels with position in pixel units and no error; a
-// "RecHit" is a calibrated measurement with a local position, a position error,
-// and a Ref back to its cluster (see SiPixelRecHit / SiPixelRecHitCollection).
-// This object is a RecHit in exactly that sense, extended with the angle
-// estimate a smart pixel adds. Calling it a "hit" without that distinction is
-// what previously allowed individual PIXELS to be treated as hits in a refit.
-//
-// SELF-CONTAINED by design: it carries position and error rather than requiring
-// a second dereference of the SiPixelRecHit collection. The ClusterRef is kept
-// for provenance, not as the primary access path.
-//
-// TRUTH-FREE by design. The angle is *derived* from simulation truth today, but
-// no truth identifier, no TrackingParticle link and no charge-share information
-// lives here. Truth associations are a separate product, per the CMSSW
-// convention set by PixelDigiSimLink, ClusterTPAssociation and the
-// TTCluster/TTStub/TTTrack association maps. Keeping truth out is what stops it
-// leaking into logic that claims to be deployable.
+// One SmartPixels measurement per inner-tracker pixel cluster: local position and error, cluster shape and the
+// sensor's incidence-angle estimate. Truth is kept in the parallel SmartPixelsRecHitTruth collection.
 
 #include "DataFormats/Common/interface/Ref.h"
 #include "DataFormats/Common/interface/DetSetVectorNew.h"
@@ -54,27 +35,18 @@ public:
         charge_(charge),
         cluster_(cluster) {}
 
-  // --- position, from the pixel CPE (offline Phase-2 reco quality; NOT a model
-  //     of what an ASIC computes on-chip) ---
   const LocalPoint& localPosition() const { return position_; }
   const LocalError& localPositionError() const { return error_; }
   uint32_t detId() const { return detId_; }
 
-  // --- cluster shape ---
-  uint16_t sizeX() const { return sizeX_; }        // bounding-box extent, local x
-  uint16_t sizeY() const { return sizeY_; }        // bounding-box extent, local y
-  uint16_t size() const { return size_; }          // FIRED-PIXEL COUNT (not the box)
-  float charge() const { return charge_; }         // total cluster charge [electrons] (SiPixelCluster::charge)
+  uint16_t sizeX() const { return sizeX_; }
+  uint16_t sizeY() const { return sizeY_; }
+  uint16_t size() const { return size_; }          // number of fired pixels
+  float charge() const { return charge_; }         // electrons
   ClusterRef cluster() const { return cluster_; }
 
-  // --- the SmartPixels angle estimate -------------------------------------
-  // Incidence angles in the module-local frame, PixelAV convention
-  //   cotAlpha = p_x_local / p_z_local,  cotBeta = p_y_local / p_z_local
-  // evaluated AT THE MODULE. sigAlpha/sigBeta are the estimator's resolution
-  // from the PixelAV angle-response payload. has* is false when the sensor would
-  // not report that angle at all (payload validity gate, or a grazing incidence
-  // beyond the physical bound), which is a real operating mode and NOT a filler
-  // value to be silently averaged over.
+  // Incidence angles in the module frame: cotAlpha = p_x / p_z, cotBeta = p_y / p_z (local momentum).
+  // has* is false when the sensor reports no angle.
   float cotAlpha() const { return cotAlpha_; }
   float cotBeta() const { return cotBeta_; }
   float sigAlpha() const { return sigAlpha_; }
@@ -82,8 +54,7 @@ public:
   bool hasAlpha() const { return hasAlpha_; }
   bool hasBeta() const { return hasBeta_; }
 
-  // The emulated angle hit its clamp at +-(90 - eps) deg (angleSource "emu"): the
-  // reported value is the bound, not a measurement. Never set by the payload source.
+  // The angle is at its clamp: the value is the bound, not a measurement.
   bool satAlpha() const { return angleFlags_ & kSatAlpha; }
   bool satBeta() const { return angleFlags_ & kSatBeta; }
   void setSaturation(bool satA, bool satB) {
@@ -91,9 +62,8 @@ public:
                                        (satB ? kSatBeta : 0));
   }
 
-  // The quantization scenarios' sensor outputs (SmartPixelsOutputEmulator): an angle sent as the underflow (-1) or
-  // overflow (+1) code of its range, whose value is then the range edge, not a measurement; and a cluster the
-  // sensor does not send (the cap of three per sub-area), kept in the collection so that indices stay aligned.
+  // Range flag: -1 / +1 when the angle was sent as the underflow / overflow code. notSent marks a cluster the
+  // sensor does not send, kept in the collection so that indices stay aligned.
   int rangeFlagAlpha() const { return (angleFlags_ & kUnderAlpha) ? -1 : (angleFlags_ & kOverAlpha) ? 1 : 0; }
   int rangeFlagBeta() const { return (angleFlags_ & kUnderBeta) ? -1 : (angleFlags_ & kOverBeta) ? 1 : 0; }
   bool notSent() const { return angleFlags_ & kNotSent; }
