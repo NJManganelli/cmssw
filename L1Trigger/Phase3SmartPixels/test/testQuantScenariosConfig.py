@@ -64,7 +64,7 @@ def _summarize(path):
     p = ns["process"]
     p.dumpPython()
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import _validateComposition
-    _validateComposition(p.smartPixelsNano)  # what cmsRun does when it fills the process description
+    _validateComposition(p.smartPixelsNano)
     canon = "l1tSmartPixelsTrackProducerWseedlessRefitV3AAAA"
     scheduled = set()
     for pth in p.schedule:

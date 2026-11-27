@@ -15,7 +15,6 @@
 
 namespace smartpixels {
 
-  // s is the transverse arc length from the production vertex [cm]
   struct TpHelix {
     bool curved = false;
     double R = 0, sgn = 0, cx = 0, cy = 0, th0 = 0;
@@ -44,7 +43,7 @@ namespace smartpixels {
       const double th = th0 - sgn * s / R;
       return GlobalPoint(cx + R * std::cos(th), cy + R * std::sin(th), vz + s * cotTh);
     }
-    GlobalVector dir(double s) const {  // d(pos)/ds; transverse part has unit length
+    GlobalVector dir(double s) const {
       if (!curved)
         return GlobalVector(ux, uy, cotTh);
       const double th = th0 - sgn * s / R;

@@ -40,7 +40,6 @@ namespace smartpixels::v3 {
       return ss.str();
     }
 
-    // A 4x4 solve with partial pivoting; returns NaN on a singular matrix.
     Vec4 solve4(Mat4 M, Vec4 b) {
       for (int c = 0; c < 4; ++c) {
         int piv = c;
@@ -82,7 +81,6 @@ namespace smartpixels::v3 {
       return S;
     }
 
-    // A Jacobian column with any non-finite or |J| > jmax entry is set to zero.
     Jac guardZeroed(const Jac& J, double jmax) {
       Jac out = J;
       for (int j = 0; j < 5; ++j) {
@@ -721,7 +719,7 @@ namespace smartpixels::v3 {
       sig[0] = std::sqrt(sig[0] * sig[0] + cfg_.posVarAdd[0]);
       sig[1] = std::sqrt(sig[1] * sig[1] + cfg_.posVarAdd[1]);
     }
-    if (cfg_.flagOneSided) {  // a flag code carries no central value
+    if (cfg_.flagOneSided) {
       has[0] = has[0] && cl.flagA == 0;
       has[1] = has[1] && cl.flagB == 0;
     }
@@ -891,7 +889,7 @@ namespace smartpixels::v3 {
             nMiss += !have[d];
           }
           k.val = innovationChi2(r, k.Srank, sig, have) + kNeutral * nMiss;
-          if (cfg_.flagOneSided) {  // the code's cost in place of the neutral +1
+          if (cfg_.flagOneSided) {
             const auto [fc, nfl] = flagCost(k, cls[q], step, 0);
             k.val = k.val + fc - kNeutral * nfl;
           }
@@ -1093,7 +1091,6 @@ namespace smartpixels::v3 {
           }
         continue;
       }
-      // commit the windows opened at the previous visit
       std::vector<bool> dropped(copies.size(), false);
       bool anyPend = false;
       for (const int q : t)
@@ -1116,7 +1113,6 @@ namespace smartpixels::v3 {
         for (size_t q = 0; q < allp.size(); ++q)
           dropped[allp[q]] = !keep[q];
       }
-      // open a window on each surviving visiting copy with a candidate
       std::vector<Copy> added;
       for (size_t q = 0; q < t.size(); ++q) {
         if (dropped[t[q]] || kb[q] < 0)

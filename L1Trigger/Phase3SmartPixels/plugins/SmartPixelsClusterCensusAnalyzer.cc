@@ -58,7 +58,7 @@ private:
   std::array<long, kNLayers> nNoLink_{};
   std::array<long, kNLayers> nNoParent_{};
   std::vector<std::array<long, kNLayers>> nPass_;
-  std::array<long, kNLayers> nShared_{};    // dominant contributor holds < 90% of charge
+  std::array<long, kNLayers> nShared_{};
   std::array<long, kNLayers> nModulesOcc_{};
   std::array<long, kNLayers> nClusOnOcc_{};
   std::array<long, kNLayers> nModulesGe4_{};
@@ -108,7 +108,6 @@ void SmartPixelsClusterCensusAnalyzer::analyze(const edm::Event& iEvent, const e
       geomColsPerRoc_[lay - 1] = pt.colsperroc();
       geomPitchX_[lay - 1] = pt.pitch().first;
       geomPitchY_[lay - 1] = pt.pitch().second;
-      // tilt = angle between the module normal and the radial direction
       {
         const auto n = det->surface().normalVector();
         const auto c = det->position();
@@ -143,7 +142,6 @@ void SmartPixelsClusterCensusAnalyzer::analyze(const edm::Event& iEvent, const e
     const unsigned layer = topo.pxbLayer(detId);
     if (layer < 1 || layer > kNLayers)
       continue;
-    // highest-fraction simlink per channel
     std::map<unsigned int, const PixelDigiSimLink*> linkByChannel;
     const auto dsl = simLinks->find(detId);
     if (dsl != simLinks->end()) {

@@ -10,13 +10,12 @@
 
 namespace smartpixels {
 
-  // One entry per layer crossing attempted, whether or not a hit was accepted.
   struct SmartPixelsRefitHitInfo {
-    uint8_t layer = 0;         // surface code (SmartPixelsSurface.h)
+    uint8_t layer = 0;
     uint32_t detId = 0;
-    uint16_t windowMult = 0;   // after truncation
-    uint8_t flags = 0;         // see hitflag
-    uint8_t rangeFlags = 0;    // see rangeflag
+    uint16_t windowMult = 0;
+    uint8_t flags = 0;
+    uint8_t rangeFlags = 0;
 
     // Selected hit; valid only when hitAccepted.
     // reco* = sensor output, proj* = track projected to this crossing, projRes* = reco - proj.
@@ -27,7 +26,7 @@ namespace smartpixels {
     float projResX = -999.f, projResY = -999.f;        // module-local [cm]
     float recoCotAlpha = -999.f, recoCotBeta = -999.f;
     float sigAlpha = -999.f, sigBeta = -999.f;
-    float pullX = -999.f, pullY = -999.f;              // r / sqrt(S) of the scalar Kalman updates
+    float pullX = -999.f, pullY = -999.f;
     float pullAlpha = -999.f, pullBeta = -999.f;
     // r^2 / S per dimension; 0 when the hit was accepted but that update was not applied.
     float chi2IncX = -999.f, chi2IncY = -999.f;
@@ -44,12 +43,11 @@ namespace smartpixels {
     // Index of the selected cluster in clusterTableOrder (SmartPixelsSurface.h), or -1.
     int32_t selClusterIdx = -1;
 
-    float selChi2Margin = -999.f;                      // runner-up minus best selection chi2
+    float selChi2Margin = -999.f;
 
-    // Truth only
     int8_t selHitClass = -1;                           // 0 the track's TP, 1 other TP, 2 noise, -1 none
     float tpLocalCotAlpha = -999.f, tpLocalCotBeta = -999.f;
-    float tpChargeFrac = -999.f;                    // dominant contributor's share of the cluster charge
+    float tpChargeFrac = -999.f;
     // Two-layer choice at the window this crossing opened: 0 best, 1 runner-up, 2 skip, -1 none.
     int8_t kchoice = -1;
     float rankChi2 = -999.f;
@@ -57,20 +55,18 @@ namespace smartpixels {
   };
 
   struct SmartPixelsRefitTrackInfo {
-    uint8_t status = 0;         // see trackstatus
+    uint8_t status = 0;
     uint8_t nCrossings = 0;
     uint8_t nAcceptedHits = 0;
-    uint8_t nKFUpdates = 0;     // layers updated
+    uint8_t nKFUpdates = 0;
     uint8_t layerHitMask = 0;   // bits 0-3 = IL1-IL4, bits 4-7 = ID1-ID4
     uint16_t maxWindowMult = 0;
     float chi2IncXTot = -999.f, chi2IncYTot = -999.f;
     float chi2IncAlphaTot = -999.f, chi2IncBetaTot = -999.f;
 
-    // chi2 of the accepted IT hits against the unmodified OT helix and against the refit helix.
     float chi2ITAtOT = -999.f, chi2ITAtRefit = -999.f;
     // da^T (C_OT - C_refit)^-1 da with da = a_refit - a_OT; -999 if not invertible.
     float shiftChi2 = -999.f;
-    // ln(det C_OT / det C_refit)
     float logDetRatio = -999.f;
     // Truth only: TrackingParticle owning more than half of the track's cluster weight
     // (OT stub cluster 1/2, accepted IT cluster 1), or -1.
@@ -90,7 +86,7 @@ namespace smartpixels {
     inline constexpr uint8_t kWindowTruncated = 0x2;
     inline constexpr uint8_t kHasAlpha = 0x4;
     inline constexpr uint8_t kHasBeta = 0x8;
-    inline constexpr uint8_t kClusterMerged = 0x10;  // a second TP exceeds clusterMergeFrac (truth only)
+    inline constexpr uint8_t kClusterMerged = 0x10;
   }  // namespace hitflag
 
   namespace rangeflag {
@@ -106,7 +102,7 @@ namespace smartpixels {
     inline constexpr uint8_t kOTCovOK = 0x2;
     // 0x4 is retired; do not reuse it, old files may have it set.
     inline constexpr uint8_t kAnyWindowTruncated = 0x8;
-    inline constexpr uint8_t kDiscGoing = 0x10;         // the OT path meets a disc
+    inline constexpr uint8_t kDiscGoing = 0x10;
   }  // namespace trackstatus
 
 }  // namespace smartpixels

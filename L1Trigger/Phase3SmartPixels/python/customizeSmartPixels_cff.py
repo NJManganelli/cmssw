@@ -3,16 +3,12 @@ import FWCore.ParameterSet.Config as cms
 # A SmartPixels track variant is (mode, activeSP): an emulator mode of L1SmartPixelsTrackProducer and, for the modes
 # that use it, the 4-character pixel-layer mask, written in labels with A (active) for 1 and I (inactive) for 0.
 
-# modes with one collection per producer instance and no layer mask
 PASSTHROUGH_MODES = ["passthrough", "passthroughFloat", "passthroughHW", "trackingParticleTruth"]
-# modes that take the layer mask activeSP
 ACTIVE_LAYER_MODES = ["correctionlibRegression", "correctionlibTPToySmear", "seedlessRefit", "seedlessRefitV3"]
 # both names run the producer mode seedlessRefit; the name selects the preset
 SEEDLESSREFIT_PRESETS = {"seedlessRefit": "v2", "seedlessRefitV3": "v3"}
-# modes in which the producer passes tracks through unmodified when the truth association is missing
 TRUTH_REQUIRED_MODES = ["trackingParticleTruth", "correctionlibRegression",
                         "correctionlibTPToySmear", "seedlessRefit", "seedlessRefitV3"]
-# accepted by the vocabulary but not implemented
 RESERVED_MODES = ["refit"]
 ALL_MODES = PASSTHROUGH_MODES + ACTIVE_LAYER_MODES + RESERVED_MODES
 
@@ -31,7 +27,6 @@ SEEDLESSREFIT_USEANGLES_CHOICES = ("none", "alpha", "alphaBeta")
 SEEDLESSREFIT_GAINMODE_CHOICES = ("full", "lut")
 SEEDLESSREFIT_LAYERORDER_CHOICES = ("outsideIn", "insideOut")
 SEEDLESSREFIT_ANGLESOURCE_CHOICES = ("payload", "emu")
-# disc clusters in the rec hits and the cluster table: none, sp (TFPX disks 1-4), tfpx (TFPX disks 1-8) or all (TFPX and TEPX)
 DISCSCOPE_CHOICES = ("none", "sp", "tfpx", "all")
 
 # Files of the SmartPixels-output emulator; the scalar lists must be in the input order of the networks.
@@ -50,10 +45,8 @@ SPIX_EMU_ANGLE_SOURCE = dict(
 )
 
 SEEDLESSREFIT_DEFAULTS = {
-    # search window half-widths in the module-local frame, one per barrel layer; a scalar is broadcast to all four
     "windowRPhi": (0.05, 0.17, 0.5, 0.9),  # r-phi half-widths [cm]
     "windowZ": (0.45, 0.35, 0.25, 0.2),    # z half-widths [cm]
-    # search window half-widths on the discs ID1-ID4 (module-local x = r-phi, y = radius)
     "windowDiscRPhi": (0.2, 0.2, 0.2, 0.2),  # r-phi half-widths [cm]
     "windowDiscR": (0.3, 0.3, 0.3, 0.3),     # radial half-widths [cm]
     "minHits": 1,             # min attached IT hits required to emit a refit track
@@ -65,12 +58,9 @@ SEEDLESSREFIT_DEFAULTS = {
     "chi2UpdateGate": 2.0e6,  # scalar update with r^2/S above this is skipped entirely
     "measAngleMaxAbs": 12.0,  # |measured cot| above this: the refit does not use that angle
     "predAngleMaxAbs": 12.0,  # |predicted crossing cot| above this invalidates the crossing
-    # the OT track state enters from outside, so "outsideIn" makes the first update on the least-extrapolated projection
     "layerOrder": "outsideIn",  # "outsideIn" (L4->L1) | "insideOut" (L1->L4)
-    # multiple-scattering process noise between surfaces
     "applyProcessNoise": True,
     "multScattTerm": 0.00075,   # TMTT KalmanMultiScattTerm convention [rad*GeV]
-    # the starting covariance is always the OT track's helixCovMat
     "otNPar": 5,              # 4 | 5: OT track parameters entering the KF
     "smarthitTrueSet": "",    # reserved; not consumed
     "smarthitFakeSet": "",    # "smarthit_fake" payload (inclusive noise-angle model)
@@ -83,7 +73,6 @@ SEEDLESSREFIT_DEFAULTS = {
 }
 
 
-# Refit v3: every calibrated number is in the versioned payload set; the shared seedlessRefit keys apply to it too.
 SEEDLESSREFIT_V3_ANGLE_USE = tuple(f"{c}:{a}:{r}" for c in ("rank", "update") for a in ("alpha", "beta")
                                    for r in ("barrel", "disc"))
 SEEDLESSREFIT_V3_DEFAULTS = {
@@ -346,14 +335,12 @@ def addSmartPixelsTrackProducerVariants(process, variants=None, correctionSet=DE
   return process, modules
 
 
-# Quantization scenarios (what the SmartPixels sensor sends) and their payload registry keys; notruncfloat is the unchanged canonical chain.
 QUANT_SCENARIOS = {"notruncfloat": "implemented_now", "truncfloat": "network_float", "trunc4744": "up_y_7b",
                    "trunc4444": "alloc_4444"}
 QUANT_TRUNC_SCENARIOS = ("truncfloat", "trunc4744", "trunc4444")
 QUANT_QUANTIZED_SCENARIOS = ("trunc4744", "trunc4444")
 QUANT_PAYLOAD_MANIFEST = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v1/manifest.json"
 QUANT_EMULATOR_LABEL = "spixSmartPixelsOutputs"
-# the variant producers may differ from the canonical one in these keys only
 QUANT_VARIANT_KEYS = ("smartPixelsRecHitInputTag", "smartPixelsRecHitTruthInputTag",
                       "seedlessRefitV3.quantScenario", "seedlessRefitV3.quantPayloadManifest",
                       "seedlessRefitV3.rangeGroupInputTag", "seedlessRefitV3.closureDumpFile")
@@ -574,7 +561,6 @@ def attachStubRebuildChain(process, extendedTracks=True, promptHnpar=5):
 
   process.l1tTTTracksFromTrackletEmulation.Hnpar = cms.uint32(promptHnpar)
 
-  # the cluster and stub maps and the tracking particles resolve to the input file (no in-process producer)
   process.TTTrackAssociatorFromPixelDigis.TTTracks = cms.VInputTag(
       cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"))
 
@@ -628,7 +614,6 @@ def _applyTrackInputMode(process, trackInputMode, variants, extendedTracks=True,
     process = useTruthAssociationFromFile(process)
     removed = list(TRUTH_ASSOCIATOR_LABELS)
   elif trackInputMode == "rebuildTracksFromStubs":
-    # only the cluster and stub associators are removed; the track associator is re-run on the rebuilt tracks
     process = useTruthAssociationFromFile(
         process, associatorLabels=("TTClusterAssociatorFromPixelDigis",
                                    "TTStubAssociatorFromPixelDigis"))
@@ -650,7 +635,6 @@ def _scheduleVariantModules(process, modules, taskName):
   setattr(process, taskName, task)
   for _, path in process.paths_().items():
     path.associate(task)
-    # spixSmartPixelsRecHitTask already contains spixPixelRecHitTask
     if hasattr(process, "spixSmartPixelsRecHitTask"):
       path.associate(process.spixSmartPixelsRecHitTask)
     elif hasattr(process, "spixPixelRecHitTask"):
@@ -658,10 +642,8 @@ def _scheduleVariantModules(process, modules, taskName):
   return process
 
 
-# The standard tracklet collections and their truth associators, in (prompt, extended) order.
 TRACKLET_TRACK_LABELS = ("l1tTTTracksFromTrackletEmulation", "l1tTTTracksFromExtendedTrackletEmulation")
 TRACKLET_ASSOCIATOR_LABELS = ("TTTrackAssociatorFromPixelDigis", "TTTrackAssociatorFromPixelDigisExtended")
-# Module types the injector never rewires.
 INJECTOR_PROTECTED_TYPES = ("L1SmartPixelsTrackProducer", "TTTrackAssociator_Phase2TrackerDigi_", "L1FPGATrackProducer")
 
 
@@ -785,7 +767,6 @@ def injectSmartPixelsTrackProducer(process,
   return process
 
 
-# The Phase-2 GT menu the cmsDriver L1P2GT step loads by default.
 P2GT_MENU = "step1_2024"
 
 
@@ -812,7 +793,6 @@ def attachL1EmulationOnDemand(process, gtMenu=P2GT_MENU):
   return process
 
 
-# The unsuffixed single-variant track tables.
 CANONICAL_SMARTPIXELS_TRACK_TABLES = ("L1TSmartPixelsTrack", "L1TSmartPixelsExtTrack")
 
 
@@ -897,7 +877,6 @@ def smartPixelsCoopt(process, variant=("passthrough", None),
   return process
 
 
-# No-argument wrappers for cmsDriver --customise.
 def injectSmartPixelsTrackProducer_passthrough(process):
   return injectSmartPixelsTrackProducer(process, smartPixelsEmulatorMode="passthrough")
 

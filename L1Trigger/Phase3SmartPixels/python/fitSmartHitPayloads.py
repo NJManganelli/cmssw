@@ -11,7 +11,6 @@ import uproot
 import correctionlib
 import correctionlib.schemav2 as cs
 
-# |eta| binning shared by both payloads
 ABS_ETA_EDGES = [0.0, 0.3, 0.6, 0.9, 1.2, 1.6, 2.4]
 
 

@@ -27,8 +27,7 @@ process.load('Configuration.StandardSequences.MagneticField_cff')
 process.load('Configuration.StandardSequences.FrontierConditions_GlobalTag_cff')
 from Configuration.AlCa.GlobalTag import GlobalTag
 process.GlobalTag = GlobalTag(process.GlobalTag, 'auto:phase2_realistic_T35', '')
-# ES providers of the hph::Setup that the producer consumes
-process.load('L1Trigger.TrackTrigger.TrackTrigger_cff')  # TTStub algorithm records
+process.load('L1Trigger.TrackTrigger.TrackTrigger_cff')
 process.load('L1Trigger.TrackerDTC.Setup_cff')
 process.load('L1Trigger.TrackFindingTracklet.ProducerHPH_cff')
 

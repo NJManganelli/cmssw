@@ -87,7 +87,6 @@ from RecoMET.METProducers.pfMet_cfi import pfMet
 from Configuration.AlCa.GlobalTag import GlobalTag
 process.GlobalTag = GlobalTag(process.GlobalTag, '141X_mcRun4_realistic_v3', '')
 
-# avoids saving the stubs
 process.l1tTrackSelectionProducer.processSimulatedTracks = False
 
 from L1Trigger.L1CaloTrigger.l1tPhase2L1CaloEGammaEmulator_cfi import l1tPhase2L1CaloEGammaEmulator
@@ -195,7 +194,6 @@ if True:
 
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import injectSmartPixelsTrackProducer
 process = injectSmartPixelsTrackProducer(process,
-                                         # unused when addAssociation is False
                                          smartPixelsEmulatorMode=None,
                                          addAssociation=False,
                                          l1tSmartPixelsTrackProducerLabel=spixfourparam,
