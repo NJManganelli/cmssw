@@ -118,10 +118,10 @@ public:
         detId.push_back(did.rawId());
         idxInDet.push_back(static_cast<uint16_t>(j));
         if (pdu != nullptr) {
-          const auto gp = pdu->toGlobal(rh.localPosition());
-          globalR.push_back(std::hypot(gp.x(), gp.y()));
-          globalPhi.push_back(std::atan2(gp.y(), gp.x()));
-          globalZ.push_back(gp.z());
+          const auto gc = smartpixels::toGlobalCylindrical(pdu->toGlobal(rh.localPosition()));
+          globalR.push_back(gc.r);
+          globalPhi.push_back(gc.phi);
+          globalZ.push_back(gc.z);
           const auto gr = smartpixels::toGlobalDirection(*pdu, rh.cotAlpha(), rh.cotBeta(),
                                                          rh.sigAlpha(), rh.sigBeta());
           globalClusterPhi.push_back(gr.valid ? gr.dirPhi : -999.f);
