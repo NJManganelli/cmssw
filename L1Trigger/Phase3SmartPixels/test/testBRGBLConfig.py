@@ -113,6 +113,15 @@ driver("badangle", BASE + ["@SPBRGBL"], NP + "smartPixelsNanoParams(process, brg
 driver("nopayload", BASE + ["@SPBRGBL"],
        NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', 'trunc4744']})",
        expect_fail="no payload set for AAAA trunc4744")
+GIVEN = "L1Trigger/Phase3SmartPixels/data/brgbl_trunc4744/manifest.json"
+given = driver("givenpayload", BASE + ["@SPBRGBL"],
+               NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', 'trunc4744'], "
+               f"'payloadManifests': {{'AAAA:trunc4744': '{GIVEN}'}}}})")
+if given:
+    sets = [given["brgbl"].get(lab + "AAAATrunc4744") for lab in ("l1tSmartPixelsBRGBLTrackProducer",
+                                                                  "l1tSmartPixelsBRGBLTrackMVAProducer")]
+    check(all(b is not None and GIVEN in b["inputs"] for b in sets),
+          "a trunc set reads the manifest given through smartPixelsNanoParams(brgbl={'payloadManifests': ...})")
 driver("hnpar", BASE + ["@SPBRGBL"], "process.l1tTTTracksFromTrackletEmulation.Hnpar = 4; " + NP +
        "smartPixelsNanoParams(process)", expect_fail="5 expected")
 driver("quantpending", BASE + ["@SPQuantTrackSetsSlim", "@SPBRGBL"],
