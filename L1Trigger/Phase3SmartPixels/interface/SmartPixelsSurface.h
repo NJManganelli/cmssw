@@ -56,13 +56,18 @@ namespace smartpixels {
     return active;
   }
 
-  // bits 0-3 = barrel layers 1-4, bits 4-7 = discs 1-4
-  inline uint8_t surfaceHitBit(unsigned surface) {
+  // 0-3 = barrel layers 1-4, 4-7 = discs 1-4; -1 for any other surface code
+  inline int surfaceIndex(unsigned surface) {
     if (surface >= 1 && surface <= 4)
-      return static_cast<uint8_t>(1u << (surface - 1));
+      return surface - 1;
     if (surface >= kDiscSurfaceOffset + 1 && surface <= kDiscSurfaceOffset + 4)
-      return static_cast<uint8_t>(1u << (surface - kDiscSurfaceOffset + 3));
-    return 0;
+      return surface - kDiscSurfaceOffset + 3;
+    return -1;
+  }
+
+  inline uint8_t surfaceHitBit(unsigned surface) {
+    const int i = surfaceIndex(surface);
+    return i < 0 ? 0 : static_cast<uint8_t>(1u << i);
   }
 
   // Barrel pass, then disc pass. DetSets are held by value: the DetSetVector iterator yields a proxy
