@@ -254,6 +254,7 @@ int main(int argc, char** argv) {
   }
   tree.Write();
   std::cout << ev << " events, " << tree.GetEntries() << " tracks; " << madeTracks
-            << " tracks with a coefficient set made on the fly\n";
+            << " tracks with a coefficient set made on the fly; invalid sets: final " << payload.finalTable->invalidKeys().size()
+            << ", step 1 " << payload.step1Table->invalidKeys().size() << "\n";
   return 0;
 }

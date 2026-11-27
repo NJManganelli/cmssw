@@ -69,6 +69,13 @@ L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::Para
   edm::LogInfo("SmartPixelsBRGBL") << "payload " << payload_->manifestPath << " (manifest md5 " << payload_->manifestMd5
                                    << "): " << payload_->finalTable->size() << " final and "
                                    << payload_->step1Table->size() << " step-1 coefficient sets";
+  for (const auto& [name, table] : {std::make_pair("final", payload_->finalTable.get()),
+                                    std::make_pair("step-1", payload_->step1Table.get())}) {
+    edm::LogInfo log("SmartPixelsBRGBL");
+    log << table->invalidKeys().size() << " invalid " << name << " sets (eta bin, code, pT bin, pattern):";
+    for (const auto& k : table->invalidKeys())
+      log << " (" << k.etaBin << ", " << k.code() << ", " << k.ptBin << ", " << k.pattern << ")";
+  }
 }
 
 void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {

@@ -45,6 +45,7 @@ namespace smartpixels::brgbl {
     Eigen::MatrixXd P;
     Mat5 cov = Mat5::Zero();
     bool fromTraining = false;
+    bool valid = true;
     std::optional<int> number;
   };
 
@@ -102,11 +103,13 @@ namespace smartpixels::brgbl {
     std::shared_ptr<const CoefSet> find(const SetKey& key) const;
     CoefSet make(const SetKey& key) const { return model_.make(key, withCov_); }
     size_t size() const { return sets_.size(); }
+    const std::vector<SetKey>& invalidKeys() const { return invalid_; }
 
   private:
     const Model& model_;
     bool withCov_;
     std::unordered_map<uint64_t, std::shared_ptr<const CoefSet>> sets_;
+    std::vector<SetKey> invalid_;
   };
 
   class MadeSets {
