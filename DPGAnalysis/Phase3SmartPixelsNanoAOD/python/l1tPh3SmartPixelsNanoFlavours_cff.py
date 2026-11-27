@@ -598,6 +598,7 @@ def _configureBRGBL(process, st):
         addSmartPixelsBRGBL, brgblHasPayload, brgblLabels, brgblSets, brgblSuffix)
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import QUANT_TRUNC_SCENARIOS, quantScenarioSuffix
     from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import l1tTracksTable
+    from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tSmartPixelsBRGBLTable_cfi import l1tSmartPixelsBRGBLTable
     _ensureRecHits(process, st)
     params = json.loads(st.brgblParams.value()) if hasattr(st, "brgblParams") else {}
     pending = []
@@ -623,17 +624,15 @@ def _configureBRGBL(process, st):
             setattr(process, ttTable, l1tTracksTable.clone(src=cms.InputTag(trackLabel, "Level1TTTracks"), name=name,
                                                            doc="BR-GBL fit of each prompt OT track (one entry per L1TTrack)"))
         if not hasattr(process, extTable):
-            setattr(process, extTable, cms.EDProducer(
-                "L1SmartPixelsBRGBLTableProducer",
+            setattr(process, extTable, l1tSmartPixelsBRGBLTable.clone(
                 tracks=cms.InputTag(trackLabel, "Level1TTTracks"),
-                mvas=cms.string("" if mva.mvaAbsent.value() else mvaLabel),
-                payloadManifest=cms.string(mva.payloadManifest.value()),
-                wordLayout=cms.string(mva.wordLayout.value()),
-                setNumberBits=cms.int32(mva.setNumberBits.value()),
-                trackTableName=cms.string(name),
-                surfaceTableName=cms.string(name.replace("Track", "Surface", 1)),
-                linkTableName=cms.string(name + "Cluster"),
-                clusterTableName=cms.string("L1TSmartPixelsCluster")))
+                mvas="" if mva.mvaAbsent.value() else mvaLabel,
+                payloadManifest=mva.payloadManifest.value(),
+                wordLayout=mva.wordLayout.value(),
+                setNumberBits=mva.setNumberBits.value(),
+                trackTableName=name,
+                surfaceTableName=name.replace("Track", "Surface", 1),
+                linkTableName=name + "Cluster"))
         labels += [ttTable, extTable]
     _addToNano(process, "p3L1SmartPixelsBRGBLTask", labels)
 

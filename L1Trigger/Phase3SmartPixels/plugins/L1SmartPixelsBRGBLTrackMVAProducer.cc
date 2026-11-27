@@ -8,6 +8,7 @@
 #include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 #include "FWCore/Utilities/interface/Exception.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLWord.h"
 #include "L1Trigger/Phase3SmartPixels/plugins/SmartPixelsBRGBLTTTrack.h"
 #include "MagneticField/Engine/interface/MagneticField.h"
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
@@ -91,6 +92,22 @@ namespace {
     }
     return out;
   }
+
+  struct MVAs {
+    explicit MVAs(const edm::ParameterSet& cfg)
+        : files(cfg.getParameter<std::string>("payloadManifest")),
+          model(files.json(files.prefix() + "model.json")),
+          mvas(files, model, cfg.getParameter<bool>("corrections")),
+          word(files.json(cfg.getParameter<std::string>("wordLayout")),
+               mvas.outputRanges(),
+               cfg.getParameter<int>("setNumberBits")),
+          wordValue(wordValues(word)) {}
+    const bg::PayloadFiles files;
+    const bg::Model model;
+    const bg::mva::TrackMVAs mvas;
+    const bg::mva::Word word;
+    const std::vector<int> wordValue;
+  };
 }  // namespace
 
 class L1SmartPixelsBRGBLTrackMVAProducer : public edm::global::EDProducer<> {
@@ -105,11 +122,8 @@ private:
   const edm::EDGetTokenT<std::vector<TTTrackRef>> otToken_;
   const edm::EDGetTokenT<smartpixels::BRGBLSidecar> sidecarToken_;
   const edm::ESGetToken<MagneticField, IdealMagneticFieldRecord> fieldToken_;
-  const bool mvaAbsent_, corrections_;
-  std::unique_ptr<const bg::Model> model_;
-  std::unique_ptr<const bg::mva::TrackMVAs> mvas_;
-  std::unique_ptr<const bg::mva::Word> word_;
-  std::vector<int> wordValue_;
+  const bool mvaAbsent_;
+  const std::unique_ptr<const MVAs> mvas_;
   const edm::EDPutTokenT<std::vector<smartpixels::BRGBLTrackMVA>> mvaPut_;
   const edm::EDPutTokenT<L1TrackCollection> correctedPut_;
   mutable std::atomic<unsigned long long> outOfRange_{0};
@@ -121,25 +135,20 @@ L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm
       sidecarToken_(consumes(edm::InputTag(cfg.getParameter<edm::InputTag>("tracks").label()))),
       fieldToken_(esConsumes()),
       mvaAbsent_(cfg.getParameter<bool>("mvaAbsent")),
-      corrections_(cfg.getParameter<bool>("corrections")),
+      mvas_(mvaAbsent_ ? nullptr : std::make_unique<const MVAs>(cfg)),
       mvaPut_(produces<std::vector<smartpixels::BRGBLTrackMVA>>()),
       correctedPut_(produces<L1TrackCollection>("Level1TTTracksCorrected")) {
-  if (mvaAbsent_)
+  if (!mvas_)
     return;
-  const bg::PayloadFiles files(cfg.getParameter<std::string>("payloadManifest"));
-  model_ = std::make_unique<const bg::Model>(files.json(files.prefix() + "model.json"));
-  mvas_ = std::make_unique<const bg::mva::TrackMVAs>(files, *model_, corrections_);
-  word_ = std::make_unique<const bg::mva::Word>(files.json(cfg.getParameter<std::string>("wordLayout")),
-                                                mvas_->outputRanges(),
-                                                cfg.getParameter<int>("setNumberBits"));
-  wordValue_ = wordValues(*word_);
-  const int64_t sets = files.manifest().at("sets").at("final").get<int64_t>();
-  if (sets > word_->outOfRangeCode())
+  const auto& manifest = mvas_->files.manifest();
+  const int64_t sets = manifest.at("sets").at("final").get<int64_t>();
+  if (sets > mvas_->word.outOfRangeCode())
     edm::LogWarning("SmartPixelsBRGBLTrackMVA")
-        << sets - word_->outOfRangeCode() << " of the payload's " << sets << " reachable sets are out of range of the "
-        << cfg.getParameter<int>("setNumberBits") << "-bit set number; their tracks get the out-of-range code";
-  if (files.manifest().contains("mva_label"))
-    edm::LogInfo("SmartPixelsBRGBLTrackMVA") << files.manifest().at("mva_label").get<std::string>();
+        << sets - mvas_->word.outOfRangeCode() << " of the payload's " << sets
+        << " reachable sets are out of range of the " << cfg.getParameter<int>("setNumberBits")
+        << "-bit set number; their tracks get the out-of-range code";
+  if (manifest.contains("mva_label"))
+    edm::LogInfo("SmartPixelsBRGBLTrackMVA") << manifest.at("mva_label").get<std::string>();
 }
 
 void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {
@@ -165,7 +174,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
     t.fit = bg::parameters(fit);
     t.info = &sidecar.trackInfo[i];
     t.surfaces = &sidecar.surfaceInfo[bg::kNSurf * i];
-    const auto r = mvas_->evaluate(t);
+    const auto r = mvas_->mvas.evaluate(t);
 
     auto& m = out[i];
     m.valid = smartpixels::brgblmva::kSix | (r.hasCorrections ? smartpixels::brgblmva::kCorrections : 0);
@@ -209,17 +218,17 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
     v[kWFitChi2] = fitted && info.nCoordinates > 0 ? info.chi2 / info.nCoordinates : 0.;
     v[kWCrossed] = info.crossedPattern;
     v[kWSkipsByChoice] = info.skipsByChoice;
-    const int64_t setCode = fitted ? word_->setNumberCode(info.setNumber) : word_->noSetCode();
-    if (setCode == word_->outOfRangeCode())
+    const int64_t setCode = fitted ? mvas_->word.setNumberCode(info.setNumber) : mvas_->word.noSetCode();
+    if (setCode == mvas_->word.outOfRangeCode())
       ++outOfRange_;
-    std::vector<int64_t> codes(wordValue_.size(), 0);
+    std::vector<int64_t> codes(mvas_->wordValue.size(), 0);
     for (size_t f = 0; f < codes.size(); ++f) {
-      if (word_->fields()[f].kind == Field::kSetNumber)
+      if (mvas_->word.fields()[f].kind == Field::kSetNumber)
         codes[f] = setCode;
-      else if (wordValue_[f] >= 0)
-        codes[f] = word_->encode(f, v[wordValue_[f]]);
+      else if (mvas_->wordValue[f] >= 0)
+        codes[f] = mvas_->word.encode(f, v[mvas_->wordValue[f]]);
     }
-    const auto w = word_->pack(codes);
+    const auto w = mvas_->word.pack(codes);
     for (int k = 0; k < 3; ++k)
       m.word[k] = w[k];
     m.valid |= smartpixels::brgblmva::kWord;
@@ -230,7 +239,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
 }
 
 void L1SmartPixelsBRGBLTrackMVAProducer::endJob() {
-  if (word_)
+  if (mvas_)
     edm::LogInfo("SmartPixelsBRGBLTrackMVA") << outOfRange_.load() << " fitted tracks with the set number out of range";
 }
 
@@ -244,7 +253,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::fillDescriptions(edm::ConfigurationDesc
       ->setComment("width of the set number; all ones: no set, all ones - 1: out of range");
   desc.add<bool>("corrections", true)->setComment("the correction network; without it the corrected tracks are the fit");
   desc.add<bool>("mvaAbsent", false)->setComment("no model for this track set: empty MVA records");
-  descriptions.addWithDefaultLabel(desc);
+  descriptions.add("l1tSmartPixelsBRGBLTrackMVAProducer", desc);
 }
 
 DEFINE_FWK_MODULE(L1SmartPixelsBRGBLTrackMVAProducer);
