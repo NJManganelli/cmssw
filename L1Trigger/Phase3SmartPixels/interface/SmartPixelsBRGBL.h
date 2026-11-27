@@ -160,7 +160,7 @@ namespace smartpixels::brgbl {
     Chain(const Payload& payload, bool readWidths);
     TrackResult run(const OTTrack& track, const ClusterStore& store, Trace* trace = nullptr) const;
 
-    bool crossing(int surface, const Params& p, double& rRef) const;
+    std::optional<double> crossing(int surface, const Params& p) const;
 
   private:
     struct Candidate {

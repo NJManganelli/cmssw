@@ -95,10 +95,8 @@ namespace smartpixels::brgbl {
       Params hi = p, lo = p;
       hi[i] += step_[i];
       lo[i] -= step_[i];
-      const double du = -r * wrapPhi(phiAtR(r, hi) - phiAtR(r, lo)) / (2 * step_[i]);
-      const double dv = -(zAtR(r, hi) - zAtR(r, lo)) / (2 * step_[i]);
-      d(0, i) = std::isfinite(du) ? du : 0.;
-      d(1, i) = std::isfinite(dv) ? dv : 0.;
+      d(0, i) = -r * wrapPhi(phiAtR(r, hi) - phiAtR(r, lo)) / (2 * step_[i]);
+      d(1, i) = -(zAtR(r, hi) - zAtR(r, lo)) / (2 * step_[i]);
     }
     return d;
   }
@@ -116,20 +114,19 @@ namespace smartpixels::brgbl {
     for (size_t i = 0; i < n; ++i) {
       const Plane& pl = planes_[i];
       double r, path = 1.;
-      bool ok;
       if (pl.disc) {
         r = rAtZ((tl > 0 ? 1. : (tl < 0 ? -1. : 0.)) * pl.z, p);
-        ok = std::isfinite(r) && r >= pl.rMin && r <= pl.rMax;
-        if (!ok)
-          r = 5.;
+        if (!(r >= pl.rMin && r <= pl.rMax))
+          continue;
         path = 1. / std::max(std::abs(tl), 1e-6);
       } else {
         r = pl.r;
-        ok = std::abs(zAtR(r, p)) <= pl.halfZ;
+        if (!(std::abs(zAtR(r, p)) <= pl.halfZ))
+          continue;
       }
-      k.on[i] = ok;
+      k.on[i] = true;
       k.rad[i] = r;
-      x[i] = ok ? std::max(pl.xx0 * path * sec, 1e-12) : 0.;
+      x[i] = std::max(pl.xx0 * path * sec, 1e-12);
       const auto d = jacobian(p, r);
       k.gT[i](kPhi0) = sec;
       k.gT[i](kD0) = -sec * d(0, kPhi0) / (std::abs(d(0, kD0)) > 1e-9 ? d(0, kD0) : 1.);
