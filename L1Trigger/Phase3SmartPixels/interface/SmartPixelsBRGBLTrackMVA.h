@@ -117,19 +117,24 @@ namespace smartpixels::brgbl::mva {
     struct Field {
       std::string name;
       int bits = 0;
-      enum Kind { kFlag, kSigned, kRange, kRaw, kBins, kZero } kind = kRaw;
+      enum Kind { kFlag, kSigned, kRange, kRaw, kBins, kSetNumber, kZero } kind = kRaw;
       double lo = 0, hi = 0;  // kSigned: +-hi; kRange: [lo, hi]
       std::vector<double> edges;
     };
     Word(const nlohmann::json& layout, const nlohmann::json& mvaRanges, int setNumberBits, int totalBits = 192);
-    std::array<uint64_t, 3> pack(const std::map<std::string, double>& values) const;
+    std::array<uint64_t, 3> pack(const std::map<std::string, double>& values, int64_t setNumberCode) const;
     std::map<std::string, int64_t> unpackCodes(const std::array<uint64_t, 3>& w) const;
     double decode(const std::string& field, int64_t code) const;
     int64_t encode(const Field& f, double v) const;
     const std::vector<Field>& fields() const { return fields_; }
 
+    int64_t noSetCode() const { return noSet_; }
+    int64_t outOfRangeCode() const { return noSet_ - 1; }
+    int64_t setNumberCode(int number) const { return number >= 0 && number < outOfRangeCode() ? number : outOfRangeCode(); }
+
   private:
     std::vector<Field> fields_;
+    int64_t noSet_ = 0;
   };
 
   int interiorMissingLayers(unsigned hitPattern);

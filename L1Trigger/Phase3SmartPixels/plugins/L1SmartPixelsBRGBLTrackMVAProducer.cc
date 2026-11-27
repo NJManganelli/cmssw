@@ -13,6 +13,7 @@
 #include "MagneticField/Engine/interface/MagneticField.h"
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
 
+#include <atomic>
 #include <memory>
 
 namespace {
@@ -25,6 +26,7 @@ class L1SmartPixelsBRGBLTrackMVAProducer : public edm::global::EDProducer<> {
 public:
   explicit L1SmartPixelsBRGBLTrackMVAProducer(const edm::ParameterSet&);
   void produce(edm::StreamID, edm::Event&, const edm::EventSetup&) const override;
+  void endJob() override;
   static void fillDescriptions(edm::ConfigurationDescriptions&);
 
 private:
@@ -37,6 +39,7 @@ private:
   std::unique_ptr<const bg::mva::Word> word_;
   const edm::EDPutTokenT<std::vector<smartpixels::BRGBLTrackMVA>> mvaPut_;
   const edm::EDPutTokenT<L1TrackCollection> correctedPut_;
+  mutable std::atomic<unsigned long long> outOfRange_{0};
 };
 
 L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm::ParameterSet& cfg)
@@ -55,6 +58,11 @@ L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm
   word_ = std::make_unique<const bg::mva::Word>(files.json(cfg.getParameter<std::string>("wordLayout")),
                                                 mvas_->sixJson().at("output_ranges"),
                                                 cfg.getParameter<int>("setNumberBits"));
+  const int64_t sets = files.manifest().at("sets").at("final").get<int64_t>();
+  if (sets > word_->outOfRangeCode())
+    edm::LogWarning("SmartPixelsBRGBLTrackMVA")
+        << sets - word_->outOfRangeCode() << " of the payload's " << sets << " reachable sets are out of range of the "
+        << cfg.getParameter<int>("setNumberBits") << "-bit set number; their tracks get the out-of-range code";
   if (files.manifest().contains("mva_label"))
     edm::LogInfo("SmartPixelsBRGBLTrackMVA") << files.manifest().at("mva_label").get<std::string>();
 }
@@ -142,7 +150,9 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
 
     const auto& info = sidecar.trackInfo[i];
     const bool fitted = info.status & smartpixels::brgblstatus::kFitPerformed;
-    constexpr double kNoSet = 1e18;  // clamps to the all-ones code
+    const int64_t setCode = fitted ? word_->setNumberCode(info.setNumber) : word_->noSetCode();
+    if (setCode == word_->outOfRangeCode())
+      ++outOfRange_;
     const std::map<std::string, double> values{
         {"valid", 1.},
         {"rInv", p[bg::kRInv]},
@@ -165,10 +175,9 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
         {"otBendChi2", o.getBendChi2Bits()},
         {"otHitPattern", o.getHitPatternBits()},
         {"fitChi2", fitted && info.nCoordinates > 0 ? info.chi2 / info.nCoordinates : 0.},
-        {"setNumber", fitted && info.setNumber >= 0 ? double(info.setNumber) : kNoSet},
         {"crossed", info.crossedPattern},
         {"skipsByChoice", info.skipsByChoice}};
-    const auto w = word_->pack(values);
+    const auto w = word_->pack(values, setCode);
     for (int k = 0; k < 3; ++k)
       m.word[k] = w[k];
     m.valid |= smartpixels::brgblmva::kWord;
@@ -178,13 +187,19 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
   iEvent.emplace(correctedPut_, std::move(corrected));
 }
 
+void L1SmartPixelsBRGBLTrackMVAProducer::endJob() {
+  if (word_)
+    edm::LogInfo("SmartPixelsBRGBLTrackMVA") << outOfRange_.load() << " fitted tracks with the set number out of range";
+}
+
 void L1SmartPixelsBRGBLTrackMVAProducer::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tSmartPixelsBRGBLTrackProducer", "Level1TTTracks"))
       ->setComment("the BR-GBL tracks; their OT-track references and sidecar come from the same module");
   desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
-  desc.add<int>("setNumberBits", 15);
+  desc.add<int>("setNumberBits", 16)
+      ->setComment("width of the set number; all ones: no set, all ones - 1: out of range");
   desc.add<bool>("corrections", true)->setComment("the correction network; without it the corrected tracks are the fit");
   desc.add<bool>("mvaAbsent", false)->setComment("no model for this track set: empty MVA records");
   descriptions.addWithDefaultLabel(desc);

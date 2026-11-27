@@ -245,14 +245,15 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
                     {"name":"z0","bits":16,"kind":"signed","range":20.47},
                     {"name":"clean","bits":6,"kind":"range","range_from":"clean"},
                     {"name":"chi2","bits":4,"kind":"bins","edges":[0,1,2,4]},
-                    {"name":"setNumber","bits":15,"kind":"raw"},
+                    {"name":"setNumber","bits":15,"kind":"set"},
                     {"name":"reserved","bits":3,"kind":"zero"}]})");
   const auto ranges = nlohmann::json::parse(R"({"clean":[-4.0,8.0]})");
   const Word w(layout, ranges, 16);
   CHECK(w.fields().back().bits == 192 - 1 - 16 - 6 - 4 - 16);
   const double lsb = 2 * 20.47 / 65536;
   for (double z0 : {-20.47, -1.0, 0.0, 20.47 - lsb, 30.0}) {
-    const auto codes = w.unpackCodes(w.pack({{"valid", 1}, {"z0", z0}, {"clean", 7.99}, {"chi2", 3}, {"setNumber", 65535}}));
+    const auto codes =
+        w.unpackCodes(w.pack({{"valid", 1}, {"z0", z0}, {"clean", 7.99}, {"chi2", 3}}, w.noSetCode()));
     CHECK(codes.at("valid") == 1);
     CHECK(w.decode("z0", codes.at("z0")) == Catch::Approx(std::clamp(z0, -20.47, 20.47 - lsb)).margin(lsb / 2 + 1e-12));
     CHECK(codes.at("clean") == 63);
@@ -260,5 +261,16 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
     CHECK(codes.at("setNumber") == 65535);
     CHECK(codes.at("reserved") == 0);
   }
-  CHECK(w.unpackCodes(w.pack({{"valid", 0}, {"z0", 0}, {"clean", -10}, {"chi2", -1}, {"setNumber", 0}})).at("clean") == 0);
+  CHECK(w.unpackCodes(w.pack({{"valid", 0}, {"z0", 0}, {"clean", -10}, {"chi2", -1}}, w.setNumberCode(0))).at("clean") ==
+        0);
+  CHECK(w.noSetCode() == 65535);
+  CHECK(w.outOfRangeCode() == 65534);
+  CHECK(w.setNumberCode(0) == 0);
+  CHECK(w.setNumberCode(65533) == 65533);
+  CHECK(w.setNumberCode(65534) == 65534);
+  CHECK(w.setNumberCode(70000) == 65534);
+  CHECK(w.setNumberCode(-1) == 65534);
+  CHECK(w.unpackCodes(w.pack({{"valid", 1}, {"z0", 0}, {"clean", 0}, {"chi2", 0}}, w.setNumberCode(70000)))
+            .at("setNumber") == 65534);
+  CHECK_THROWS(Word(layout, ranges, 0));
 }
