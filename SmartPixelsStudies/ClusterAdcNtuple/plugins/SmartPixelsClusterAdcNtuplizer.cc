@@ -90,7 +90,7 @@ private:
   int sizeX_, sizeY_, size_;
   float charge_;
   int minRow_, minCol_;
-  float originLocalX_, originLocalY_;  // local coordinates of the corner of the (minRow, minCol) pixel
+  float originLocalX_, originLocalY_;
   std::vector<short> pxRow_, pxCol_, pxAdc_;
   std::vector<int> pxQ_;
   float pitchX_, pitchY_, thickness_;
@@ -98,8 +98,8 @@ private:
   float modX_, modY_, modZ_;
   float axXx_, axXy_, axXz_, axYx_, axYy_, axYz_, axZx_, axZy_, axZz_;
   float bModX_, bModY_, bModZ_, laPerT_, driftX_, driftY_, driftZ_;
-  float laSimPerT_, tanLAx_, tanLAy_;  // Lorentz angle of the sim record, with the field at the module centre
-  float bLocX_, bLocY_, bLocZ_, bMag_;  // field at the cluster position, local frame
+  float laSimPerT_, tanLAx_, tanLAy_;
+  float bLocX_, bLocY_, bLocZ_, bMag_;
   int zOutward_, is3D_;
   float pCotA_, pCotB_, pSigA_, pSigB_;
   int pHasA_, pHasB_, pSatA_, pSatB_, pEmuClass_;
@@ -296,11 +296,11 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
   const auto& simTracks = iEvent.get(simTrackToken_);
   const double bz = field.inTesla(GlobalPoint(0, 0, 0)).z();
 
-  std::map<std::pair<unsigned, unsigned>, int> tpIndex;  // (eventId raw, g4 trackId) -> TP key
+  std::map<std::pair<unsigned, unsigned>, int> tpIndex;
   for (size_t i = 0; i < tps.size(); ++i)
     for (const auto& g4 : tps[i].g4Tracks())
       tpIndex.emplace(std::make_pair(tps[i].eventId().rawId(), g4.trackId()), static_cast<int>(i));
-  std::unordered_map<unsigned, const SimTrack*> sigSimTrack;  // signal-crossing SimTracks by id
+  std::unordered_map<unsigned, const SimTrack*> sigSimTrack;
   for (const auto& st : simTracks)
     if (st.eventId().event() == 0 && st.eventId().bunchCrossing() == 0)
       sigSimTrack[st.trackId()] = &st;
@@ -373,7 +373,6 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
     zOutward_ = (isDisc ? ez.z() * mc.z() : ez.x() * mc.x() + ez.y() * mc.y()) > 0 ? 1 : -1;
     const auto mtype = geom.getDetectorType(did);
     is3D_ = (mtype == TrackerGeometry::ModuleType::Ph2PXB3D || mtype == TrackerGeometry::ModuleType::Ph2PXF3D) ? 1 : 0;
-    // field at the module centre, where both the digitizer and the CPE evaluate it
     const LocalVector bl = surf.toLocal(field.inTesla(mc));
     bModX_ = bl.x(); bModY_ = bl.y(); bModZ_ = bl.z();
     // drift as in Phase2TrackerDigitizerAlgorithm::driftDirection, with the second-order term
@@ -417,7 +416,6 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
       const auto& tr = truthSet[j];
       const SiPixelCluster& cl = *rh.cluster();
       ++nClusters_;
-      // barrel and disc clusters are indexed separately
       clIdx_ = isDisc ? discIdx++ : clIdx++;
       idxInDet_ = tr.idxInDet();
 
@@ -542,7 +540,6 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
         tpVx_ = tp.vx(); tpVy_ = tp.vy(); tpVz_ = tp.vz();
         tpPx_ = tp.px(); tpPy_ = tp.py(); tpPz_ = tp.pz();
 
-        // helix crossing of the module mid-plane nearest the hit
         const smartpixels::TpHelix hx(tp, bz);
         const auto hc = smartpixels::helixPlaneCrossing(hx, surf, gp, helixStep_);
         hxNRoots_ = hc.nRoots;
