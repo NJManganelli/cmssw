@@ -249,12 +249,19 @@ namespace smartpixels::brgbl {
       throw cms::Exception("SmartPixelsBRGBL") << trained.size() << " training-track sets are not among the reachable keys";
   }
 
-  std::shared_ptr<const CoefSet> CoefTable::get(const SetKey& key) const {
+  std::shared_ptr<const CoefSet> CoefTable::find(const SetKey& key) const {
     const auto it = sets_.find(key.packed());
-    if (it != sets_.end())
-      return it->second;
-    ++misses_;
-    return std::make_shared<const CoefSet>(model_.make(key, withCov_));
+    return it != sets_.end() ? it->second : nullptr;
+  }
+
+  std::shared_ptr<const CoefSet> MadeSets::get(const CoefTable& table, const SetKey& key) {
+    if (auto set = table.find(key))
+      return set;
+    for (const auto& [t, k, set] : sets_)
+      if (t == &table && k == key.packed())
+        return set;
+    sets_.emplace_back(&table, key.packed(), std::make_shared<const CoefSet>(table.make(key)));
+    return std::get<2>(sets_.back());
   }
 
 }  // namespace smartpixels::brgbl

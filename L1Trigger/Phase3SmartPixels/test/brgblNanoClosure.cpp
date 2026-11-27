@@ -144,14 +144,14 @@ int main(int argc, char** argv) {
                                     nStubs[i],
                                     mva[i],
                                     hitPattern[i]);
-      bool madeOnTheFly = false;
+      MadeSets made;
       const Windows w1 = chain.otWindows(t, store);
       const OuterStage outer = chain.rankOuter(t, w1);
-      const Projection p = chain.project(t, outer, madeOnTheFly);
+      const Projection p = chain.project(t, outer, made);
       const Windows w5 = chain.innerWindows(t, p, store);
       const Rankings inner = chain.rankInner(t, p, w5);
-      const Combinations cb = chain.combine(t, outer, inner, madeOnTheFly);
-      const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, madeOnTheFly);
+      const Combinations cb = chain.combine(t, outer, inner, made);
+      const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, made);
       madeTracks += (res.info.status & smartpixels::brgblstatus::kSetMadeOnTheFly) != 0;
       oRun = *run;
       oLumi = *lumi;
