@@ -195,7 +195,6 @@ namespace {
   }
 }  // namespace
 
-// What the emulator source loads once and shares between streams, plus its job-level counters.
 struct SmartPixelsEmuCache {
   static constexpr unsigned kNA1 = 15;
   std::unique_ptr<cms::Ort::ONNXRuntime> barrel, disc, a1Barrel, a1Disc;
@@ -246,7 +245,6 @@ private:
   const double clusterMergeFrac_;
   const bool useEmu_;
   std::string angleSetPath_;
-  // angle-resolution scale factors, also put in the event as "angleKnob" {kAlpha, kBeta, scaled}
   double kAlpha_ = 1., kBeta_ = 1.;
   bool kScaled_ = false;
 
@@ -434,7 +432,6 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
   edm::Handle<std::vector<TrackingParticle>> tps;
   iEvent.getByToken(tpToken_, tps);
 
-  // (eventId, SimTrackId) -> TrackingParticle index; a TrackingParticle owns several g4Tracks
   std::map<std::pair<unsigned int, unsigned int>, int> tpIndex;
   for (size_t i = 0; i < tps->size(); ++i) {
     const unsigned int evt = (*tps)[i].eventId().rawId();
@@ -459,7 +456,6 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
     if (pdu == nullptr)
       continue;
 
-    // local B field at the module centre, the point the payload is indexed on
     const double bLocalY = pdu->toLocal(field.inTesla(pdu->position())).y();
     const double bz = field.inTesla(GlobalPoint(0, 0, 0)).z();
 
@@ -496,7 +492,6 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
       EmuHit emu;
       const GlobalPoint gh = pdu->toGlobal(rh.localPosition());
 
-      // dominant charge contributor, summed per TrackingParticle (not per SimTrack)
       std::map<int, double> qByTp;
       double qTot = 0., qNoTp = 0.;
       for (const auto& px : cl->pixels()) {
@@ -585,7 +580,6 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
       }
 
       if (domTp < 0 && !useEmu_ && !isDisc && corrNoiseCotAlpha_ && corrNoiseCotBeta_) {
-        // No sim link on any pixel: the angle is drawn from the inclusive per-layer distribution.
         const float lx = rh.localPosition().x(), ly = rh.localPosition().y();
         const double qa = hashUniform(did.rawId(), lx, ly, cl->charge(), 0x5CA1AB1Eull);
         const double qb = hashUniform(did.rawId(), lx, ly, cl->charge(), 0xB16B00B5ull);
@@ -725,8 +719,6 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
   const float discSideZ = side == 1 ? -1.f : 1.f;  // pxfSide 1 = -z
 
   const auto t0 = Clock::now();
-  // the CNN and the residual model run only on clusters without angle truth (on every cluster for the
-  // debug product)
   const size_t n = hits.size(), ns_ = scal.size();
   std::vector<int> cnnRow(n, -1);
   std::vector<size_t> cnnHits;
@@ -804,7 +796,6 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
                           static_cast<int64_t>(nc))[0];
   const auto t2 = Clock::now();
 
-  // CNN outputs: atan(cot) [rad] and log sigma [rad], converted to degrees
   constexpr unsigned kNA1 = SmartPixelsEmuCache::kNA1;
   std::vector<double> cnnA(nc), cnnB(nc), sigCnnA(nc), sigCnnB(nc);
   cms::Ort::FloatArrays a1in(2);

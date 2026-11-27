@@ -90,8 +90,6 @@ namespace {
   // A surface counts as traversed when the OT helix meets it within its module extent widened by this margin [cm].
   constexpr double kTraversedMargin = 1.0;
 
-  // Two's-complement decode of a track-word field, and the number of missing layers between the first and last hit
-  // of the hit pattern (track-quality BDT inputs).
   inline double twosComplement(unsigned int bits, int width) {
     const long v = static_cast<long>(bits);
     const long half = (1L << (width - 1));
@@ -596,7 +594,6 @@ void L1SmartPixelsTrackProducer::configureV3(const edm::ParameterSet& iConfig) {
     for (auto& ang : cons)
       ang = {{false, false}};
   for (const auto& u : p.getParameter<std::vector<std::string>>("angleUse")) {
-    // consumer:angle:region
     const auto c1 = u.find(':'), c2 = u.rfind(':');
     const std::string cons = u.substr(0, c1), ang = u.substr(c1 + 1, c2 - c1 - 1), reg = u.substr(c2 + 1);
     const int ic = cons == "rank" ? 0 : (cons == "update" ? 1 : -1);
@@ -665,7 +662,6 @@ void L1SmartPixelsTrackProducer::writeV3Dump(std::ostream& out, const edm::Event
       s += (i ? ", " : "") + num(v[i]);
     return s + "]";
   };
-  // second-lowest minus lowest finite score; infinity with fewer than two
   auto scoreMargin = [](const std::array<double, 3>& sc) {
     std::array<double, 3> v = sc;
     std::sort(v.begin(), v.end(), [](double x, double y) { return (std::isfinite(x) ? x : 1e308) < (std::isfinite(y) ? y : 1e308); });
@@ -779,7 +775,7 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
   auto sidecar = std::make_unique<smartpixels::SmartPixelsRefitSidecar>();
   smartpixels::v3::EventClusters v3Clusters;
   std::optional<smartpixels::v3::Engine> v3Engine;
-  const double v3Kpt = static_cast<double>(MagConstant * b_field) / 100.0;  // pT = kpt / |rInv|
+  const double v3Kpt = static_cast<double>(MagConstant * b_field) / 100.0;
   if (smartPixelsEmulatorMode_ == "seedlessRefit") {
     iEvent.getByToken(smartPixelsRecHitToken_, drRecHits);
     iEvent.getByToken(smartPixelsRecHitTruthToken_, drRecHitTruth);
@@ -944,7 +940,7 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
         int tmp_eventid = my_tp->eventId().event();
 
         if (tmp_eventid > 0)
-          continue;  // this means stub from pileup track
+          continue;
 
         myTP_pdgid = my_tp->pdgId();
         myTP_pt = my_tp->p4().pt();
@@ -1162,8 +1158,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       float tmp_matchtp_vy = my_tp->vy();
       tmp_matchtp_dxy = sqrt(tmp_matchtp_vx * tmp_matchtp_vx + tmp_matchtp_vy * tmp_matchtp_vy);
 
-      // d0 and z0 propagated back to the beam line
-
       float tmp_matchtp_t = 1.0 / tan(2.0 * atan(exp(-tmp_matchtp_eta)));
 
       float delx = -tmp_matchtp_vx;
@@ -1243,7 +1237,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
 
       track.setTrackWordBits();
 
-      // different from passthroughFloat we directly reset the trackWord_ member variable
       track.trackWord_ = static_cast<TTTrack_TrackWord::tkword_bs_t>(iterL1Track->getTrackWord());
 
       outputTracks->push_back(track);
@@ -1424,8 +1417,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       }
     }
     else if(smartPixelsEmulatorMode_ == "seedlessRefit") {
-      // Project the OT track onto the inner-tracker surfaces, pick the best in-window SmartPixels rec hit on each,
-      // and Kalman-update the helix starting from the OT covariance. One output track per input track.
       ++seedlessRefitTracksSeen_;
       if (!my_tp.isNull())
         ++seedlessRefitTruthMatches_;
@@ -1433,7 +1424,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       const bool useAlpha = (seedlessRefitUseAngles_ != "none");
       const bool useBeta = (seedlessRefitUseAngles_ == "alphaBeta");
 
-      // TrackingParticle collection key of a TP, through its g4Tracks (a TP owns several).
       const auto drTpKey = [&drParentTpIdx](const TrackingParticle& tp) {
         for (const auto& g4 : tp.g4Tracks()) {
           const auto it = drParentTpIdx.find({tp.eventId().rawId(), g4.trackId()});
@@ -1481,7 +1471,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       if (seedlessRefitOTNPar_ == 4 || !(C(4, 4) > 0.))
         C(4, 4) = std::max(C(4, 4), 0.25);  // (0.5 cm)^2
 
-      // The updates overwrite C, so keep the starting covariance.
       const ROOT::Math::SMatrix<double, 5, 5, ROOT::Math::MatRepSym<double, 5>> COT = C;
 
       const MagneticField& drField = *bFieldHandle.product();
@@ -1550,7 +1539,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
 
       int nAcceptedHits = 0;
       int nUpdates = 0;
-      // Last surface that constrained the state: the process-noise lever arm is measured from there.
       int drPrevPath = -1;
       double drPrevLayerR = -1.;
 
@@ -1694,7 +1682,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
           }
         }
       } else {
-        // hitInfo entries are pushed in visit order.
         const int drNPath = drPath.size();
         const bool drOutsideIn = (seedlessRefitLayerOrder_ == "outsideIn");
         for (int step = 0; step < drNPath; ++step) {
@@ -1718,9 +1705,9 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
               const double sec2 = 1.0 + a[2] * a[2];
               const double sec = std::sqrt(sec2);
               const double pNow = ptNow * sec;
-              const double theta0 = seedlessRefitMultScattTerm_ / pNow;  // projected space angle
+              const double theta0 = seedlessRefitMultScattTerm_ / pNow;
               const double var = theta0 * theta0 * static_cast<double>(nCross);
-              const double rs = drPrevLayerR;  // the kink sits at the last constraining surface
+              const double rs = drPrevLayerR;
               ROOT::Math::SVector<double, 5> jT, jL;
               jT[0] = 0.; jT[1] = sec; jT[2] = 0.; jT[3] = 0.; jT[4] = +rs * sec;
               jL[0] = 0.; jL[1] = 0.; jL[2] = sec2; jL[3] = -rs * sec2; jL[4] = 0.;
@@ -1734,7 +1721,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
           const smartpixels::Crossing cx =
               projector_.crossSurface(makeHelix(a), surface, drField, seedlessRefitPredAngleMaxAbs_);
           if (!cx.valid) {
-            // Count the crossings rejected only by the predicted-angle bound.
             const smartpixels::Crossing cxUnclamped = projector_.crossSurface(makeHelix(a), surface, drField, 0.);
             if (cxUnclamped.valid &&
                 (std::abs(cxUnclamped.cotAlpha) > seedlessRefitPredAngleMaxAbs_ ||
@@ -1794,7 +1780,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
             }
           }
 
-          // sqrt(H C H^T) after the process noise and before this surface's update.
           for (int k = 0; k < 2; ++k) {
             ROOT::Math::SVector<double, 5> Hrow;
             for (int j = 0; j < 5; ++j)
@@ -1837,7 +1822,7 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
             for (const auto& rh : *rhSet) {
               ++rhPos;
               if (static_cast<int>(cands.size()) >= seedlessRefitMaxHitsPerWindow_) {
-                windowTruncated = true;  // truncation in readout order
+                windowTruncated = true;
                 break;
               }
               const LocalPoint dlp = rh.localPosition();
@@ -2016,7 +2001,7 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       // accepted IT clusters 1, ownerless clusters count in the denominator. Counted in half points to stay integral.
       const auto drSetMajorityMatch = [&](smartpixels::SmartPixelsRefitTrackInfo& info,
                                           const std::vector<int>& itOwners) {
-        std::map<int, std::pair<unsigned, unsigned>> nOwned;  // key -> (OT clusters, IT clusters)
+        std::map<int, std::pair<unsigned, unsigned>> nOwned;
         unsigned totalHalfPoints = 2 * itOwners.size();
         for (const int k : itOwners)
           if (k >= 0)

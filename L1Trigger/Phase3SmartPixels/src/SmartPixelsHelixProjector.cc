@@ -15,7 +15,6 @@
 namespace smartpixels {
 
   namespace {
-    // module corners and edge midpoints (global), for the surface extents
     std::array<GlobalPoint, 8> outline(const GeomDet& det) {
       const double hx = 0.5 * det.surface().bounds().width(), hy = 0.5 * det.surface().bounds().length();
       std::array<GlobalPoint, 8> pts;
@@ -235,7 +234,6 @@ namespace smartpixels {
       return Crossing{};
     const int d = disk - 1;
     const int side = h.tanL > 0. ? 1 : 0;
-    // Mean disc plane on the side the track heads to; the module faces lie within +-0.9 cm of it.
     const double sTransverse = ((side ? 1. : -1.) * discZ_[d] - h.z0) / h.tanL;
     if (!(sTransverse > 0.) || beyondHalfTurn(h.rInv, sTransverse))
       return Crossing{};
@@ -303,7 +301,6 @@ namespace smartpixels {
       const GeomDetUnit* det = cand[ic].second;
       const GlobalPoint p0 = det->position();
       const auto nvec = det->surface().normalVector();
-      // Newton: solve (helix(s) - p0) . n = 0
       double s = sTransverse;
       bool converged = false;
       for (int it = 0; it < 5; ++it) {
@@ -316,10 +313,10 @@ namespace smartpixels {
           break;
         }
         if (std::abs(fp) < 1e-9)
-          break;  // grazing incidence: give up on this candidate
+          break;
         s -= f / fp;
         if (!(s > 0.) || s > 3.0 * sTransverse + 10.0)
-          break;  // unphysical step
+          break;
       }
       if (!converged)
         continue;

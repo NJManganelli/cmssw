@@ -85,7 +85,7 @@ namespace smartpixels {
         }
         const double diff = q[nd.dim] - nd.split;
         stack[sp++] = {diff < 0 ? nd.right : nd.left, std::max(bound, diff * diff)};
-        stack[sp++] = {diff < 0 ? nd.left : nd.right, bound};  // near side, popped first
+        stack[sp++] = {diff < 0 ? nd.left : nd.right, bound};
       }
       std::sort_heap(out.begin(), out.end(), worse);
     }

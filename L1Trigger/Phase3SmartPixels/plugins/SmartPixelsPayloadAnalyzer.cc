@@ -118,9 +118,9 @@ private:
   float b_digi_localx_[kMaxWinDigis], b_digi_localy_[kMaxWinDigis];
   float b_digi_resx_[kMaxWinDigis], b_digi_resy_[kMaxWinDigis];
   int b_digi_adc_[kMaxWinDigis];
-  float b_digi_parCotAlpha_[kMaxWinDigis], b_digi_parCotBeta_[kMaxWinDigis];  // -999 if none
-  int b_nSimHit_ = 0;                                 // PSimHits of the matched TP on the crossed module
-  float b_sim_localx_ = -999.f, b_sim_localy_ = -999.f;  // the one nearest the crossing
+  float b_digi_parCotAlpha_[kMaxWinDigis], b_digi_parCotBeta_[kMaxWinDigis];
+  int b_nSimHit_ = 0;
+  float b_sim_localx_ = -999.f, b_sim_localy_ = -999.f;
 };
 
 SmartPixelsPayloadAnalyzer::SmartPixelsPayloadAnalyzer(const edm::ParameterSet& iConfig)
@@ -395,7 +395,6 @@ void SmartPixelsPayloadAnalyzer::fillDescriptions(edm::ConfigurationDescriptions
   desc.add<edm::InputTag>("simTrackInputTag", edm::InputTag("g4SimHits"));
   desc.add<edm::InputTag>("simVertexInputTag", edm::InputTag("g4SimHits"));
   desc.add<edm::InputTag>("simHitInputTag", edm::InputTag("g4SimHits", "TrackerHitsPixelBarrelLowTof"));
-  // Wide enough to capture the full residual distribution.
   desc.add<std::vector<double>>("windowRPhi", std::vector<double>{0.15, 0.5, 1.5, 2.7});
   desc.add<std::vector<double>>("windowZ", std::vector<double>{0.7, 0.6, 0.5, 0.4});
   desc.add<int>("nLayers", 4);

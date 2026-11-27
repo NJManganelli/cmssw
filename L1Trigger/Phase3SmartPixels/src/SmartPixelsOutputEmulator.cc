@@ -231,7 +231,7 @@ namespace smartpixels::outputs {
       sbEdges[c] = e.at("cot_edges").get<std::vector<double>>();
       sbWidth[c] = e.at("width_cm").get<std::vector<double>>();
     }
-    file("arms.json");  // checked only
+    file("arms.json");
     loaded_ = true;
   }
 

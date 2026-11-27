@@ -19,14 +19,11 @@ POSTURE = ("import DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cf
            "from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import smartPixelsNanoParams; "
            "smartPixelsNanoParams(process, trackInputMode='rebuildTracksFromStubs', extendedTracks=True, "
            "promptHnpar=5, angleSource='emu')")
-# the generator inputs or input fixes of each campaign
 GEN = {"d121": "process = p3nano.produceMiniAODGenInputs(process)",
        "spring24": "process = p3nano.customiseSpring24Inputs(process)"}
 HEADS = ("from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import addSmartPixelsTrackHeads; "
          "addSmartPixelsTrackHeads(process, '.', flat=True)")
-# a neutral placeholder input: CRAB replaces process.source.fileNames with the dataset's files
 PLACEHOLDER = "file:placeholder.root"
-# the campaign of a dataset, from its processed-dataset name (the second component of /PRIMARY/PROCESSED/TIER)
 CAMPAIGN_OF_PROCESSED = {"d121": re.compile(r"_STD_D121_"), "spring24": re.compile(r"^Phase2Spring24")}
 
 

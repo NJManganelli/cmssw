@@ -15,7 +15,6 @@ import shlex
 import subprocess
 import sys
 
-# default test inputs by (pileup, release): file names in the directory $SPIX_TESTFILE_DIR
 TESTFILE_ENV = "SPIX_TESTFILE_DIR"
 INPUTS = {
     ("200", "20_1"): "RelValTTbar_14TeV_PU_150X_mcRun4_realistic_v1_STD_D121_RegeneratedGS_PU-v1_file1.root",
@@ -25,7 +24,6 @@ INPUTS = {
                      "140X_mcRun4_realistic_v4-v2.root",
 }
 
-# campaigns: geometry and era of the input samples, whether they carry MINIAOD products, and how the job gets its generator inputs
 CAMPAIGNS = {
     "d121": dict(geometry="ExtendedRun4D121", era="Phase2C22I13M9", modifiers=["nano_l1_hlt"], release="20_1",
                  miniaod=False, gen="process = p3nano.produceMiniAODGenInputs(process)"),
@@ -33,7 +31,6 @@ CAMPAIGNS = {
                      miniaod=True, gen="process = p3nano.customiseSpring24Inputs(process)"),
 }
 
-# nano tiers: (base L1 tier, payload, withGen); the truth tiers keep the TrackingParticle columns
 TIERS = {
     "trk":         ("L1TrkNano",   "", False),
     "trk-truth":   ("L1TrkNano",   "", True),
@@ -41,13 +38,10 @@ TIERS = {
     "pftrk-truth": ("L1PFTrkNano", "", True),
     "pf":          ("L1PFNano",    "", False),
     "pf-truth":    ("L1PFNano",    "", True),
-    # the clusters tiers carry the untruncated inner-tracker cluster table
     "clusters":       ("L1PFTrkNano", "Clusters", False),
     "clusters-truth": ("L1PFTrkNano", "Clusters", True),
-    # --coopt only
     "study":          (None, None, True),
     "reco":           (None, "PHYS", True),
-    # coexist only: every --variant as suffixed tables next to the OT tracks
     "coexist":        (None, None, True),
 }
 COEXIST_ADDONS = ["@Phase2L1DPGwithGen", "@L1Trk", "@SPClustersStubs", "@TPTruth1GeVLinked"]
@@ -92,7 +86,6 @@ def nano_step(args):
         return f"NANO:@{base}{gen}"
     tags = variant_tags(args.variant[0])
     if base is None:
-        # the flavour aliases carry the mode tag; the variant adds its mask tag
         v3 = "@SPSeedlessRefitV3" in tags
         if payload == "PHYS" and v3:
             raise SystemExit("--reco: SPStudyNano carries seedlessRefit; there is no seedlessRefitV3 alias")
@@ -105,11 +98,10 @@ def nano_step(args):
 
 CONDITIONS = "auto:phase2_realistic_T35"
 
-# seedlessRefitConfig keys this CLI exposes. Everything else takes SEEDLESSREFIT_DEFAULTS.
 REFIT_AXES = {
-    "applyProcessNoise": bool,   # MS state-covariance inflation
-    "multScattTerm": float,      # projected scattering angle per layer = term/pT [rad*GeV]
-    "smarthitFakeSet": str,   # noise-angle inverse CDF
+    "applyProcessNoise": bool,
+    "multScattTerm": float,
+    "smarthitFakeSet": str,
     "layerOrder": str,
     "useAngles": str,
     "maxHitsPerWindow": int,
@@ -126,7 +118,6 @@ DEFAULT_ANGLE_SET = "L1Trigger/Phase3SmartPixels/data/spix_angle_response_Conv1D
 def build_customise(args, overrides):
     """The --customise_commands payload: smartPixelsCoexist (or, with --coopt, the nano
     flavours' parameter block), plus the in-job MINIAOD gen inputs for a truth tier."""
-    # --variant is repeatable: one pass over the input serves every variant
     specs = args.variant if isinstance(args.variant, list) else [args.variant]
     if args.coopt and len(specs) != 1:
         raise SystemExit("--coopt takes exactly one --variant: it is the collection the whole "
@@ -155,7 +146,6 @@ def build_customise(args, overrides):
     _, payload, truth = TIERS[args.tier]
     parts = ["import DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff as p3nano"]
     if args.coopt:
-        # the tags in the NANO step wire the variant; the rest goes through the parameter block
         params = ", ".join(f"{k}={v!r}" for k, v in sorted(refit.items()))
         parts += ["from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import smartPixelsNanoParams",
                   f"smartPixelsNanoParams(process, {posture}, {params})"]
@@ -205,9 +195,7 @@ def cmsdriver_cmd(args, out_py, overrides):
     ]
 
 
-# The RelVal workflow the test inputs come from: TTbar_14TeV, Run4D121, PU200.
 RELVAL_WORKFLOW = "34634.0"
-# step-3 options that this job sets itself
 STEP3_OWN_OPTIONS = {"-s", "--step", "-n", "--filein", "--fileout", "--datatier", "--eventcontent",
                      "--pileup", "--pileup_input", "--python_filename", "--no_exec", "--nThreads"}
 
