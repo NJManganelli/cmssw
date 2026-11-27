@@ -438,15 +438,22 @@ namespace smartpixels::brgbl::mva {
                                                           {"range", Field::kRange},
                                                           {"raw", Field::kRaw},
                                                           {"bins", Field::kBins},
+                                                          {"set", Field::kSetNumber},
                                                           {"zero", Field::kZero}};
-    int used = 0, reserved = -1;
+    if (setNumberBits < 1 || setNumberBits > 62)
+      throw cms::Exception("Configuration") << "setNumberBits " << setNumberBits
+                                            << " cannot hold the set number's two reserved codes";
+    int used = 0, reserved = -1, setFields = 0;
     for (const auto& f : layout.at("fields")) {
       Field x;
       x.name = f.at("name").get<std::string>();
       x.bits = f.at("bits").get<int>();
       x.kind = kinds.at(f.at("kind").get<std::string>());
-      if (x.name == "setNumber" && setNumberBits > 0)
+      if (x.kind == Field::kSetNumber) {
         x.bits = setNumberBits;
+        noSet_ = (int64_t(1) << setNumberBits) - 1;
+        ++setFields;
+      }
       if (x.kind == Field::kSigned)
         x.hi = f.at("range").get<double>();
       if (x.kind == Field::kRange) {
@@ -462,6 +469,8 @@ namespace smartpixels::brgbl::mva {
         used += x.bits;
       fields_.push_back(x);
     }
+    if (setFields != 1)
+      throw cms::Exception("Configuration") << "the word layout has " << setFields << " set-number fields, not one";
     if (reserved < 0 || used > totalBits)
       throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the word's fields take " << used << " of " << totalBits << " bits";
     fields_[reserved].bits = totalBits - used;
@@ -490,12 +499,14 @@ namespace smartpixels::brgbl::mva {
     }
   }
 
-  std::array<uint64_t, 3> Word::pack(const std::map<std::string, double>& values) const {
+  std::array<uint64_t, 3> Word::pack(const std::map<std::string, double>& values, int64_t setNumberCode) const {
     std::array<uint64_t, 3> w{};
     int pos = 0;
     for (const auto& f : fields_) {
       int64_t code = 0;
-      if (f.kind != Field::kZero) {
+      if (f.kind == Field::kSetNumber)
+        code = setNumberCode;
+      else if (f.kind != Field::kZero) {
         const auto it = values.find(f.name);
         if (it == values.end())
           throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "no value for the word's field " << f.name;
