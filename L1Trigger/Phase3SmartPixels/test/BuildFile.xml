@@ -4,7 +4,7 @@
 </bin>
 <bin file="testSmartPixelsRefitV3.cpp" name="testSmartPixelsRefitV3">
   <use name="catch2"/>
-  <use name="json"/>
+  <use name="FWCore/ParameterSet"/>
   <use name="L1Trigger/Phase3SmartPixels"/>
 </bin>
 <bin file="refitV3NanoClosure.cpp" name="refitV3NanoClosure">
@@ -16,9 +16,7 @@
 <test name="testCrabDatasetCampaign" command="python3 ${CMSSW_BASE}/src/L1Trigger/Phase3SmartPixels/test/testCrabDatasetCampaign.py"/>
 <bin file="testSmartPixelsOutputEmulator.cpp" name="testSmartPixelsOutputEmulator">
   <use name="catch2"/>
-  <use name="DataFormats/Math"/>
   <use name="FWCore/ParameterSet"/>
   <use name="json"/>
-  <use name="root"/>
   <use name="L1Trigger/Phase3SmartPixels"/>
 </bin>
