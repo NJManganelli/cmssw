@@ -22,6 +22,5 @@ implementation is ngtagger-train `eval_refitq/replay/`.
    ```
    The converter tabulates every lookup through the replay's own code at every index along each axis
    and checks the written correctionlib files against itself before writing the manifest.
-6. **Closure:** `testSmartPixelsRefitV3` (unit) and `refitV3NanoClosure` (the engine against the
-   replay's reference on 10 events per scenario) must pass, then point `seedlessRefitV3.payloadManifest`
-   at the new set.
+6. **Checks:** `testSmartPixelsRefitV3` (unit) must pass; any comparison with the replay is made outside
+   CMSSW. Then point `seedlessRefitV3.payloadManifest` at the new set.

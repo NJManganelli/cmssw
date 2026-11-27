@@ -250,7 +250,7 @@ namespace smartpixels::v3 {
     return out;
   }
 
-  ProjectionCov projectWithCov(const Vec5& a, const Mat5& C, double s0, const Module& m, bool oneSided) {
+  ProjectionCov projectWithCov(const Vec5& a, const Mat5& C, double s0, const Module& m) {
     ProjectionCov out;
     out.p = projectToModule(a, s0, m, false);
     const bool disc = isDisc(m.surface);
@@ -262,7 +262,7 @@ namespace smartpixels::v3 {
       const Projection pp = projectToModule(ap, out.p.s, m, disc);
       const Projection pm = projectToModule(am, out.p.s, m, disc);
       const std::array<double, 4> vp{{pp.u, pp.v, pp.cotA, pp.cotB}}, vm{{pm.u, pm.v, pm.cotA, pm.cotB}};
-      const bool both = pp.ok && pm.ok && !oneSided;
+      const bool both = pp.ok && pm.ok;
       for (int r = 0; r < 4; ++r) {
         const double cen = (vp[r] - vm[r]) / (2 * kJacEps[j]);
         const double fwd = (vp[r] - nom[r]) / kJacEps[j];
@@ -605,8 +605,6 @@ namespace smartpixels::v3 {
       k += "a";
     if (uses(0, 1, 1, step))
       k += "b";
-    if (cfg_.knownBad == "skip_price_xyab_always")
-      k = "xyab";
     return k;
   }
 
@@ -636,7 +634,6 @@ namespace smartpixels::v3 {
     const Material& mat = pay_.material;
     const double tanl = a[2];
     const double p = ptOf(a, kpt) * std::sqrt(1.0 + tanl * tanl);
-    const double discScale = cfg_.knownBad == "disc_scale_1" ? 1.0 : mat.discScale;
     // every crossing is found on the incoming state before any kink is added
     struct X {
       double s, r;
@@ -665,7 +662,7 @@ namespace smartpixels::v3 {
       const auto& pl = planes[k];
       if (!(xs[k].on && xs[k].s > sCur + 1e-6 && xs[k].s <= sPrev + 1e-6))
         continue;
-      const double xx0 = pl.disc ? discScale * pl.xx0 : mat.cylScale * pl.xx0;
+      const double xx0 = pl.disc ? mat.discScale * pl.xx0 : mat.cylScale * pl.xx0;
       const double path = pl.disc ? 1.0 / std::max(std::abs(tanl), 1e-6) : 1.0;
       addKink(C, highlandTheta2(xx0 * path, p, tanl, mat.c0, mat.c1), xs[k].r, tanl);
     }
@@ -689,8 +686,7 @@ namespace smartpixels::v3 {
         Lv = r.surface;
     if (Lv < 0)
       return;
-    const bool byRadius = cfg_.knownBad == "inner_material_by_radius";
-    if (!discGoing || byRadius) {
+    if (!discGoing) {
       addMaterialBarrel(c.a, c.C, 0, Lv, kpt, true);
     } else {
       std::vector<MaterialPlane> planes = pay_.material.discGoing;
@@ -711,9 +707,8 @@ namespace smartpixels::v3 {
       sig[0] = qpay_->sizeblind(0, std::abs(ca));
       sig[1] = qpay_->sizeblind(1, std::abs(cb));
     } else if (cfg_.rtables) {
-      const bool swap = cfg_.knownBad == "r_lookup_swapped";
-      sig[0] = pay_.rU(cl.sizeX, std::abs(swap ? cb : ca));
-      sig[1] = pay_.rV(cl.sizeY, std::abs(swap ? ca : cb));
+      sig[0] = pay_.rU(cl.sizeX, std::abs(ca));
+      sig[1] = pay_.rV(cl.sizeY, std::abs(cb));
     }
     if (cfg_.posVarAdd[0] != 0. || cfg_.posVarAdd[1] != 0.) {
       sig[0] = std::sqrt(sig[0] * sig[0] + cfg_.posVarAdd[0]);
@@ -740,13 +735,8 @@ namespace smartpixels::v3 {
       if (!isDisc(S)) {
         const int s = pay_.orientation(m.detId);
         e = pay_.barrelAngle(S, s, barrelKey(s, ca, cb), ia == 1);
-        if (cfg_.knownBad == "barrel_centre_global_sign" && ia == 1 && s != 0)
-          e.c = s * e.c;
       } else {
-        double key = discKey(ca, cb);
-        if (cfg_.knownBad == "disc_key_facing_mirrored" && m.ez[2] < 0)
-          key = -key;
-        e = pay_.discAngle(S, key, ia == 1);
+        e = pay_.discAngle(S, discKey(ca, cb), ia == 1);
       }
       applyAngleEntry(e, meas[2 + ia], sig[2 + ia]);
       if (modes)
@@ -801,8 +791,7 @@ namespace smartpixels::v3 {
                                                bool& fallback) const {
     std::vector<Cand> out;
     fallback = false;
-    const double nsig = cfg_.knownBad == "window_3sigma" ? 3.0 : cfg_.nsig;
-    const bool oneSided = cfg_.knownBad == "one_sided_jacobian";
+    const double nsig = cfg_.nsig;
     const double s0 = surfaceS(c.a, geo_, S);
     if (!std::isfinite(s0))
       return out;
@@ -826,7 +815,7 @@ namespace smartpixels::v3 {
     }
     if (m0 < 0)
       return out;
-    const ProjectionCov p0 = projectWithCov(c.a, c.C, s0, geo_.modules()[m0], oneSided);
+    const ProjectionCov p0 = projectWithCov(c.a, c.C, s0, geo_.modules()[m0]);
     double rEll = kInf;  // infinite when the nearest-module projection fails: every module of the surface is tried
     fallback = !p0.p.ok;
     const bool wadd = cfg_.windowVarAdd && (cfg_.posVarAdd[0] != 0. || cfg_.posVarAdd[1] != 0.);
@@ -843,7 +832,7 @@ namespace smartpixels::v3 {
       const Module& m = geo_.modules()[rows[i]];
       if (!(dist[i] <= rEll + slack + std::hypot(m.hw, m.hl)))
         continue;
-      const ProjectionCov pj = projectWithCov(c.a, c.C, s0, m, oneSided);
+      const ProjectionCov pj = projectWithCov(c.a, c.C, s0, m);
       if (!pj.p.ok)
         continue;
       double su = std::sqrt(std::max(pj.S[0][0], 0.)), sv = std::sqrt(std::max(pj.S[1][1], 0.));
@@ -996,8 +985,7 @@ namespace smartpixels::v3 {
       return res;
     const VisitPlan vp = visitPlan(aOT, geo_, active, cfg_.outsideIn, cfg_.discMarginCm);
     res.discGoing = vp.discGoing;
-    const bool discGoing = cfg_.knownBad == "disc_flag_no_margin" ? visitPlan(aOT, geo_, active, cfg_.outsideIn, 0.).discGoing
-                                                                  : vp.discGoing;
+    const bool discGoing = vp.discGoing;
     const int ns = static_cast<int>(vp.seq.size());
 
     Copy c0;
@@ -1005,7 +993,7 @@ namespace smartpixels::v3 {
     c0.C = COT;
     if (cfg_.otNPar == 4 || !(c0.C[4][4] > 0))
       c0.C[4][4] = std::max(c0.C[4][4], 0.25);
-    if (cfg_.seedSmooth && cfg_.knownBad != "seed_model_off") {
+    if (cfg_.seedSmooth) {
       const double tanl = aOT[2];
       const double p = ptOf(aOT, kpt) * std::sqrt(1.0 + tanl * tanl);
       const Mat5 dC = pay_.seed.dC(std::abs(std::asinh(tanl)), p, &res.seedClipped);
@@ -1016,7 +1004,6 @@ namespace smartpixels::v3 {
     res.seedC = c0.C;
     c0.rec.assign(ns, StepRecord{});
     std::vector<Copy> copies{c0};
-    const bool tree2 = cfg_.tree2 && cfg_.knownBad != "k1_not_two_layer";
 
     // commit the pending windows: the copies of the winning branch survive
     auto commit = [&](const std::vector<int>& idx, const std::vector<std::array<double, 2>>* x2) {
@@ -1082,7 +1069,7 @@ namespace smartpixels::v3 {
             *xx = gateStat(k, clusters[k.module][k.cl], j, 0);
           }
       }
-      if (!tree2) {
+      if (!cfg_.tree2) {
         for (size_t q = 0; q < t.size(); ++q)
           if (kb[q] >= 0) {
             const Cand& k = cands[q][kb[q]];
@@ -1119,11 +1106,10 @@ namespace smartpixels::v3 {
           continue;
         const bool first = j == 0;
         const int code = (discGoing && S <= 4) ? S + 100 : S;
-        const double P = cfg_.knownBad == "skip_price_star_only" ? pay_.skipPrice("xyab", 0, false)
-                                                                 : pay_.skipPrice(dimsKey(j), code, first);
+        const double P = pay_.skipPrice(dimsKey(j), code, first);
         Copy& c = copies[t[q]];
         c.rec[j].skipPrice = P;
-        c.rec[j].skipLevel = cfg_.knownBad == "skip_price_star_only" ? 4 : pay_.skipPriceLevel(dimsKey(j), code, first);
+        c.rec[j].skipLevel = pay_.skipPriceLevel(dimsKey(j), code, first);
         Copy ru = c, sk = c;
         c.branch = 0;
         c.pend = true;
