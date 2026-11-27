@@ -41,7 +41,7 @@ public:
 
   uint16_t sizeX() const { return sizeX_; }
   uint16_t sizeY() const { return sizeY_; }
-  uint16_t size() const { return size_; }          // number of fired pixels
+  uint16_t size() const { return size_; }
   float charge() const { return charge_; }         // electrons
   ClusterRef cluster() const { return cluster_; }
 

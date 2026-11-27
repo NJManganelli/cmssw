@@ -21,7 +21,6 @@ public:
   float chargeFrac() const { return chargeFrac_; }
   bool merged() const { return merged_; }
 
-  // True incidence angles at the module from the dominant TrackingParticle's helix; -999 if unavailable.
   float trueCotAlpha() const { return trueCotAlpha_; }
   float trueCotBeta() const { return trueCotBeta_; }
 
