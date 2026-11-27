@@ -79,7 +79,7 @@ namespace smartpixels::brgbl {
 
   class Forest {
   public:
-    explicit Forest(const std::string& path);
+    Forest(const std::string& path, const std::string& text);
     ~Forest();
     double margin(const std::vector<float>& x) const;
     double probability(const std::vector<float>& x) const { return 1. / (1. + std::exp(-margin(x))); }
