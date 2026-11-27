@@ -1,7 +1,6 @@
 import FWCore.ParameterSet.Config as cms
 from PhysicsTools.NanoAOD.common_cff import Var
 
-#### L1 PF / Puppi candidate tables
 l1tPuppiCandsTable = cms.EDProducer(
     "SimpleTriggerL1PFCandidateFlatTableProducer",
     src = cms.InputTag("l1tLayer2Deregionizer", "Puppi"),
@@ -47,7 +46,6 @@ l1tPFCandsTable = l1tPuppiCandsTable.clone(
     doc = cms.string("Layer-1 particle flow candidates (pre-Puppi)"),
 )
 
-#### Jet-constituent link tables, with the jetIdx and l1TrackIdx columns of the candidate table
 l1tSC4NGJetCandsTable = cms.EDProducer(
     "L1JetCandLinkTableProducer",
     jets = cms.InputTag("l1tSC4NGJetProducer", "l1tSC4NGJets"),
@@ -84,7 +82,6 @@ l1tSC8JetCandsTable = l1tSC4NGJetCandsTable.clone(
     writeCandExtension = cms.bool(False),
 )
 
-#### HGCal multicluster table
 l1tHGCClusterTable = cms.EDProducer(
     "SimpleTriggerL1HGCalMulticlusterFlatTableProducer",
     src = cms.InputTag("l1tHGCalBackEndLayer2Producer", "HGCalBackendLayer2Processor3DClustering"),
@@ -128,7 +125,6 @@ l1tExtPuppiCandHGCClusterLinkTable = l1tPuppiCandHGCClusterLinkTable.clone(
     candTableName = cms.string("L1ExtPuppiCand"),
 )
 
-#### Track MC truth on the candidate tables
 l1tPuppiCandTrackTruthTable = cms.EDProducer(
     "L1PFCandTrackTruthTableProducer",
     cands = cms.InputTag("l1tLayer2Deregionizer", "Puppi"),
