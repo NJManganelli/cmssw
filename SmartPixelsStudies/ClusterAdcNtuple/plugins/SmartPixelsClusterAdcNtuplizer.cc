@@ -1,37 +1,5 @@
-// SmartPixelsClusterAdcNtuplizer: one TTree row per IT pixel cluster (TBPX L1-L4, and the
-// TFPX/TEPX discs in the rec-hit producer's discScope), carrying
-// the SPARSE pixel map plus everything needed to interpret it and to train a
-// per-cluster angle/position regressor on TrackingParticle truth.
-//
-// SCOPE. A study ntuple, deliberately NOT a nano table. It reads the SAME
-// spixSmartPixelsRecHits (SmartPixelsRecHit + SmartPixelsRecHitTruth) that feed the
-// L1TSmartPixelsCluster nano table, iterated in the same order, so a barrel row k of an
-// event here is row k of that table (clIdx), and (event, detId, localX, localY) agree.
-//
-// ROWS: every cluster on TBPX layers 1..maxLayer and every disc cluster the producer
-// emitted -- TP-linked, simlinked-without-TP and simlink-free, any pT. No truncation of
-// the pixel list. Disc rows have layer = 0 and subdet = 2, and carry disk/side/ring; disc
-// hits have no payload angle (pHas* = 0). clIdx counts barrel and disc rows separately:
-// a barrel clIdx is the L1TSmartPixelsCluster row, a disc clIdx is the table row minus
-// the event's barrel count only when both run with the same discScope.
-//
-// TRUTH.
-//  * tpLocalCotAlpha/Beta: copied from SmartPixelsRecHitTruth, i.e. the producer's
-//    helix-propagated direction evaluated at the RECO hit position (identical to the
-//    nano column of the same name).
-//  * hx*: the dominant TP's helix intersected with the module mid-plane (local z = 0):
-//    true local x/y and the direction there. Pure helix from the TP production state
-//    in the uniform field bz(0,0,0) -- the producer's model -- so no multiple
-//    scattering and no energy loss.
-//  * sh*: the highest-|p| PSimHit of the cluster's dominant SimTrack on this module, when one
-//    exists (g4SimHits = SIGNAL crossing only, ~2% of PU200 clusters): entry/exit
-//    derived direction and position interpolated to local z = 0.
-//
-// LINK CLASS (linkClass): 0 = no pixel carries a PixelDigiSimLink; 1 = simlinked, but
-// no contributing SimTrack belongs to a TrackingParticle (e.g. sub-threshold particles);
-// 2 = TP-linked (tpIdx >= 0). Classification logic is the producer's (winner-takes-pixel
-// on the link fraction, charge summed per TP index) and is cross-checked against the
-// producer's own TP choice (mismatch count printed at endJob; must be 0).
+// Writes one TTree entry per inner-tracker pixel cluster of the SmartPixels rec hits, with the sparse pixel map,
+// the module geometry and the tracking-particle truth.
 
 #include "CommonTools/UtilAlgos/interface/TFileService.h"
 #include "CondFormats/DataRecord/interface/SiPixelLorentzAngleRcd.h"
@@ -77,7 +45,7 @@
 #include <vector>
 
 namespace {
-  // MUST match the emuDebug layout of SmartPixelsRecHitProducer (kEmuDebugStride)
+  // must match the emuDebug layout of SmartPixelsRecHitProducer
   constexpr unsigned kEmuDebugStride = 15;
   const char* const kEmuDebugCols[kEmuDebugStride] = {"emuCnnA",    "emuCnnB",    "emuCnnSigA", "emuCnnSigB", "emuClass",
                                                       "emuHxDist",  "emuDrawA",   "emuDrawB",   "emuPseudoA", "emuPseudoB",
@@ -113,48 +81,39 @@ private:
   unsigned long long nClusters_ = 0, nTpMismatch_ = 0, nHelixFail_ = 0;
 
   TTree* tree_ = nullptr;
-  // --- identity
   unsigned run_, lumi_;
   unsigned long long event_;
   int clIdx_, idxInDet_;
   unsigned detId_;
   int subdet_, layer_, ladder_, module_, disk_, side_, ring_, panel_;
-  // --- reco
   float localX_, localY_, sigX_, sigY_, gX_, gY_, gZ_, gR_, gPhi_;
   int sizeX_, sizeY_, size_;
   float charge_;
   int minRow_, minCol_;
-  float originLocalX_, originLocalY_;  // local coords of the (minRow, minCol) pixel CORNER
+  float originLocalX_, originLocalY_;  // local coordinates of the corner of the (minRow, minCol) pixel
   std::vector<short> pxRow_, pxCol_, pxAdc_;
   std::vector<int> pxQ_;
-  // --- module
   float pitchX_, pitchY_, thickness_;
   int nRows_, nCols_;
   float modX_, modY_, modZ_;
   float axXx_, axXy_, axXz_, axYx_, axYy_, axYz_, axZx_, axZy_, axZz_;
   float bModX_, bModY_, bModZ_, laPerT_, driftX_, driftY_, driftZ_;
-  float laSimPerT_, tanLAx_, tanLAy_;  // digitizer: SimRcd LA, module-centre B
-  float bLocX_, bLocY_, bLocZ_, bMag_;  // B at the CLUSTER position, local frame
+  float laSimPerT_, tanLAx_, tanLAy_;  // Lorentz angle of the sim record, with the field at the module centre
+  float bLocX_, bLocY_, bLocZ_, bMag_;  // field at the cluster position, local frame
   int zOutward_, is3D_;
-  // --- the rec-hit angle: PixelAV payload draw (baseline), or the emulator with angleSource=emu
   float pCotA_, pCotB_, pSigA_, pSigB_;
   int pHasA_, pHasB_, pSatA_, pSatB_, pEmuClass_;
-  // --- emulator internals (the producer's emuDebug product, when present)
   edm::EDGetTokenT<std::vector<double>> emuDebugToken_;
   std::array<double, kEmuDebugStride> emu_;
-  // --- link classification
   int linkClass_, nTp_, nSimTrk_;
   float qFracLinked_, qFracTp_;
   int domSimTrackId_, domSimEvent_, domSimBx_, domSimPdg_, domSimHasTp_;
   float domSimFrac_, domSimPt_, domSimEta_;
-  // --- dominant TP
   int tpIdx_, tpPdgId_, tpCharge_, tpBx_, tpEvent_, tpMerged_;
   float tpPt_, tpEta_, tpPhi_, tpVx_, tpVy_, tpVz_, tpPx_, tpPy_, tpPz_, tpChargeFrac_, tpSecondFrac_;
   float tpLocalCotAlpha_, tpLocalCotBeta_;
-  // --- helix at module plane
   int hxOk_, hxNRoots_;
   float hxLocalX_, hxLocalY_, hxCotAlpha_, hxCotBeta_, hxS_, hxDist_, hxTurns_;
-  // --- PSimHit
   int shN_, shPdg_, shProcess_;
   float shLocalX_, shLocalY_, shCotAlpha_, shCotBeta_, shPabs_, shTof_, shEloss_, shPathZ_;
 };
@@ -381,16 +340,15 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
     const auto tsv = truths.find(dsv.detId());
     if (tsv == truths.end() || tsv->size() != dsv.size())
       throw cms::Exception("ClusterAdcNtuple") << "rechit/truth misaligned on det " << dsv.detId();
-    const auto truthSet = *tsv;  // DetSet view into the truth collection
+    const auto truthSet = *tsv;
 
-    // ---- per-module constants
     const auto& ptopo = pdu->specificTopology();
     const auto& surf = pdu->surface();
     const auto pitch = ptopo.pitch();
     detId_ = did.rawId();
     subdet_ = did.subdetId();
     layer_ = lay;
-    // Phase-2 PXF: pxfBlade is the RING, pxfDisk runs 1-8 TFPX then 9-12 TEPX
+    // Phase-2 forward pixel: pxfBlade is the ring; pxfDisk is 1-8 for TFPX and 9-12 for TEPX
     ladder_ = isDisc ? -1 : topo.pxbLadder(did);
     module_ = isDisc ? topo.pxfModule(did) : topo.pxbModule(did);
     disk_ = isDisc ? topo.pxfDisk(did) : 0;
@@ -413,16 +371,12 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
     axZx_ = ez.x(); axZy_ = ez.y(); axZz_ = ez.z();
     // barrel: local z points away from the beam line; disc: away from z = 0
     zOutward_ = (isDisc ? ez.z() * mc.z() : ez.x() * mc.x() + ez.y() * mc.y()) > 0 ? 1 : -1;
-    // 3D sensor => Pixel3DDigitizerAlgorithm (usePseudoPixel3DAlgo = False by default)
     const auto mtype = geom.getDetectorType(did);
     is3D_ = (mtype == TrackerGeometry::ModuleType::Ph2PXB3D || mtype == TrackerGeometry::ModuleType::Ph2PXF3D) ? 1 : 0;
-    // Field at the MODULE CENTRE: the point both the Phase-2 digitizer
-    // (Phase2TrackerDigitizer::accumulate) and the CPE (PixelCPEBase) evaluate it at.
+    // field at the module centre, where both the digitizer and the CPE evaluate it
     const LocalVector bl = surf.toLocal(field.inTesla(mc));
     bModX_ = bl.x(); bModY_ = bl.y(); bModZ_ = bl.z();
-    // Digitizer drift: Phase2TrackerDigitizerAlgorithm::driftDirection with the
-    // SiPixelLorentzAngleSimRcd value (LorentzAngle_DB = True for the IT), Alpha2Order on;
-    // tan components = dir/scale (TanLorenzAngleY used because Alpha2Order is on).
+    // drift as in Phase2TrackerDigitizerAlgorithm::driftDirection, with the second-order term
     laSimPerT_ = laSim ? laSim->getLorentzAngle(did.rawId()) : -999.f;
     if (laSim) {
       const float a2 = laSimPerT_ * laSimPerT_;
@@ -432,7 +386,7 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
     } else {
       tanLAx_ = tanLAy_ = -999.f;
     }
-    // Drift direction exactly as PixelCPEBase::driftDirection (alpha2Order on).
+    // drift direction as in PixelCPEBase::driftDirection, with the second-order term
     laPerT_ = la ? la->getLorentzAngle(did.rawId()) : -999.f;
     if (la) {
       const float a2 = laPerT_ * laPerT_;
@@ -463,7 +417,7 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
       const auto& tr = truthSet[j];
       const SiPixelCluster& cl = *rh.cluster();
       ++nClusters_;
-      // barrel: row in the L1TSmartPixelsCluster table; discs: a separate running index
+      // barrel and disc clusters are indexed separately
       clIdx_ = isDisc ? discIdx++ : clIdx++;
       idxInDet_ = tr.idxInDet();
 
@@ -497,7 +451,6 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
       for (unsigned k = 0; k < kEmuDebugStride; ++k)
         emu_[k] = emuDebug.isValid() ? (*emuDebug)[(dsvBegin + j) * kEmuDebugStride + k] : -999.;
 
-      // ---- pixels + truth aggregation (producer logic, re-derived)
       pxRow_.clear(); pxCol_.clear(); pxQ_.clear(); pxAdc_.clear();
       std::map<int, double> qByTp;
       std::map<std::pair<unsigned, unsigned>, double> qBySim;
@@ -538,7 +491,6 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
       qFracTp_ = qTot > 0 ? qTpSum / qTot : 0.f;
       linkClass_ = qBySim.empty() ? 0 : (qByTp.empty() ? 1 : 2);
 
-      // dominant SimTrack (any TP or none)
       std::pair<unsigned, unsigned> domSim{0, 0};
       double qDomSim = 0;
       for (const auto& kv : qBySim)
@@ -568,7 +520,7 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
         }
       }
 
-      // ---- dominant TP: the producer's choice is authoritative (it defines tpIdx)
+      // the producer's choice defines tpIdx; the one derived here is only cross-checked
       tpIdx_ = tr.hasTp() ? static_cast<int>(tr.dominantTp().key()) : -1;
       if (tpIdx_ != myDom)
         ++nTpMismatch_;
@@ -590,7 +542,7 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
         tpVx_ = tp.vx(); tpVy_ = tp.vy(); tpVz_ = tp.vz();
         tpPx_ = tp.px(); tpPy_ = tp.py(); tpPz_ = tp.pz();
 
-        // ---- helix x module mid-plane: the crossing nearest the hit (shared with the emulator's class T)
+        // helix crossing of the module mid-plane nearest the hit
         const smartpixels::TpHelix hx(tp, bz);
         const auto hc = smartpixels::helixPlaneCrossing(hx, surf, gp, helixStep_);
         hxNRoots_ = hc.nRoots;
@@ -614,10 +566,8 @@ void SmartPixelsClusterAdcNtuplizer::analyze(const edm::Event& iEvent, const edm
         tpPt_ = tpEta_ = tpPhi_ = tpVx_ = tpVy_ = tpVz_ = tpPx_ = tpPy_ = tpPz_ = -999.f;
       }
 
-      // ---- PSimHit of the dominant SimTrack on this module (signal only in practice).
-      // Secondaries that Geant4 does not save (delta rays) inherit their ancestor's
-      // trackId, so one det can hold several hits of "the same" track; the one with the
-      // highest momentum is the primary crossing, not a soft delta segment.
+      // Delta rays that Geant4 does not save inherit their ancestor's track id, so the hit with the
+      // highest momentum is taken as the primary crossing.
       shN_ = 0;
       shPdg_ = shProcess_ = 0;
       shLocalX_ = shLocalY_ = shCotAlpha_ = shCotBeta_ = shPabs_ = shTof_ = shEloss_ = shPathZ_ = -999.f;
