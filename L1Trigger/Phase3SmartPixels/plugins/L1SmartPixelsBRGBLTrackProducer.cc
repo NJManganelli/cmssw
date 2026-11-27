@@ -20,6 +20,7 @@
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <memory>
 
@@ -27,6 +28,16 @@ namespace {
   namespace bg = smartpixels::brgbl;
   using bg::L1Track;
   using bg::L1TrackCollection;
+
+  std::unique_ptr<const bg::Payload> loadPayload(const std::string& manifest) {
+    const auto start = std::chrono::steady_clock::now();
+    auto p = std::make_unique<const bg::Payload>(manifest);
+    const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
+    edm::LogInfo("SmartPixelsBRGBL") << "payload " << p->manifestPath << " (manifest md5 " << p->manifestMd5
+                                     << "): " << p->finalTable->size() << " final and " << p->step1Table->size()
+                                     << " step-1 coefficient sets, built in " << seconds.count() << " s";
+    return p;
+  }
 }  // namespace
 
 class L1SmartPixelsBRGBLTrackProducer : public edm::global::EDProducer<> {
@@ -61,14 +72,11 @@ L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::Para
       expectedOTFitParameters_(cfg.getParameter<int>("expectedOTFitParameters")),
       maxLayer_(cfg.getParameter<unsigned>("maxLayer")),
       maxDisk_(smartpixels::discScopeMaxDisk(cfg.getParameter<std::string>("discScope"))),
-      payload_(std::make_unique<const bg::Payload>(cfg.getParameter<std::string>("payloadManifest"))),
+      payload_(loadPayload(cfg.getParameter<std::string>("payloadManifest"))),
       chain_(*payload_, cfg.getParameter<bool>("readWidths")),
       tracksPut_(produces<L1TrackCollection>("Level1TTTracks")),
       otPut_(produces<std::vector<TTTrackRef>>("Level1TTTracks")),
       sidecarPut_(produces<smartpixels::BRGBLSidecar>()) {
-  edm::LogInfo("SmartPixelsBRGBL") << "payload " << payload_->manifestPath << " (manifest md5 " << payload_->manifestMd5
-                                   << "): " << payload_->finalTable->size() << " final and "
-                                   << payload_->step1Table->size() << " step-1 coefficient sets";
   for (const auto& [name, table] : {std::make_pair("final", payload_->finalTable.get()),
                                     std::make_pair("step-1", payload_->step1Table.get())}) {
     edm::LogInfo log("SmartPixelsBRGBL");
