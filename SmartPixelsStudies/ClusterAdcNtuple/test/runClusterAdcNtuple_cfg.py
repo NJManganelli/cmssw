@@ -1,12 +1,6 @@
-"""Cluster ADC-map ntuple over the PU200 ttbar D121 RelVal (GEN-SIM-DIGI-RAW).
+"""Cluster ADC-map ntuple: rebuilds the SmartPixels cluster and rec hit chain and writes one TTree entry per pixel cluster.
 
-Rebuilds the SmartPixels-owned cluster chain exactly as the nano jobs do
-(customizeSmartPixels_cff.ensureSmartPixelsRecHits: spixPixelClusters ->
-spixPixelRecHits -> spixSmartPixelsRecHits, from simSiPixelDigis:Pixel) with the
-v4fixed PixelAV payload + noise v6 (as spix_sweep15_500), then writes one TTree row
-per TBPX cluster and per disc cluster in discScope (default all = TFPX + TEPX).
-
-  cmsRun runClusterAdcNtuple_cfg.py maxEvents=5 outputFile=/work/clusterntuple/test5.root
+  cmsRun runClusterAdcNtuple_cfg.py maxEvents=5 outputFile=<file>
 """
 import FWCore.ParameterSet.Config as cms
 from FWCore.ParameterSet.VarParsing import VarParsing
