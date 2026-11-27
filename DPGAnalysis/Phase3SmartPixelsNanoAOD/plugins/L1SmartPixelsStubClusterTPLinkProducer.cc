@@ -1,8 +1,4 @@
-// The TrackingParticles the OT stub table links to through its clusters: the owner
-// (smartpixels::dominantTrackingParticle) of both clusters of every stub, once each -- the TPs
-// behind L1TOTStub_tpIdxInner / tpIdxOuter, which also cover the stub clusters entering the
-// SmartPixels track tpIdx. Input of the "linked" L1TTP selection
-// (L1TrackingParticleTableProducer linkedTrackingParticles).
+// Produces the TrackingParticles the OT stub table links to: the dominant one of both clusters of every stub, once each.
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"

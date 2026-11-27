@@ -1,78 +1,6 @@
-// Nano table of EVERY IT pixel cluster, deliberately UNTRUNCATED.
-//
-// WHY UNTRUNCATED. The refit's match stage faces ~20-40 clusters on the crossed
-// module at PU200 (measured: 40.6 / 32.7 / 31.6 / 19.7 per occupied module on
-// L1-L4, p95 up to 72). The static window admits ~2 of those and
-// maxHitsPerWindow truncates at 8. Every combinatorics question -- how wide a
-// window can be afforded, what a covariance-derived window would admit, how much
-// sequential refitting reduces the candidate pool -- is a question about the
-// clusters the current window THREW AWAY. A truncated or window-filtered table
-// therefore cannot answer any of them, and a truth-pT-filtered table is worse
-// than useless: it removes precisely the soft clusters that do the confusing,
-// which would make the measured combinatorics optimistic by ~45x.
-//
-// It is consequently a large table (~74k rows/event at PU200 with ID1-ID4, measured
-// 3.1 MB/event) and belongs only to the @SPClustersStubs nano flavour. It is never
-// added to a physics tier. See the payload breakdown below.
-//
-// WHAT A "MODULE" IS (D121 geometry, measured by SmartPixelsClusterCensusAnalyzer).
-// One module == one PixelGeomDetUnit == one DetId == the unit this table's detId
-// column identifies and the unit the refit candidate loop scans:
-//
-//   layer  modules  rows x cols  pixels/module  ROCs(x,y)  rows,cols/ROC  pitch [um]
-//     L1     216     672 x 216      145 152        1 x 1     672 x 216     25 x 100
-//     L2     216     672 x 434      291 648        1 x 2     672 x 217     25 x 100
-//     L3     180    1354 x 434      587 636        2 x 2     677 x 217     25 x 100
-//     L4     252    1354 x 434      587 636        2 x 2     677 x 217     25 x 100
-//                                                        (864 TBPX modules total)
-//
-// There is NO separate "sensor" DetId in CMSSW: the sensor and its readout-chip
-// array are a single detUnit addressed as one pixel matrix. The nearest thing to a
-// sensor subdivision is the topology's ROC tiling above (rocsX x rocsY) -- an L1
-// module is one tile, an L3/L4 module is a 2x2 array of tiles ~677x217 pixels each.
-// Treat that tiling as CMSSW's pixel-addressing granularity, NOT as a verified 1:1
-// map to physical RD53 chips; nothing here establishes the latter.
-//
-// Physical extent follows from pitch: an L1 module is 672*25um x 216*100um =
-// 16.8 x 21.6 mm; an L3/L4 module is 33.9 x 43.4 mm.
-//
-// PER-CLUSTER PAYLOAD. Measured 88.6 stored bits/cluster (11.1 B) on the original
-// 12-column table; the table has since grown the global-frame geometry block and
-// raised localX/localY from 10 to 16 mantissa bits, so it is now larger and the
-// figure needs re-measuring before being quoted. What has NOT changed is why the
-// precision is what it is: globalPhi and the direction columns are stored at 16
-// mantissa bits (~4.8e-5 rad) because reconstructing phi from lower-precision
-// Cartesian columns would give ~1 mrad, several times the sensor resolution, and
-// would make any angular result an artefact of storage rather than of physics.
-//
-// ONE TABLE FOR BARREL AND DISCS. Rows are every TBPX cluster (layers 1..maxLayer)
-// FIRST, then every disc cluster in discScope (default sp = ID1-ID4, TFPX disks 1-4),
-// in the order of smartpixels::clusterTableOrder, which the refit's selClusterIdx
-// uses too. The barrel prefix is the historical barrel-only table row for row.
-// surface (1-4 = IL1-IL4, 10 + disk on the discs) is the one column to select on;
-// (detId, idxInDet) is a stable per-event key. The table emits EVERY rec hit and
-// refuses to run if the rec hits were made with a different disc scope or layer
-// range, since the refit's row indices assume table == rec hits.
-//
-// DISC COLUMN SEMANTICS. On a disc module local x is along r-phi and localY runs
-// along the radius, pointing INWARD, so sigY is sigma_r (not sigma_z as on TBPX).
-// localCotAlpha/localCotBeta stay SIGNED in the module frame; the sign of the disc
-// cotBeta flips with the module facing (the two blade faces point opposite ways
-// along z), so compare directions through globalClusterCotTheta, not raw cotBeta.
-//
-// NAMING. Frame prefix only for sensor quantities (localX/localY, localCotAlpha/
-// Beta, globalR/Phi/Z, globalClusterPhi/CotTheta); "reco" is redundant because a
-// cluster carries ONLY reco quantities and truth is reachable solely through the
-// tp link. Truth carries the tp prefix, matching the convention already used on
-// L1TTrack (tpPt, tpEta, tpPdgId). cotAlpha/cotBeta are module-frame BY
-// DEFINITION (PixelAV) and so are named local*, not given a global twin.
-//
-// tpPt is the pT of the PARENT of the cluster's DOMINANT charge contributor,
-// assigned by the SAME charge-share logic L1SmartPixelsTrackProducer uses
-// (per-(eventId, SimTrackId) ADC sum over the cluster's pixels via
-// PixelDigi::pixelToChannel). TRUTH-ONLY: it exists to bound what an ideal
-// pT-discriminating on-sensor readout could buy, and must never be used as a
-// selection in anything claiming to be deployable.
+// Table of every IT pixel cluster in scope, untruncated: all barrel clusters, then all disc clusters,
+// in the order of smartpixels::clusterTableOrder, which the refit's selClusterIdx indexes.
+// On a disc module local y runs along the radius, pointing inward.
 
 #include "FWCore/Common/interface/Provenance.h"
 #include "FWCore/Framework/interface/Event.h"
@@ -190,16 +118,6 @@ public:
         surface.push_back(static_cast<uint8_t>(surf));
         detId.push_back(did.rawId());
         idxInDet.push_back(static_cast<uint16_t>(j));
-        // GLOBAL position and direction, computed HERE because this is where the
-        // geometry is. nano carries none, so without these every analysis would
-        // re-derive them from detId with its own copy of the tracker geometry --
-        // duplicated work and a silent divergence risk on TILTED modules (TBPX
-        // tilt reaches 16.5 deg, so the rotation is per-module, not per-layer).
-        //
-        // CYLINDRICAL, not Cartesian. globalR and globalPhi are stored at full float: at 16
-        // mantissa bits (canon_v3) the phi step reached 4.9 um at IL4, up to 0.53x the CPE
-        // sigX the census KF weights hits with, and the r step reached 0.14x sigY on discs,
-        // where r is the measured coordinate.
         if (pdu != nullptr) {
           const auto gp = pdu->toGlobal(rh.localPosition());
           globalR.push_back(std::hypot(gp.x(), gp.y()));
@@ -211,11 +129,8 @@ public:
           globalClusterCotTheta.push_back(gr.valid ? gr.dirCotTheta : -999.f);
           sigGlobalClusterPhi.push_back(gr.valid ? gr.sigDirPhi : -999.f);
           sigGlobalClusterCotTheta.push_back(gr.valid ? gr.sigDirCotTheta : -999.f);
-          // CLOSURE: rotate the global direction back and require the module-frame
-          // angles to reappear. A mis-applied rotation on a tilted module would
-          // otherwise be a large, silent error. The absolute tolerance is meaningless
-          // at grazing |cot| (the emu source reports up to ~5730), so the test keeps
-          // the range it had when hasAlpha/hasBeta still carried the |cot| <= 12 cap.
+          // Rotate the global direction back and require the module-frame angles to reappear;
+          // skipped at grazing angles, where an absolute tolerance is meaningless.
           if (rh.hasAlpha() && rh.hasBeta() && std::abs(rh.cotAlpha()) <= kClosureMaxAbsCot &&
               std::abs(rh.cotBeta()) <= kClosureMaxAbsCot &&
               !smartpixels::closesBackToModule(*pdu, gr, rh.cotAlpha(), rh.cotBeta()))
@@ -352,12 +267,6 @@ public:
       tab->addColumn<int32_t>("tpIdx", tpIdx,
                               std::string("TRUTH-ONLY, dominant charge contributor: ") + l1tnano::tpIdxDoc());
       tab->addColumn<float>("tpPt", tpPt, "TRUTH-ONLY: pT [GeV] of the dominant TP", bits(10));
-      // PRODUCTION STATE of the dominant TP, at reduced precision (vertex 16 bits, eta/phi 12
-      // bits): enough to tell a displaced TP from one that merely scattered, NOT enough to
-      // recompute a helix projection at IT or OT precision. For projections use the full-precision
-      // L1TTP row (L1TTP[tpIdx]). tpLocalCot{Alpha,Beta} are helix-propagated in the producer and
-      // ignore multiple scattering. NOTE these are at the PRODUCTION VERTEX, not at the module --
-      // do not use them as an incidence angle.
       tab->addColumn<float>("tpVx", tpVx, "TRUTH-ONLY: dominant TP production vertex x [cm]", bits(16));
       tab->addColumn<float>("tpVy", tpVy, "TRUTH-ONLY: dominant TP production vertex y [cm]", bits(16));
       tab->addColumn<float>("tpVz", tpVz, "TRUTH-ONLY: dominant TP production vertex z [cm]", bits(16));
@@ -392,18 +301,16 @@ public:
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
     edm::ParameterSetDescription desc;
     desc.add<edm::InputTag>("smartPixelsRecHits", edm::InputTag("spixSmartPixelsRecHits"))
-        ->setComment("SmartPixelsRecHit + Truth (same label): the single source of the "
-                     "sensor angle, shared with the refit so selClusterIdx is exact");
+        ->setComment("SmartPixelsRecHit and SmartPixelsRecHitTruth collections, the ones the refit reads");
     desc.add<std::string>("tableName", "L1TSmartPixelsCluster");
     desc.add<std::string>("discScope", "sp")
-        ->setComment("disc rows: none | sp (ID1-ID4) | tfpx | all. MUST equal the rec hits' discScope (checked)");
+        ->setComment("disc scope: none, sp (ID1-ID4), tfpx or all; must equal that of the rec hits");
     desc.add<unsigned>("maxLayer", 4)
-        ->setComment("highest TBPX layer kept (SmartPixels scope is 1..4); MUST equal the rec hits' (checked)");
+        ->setComment("highest TBPX layer kept; must equal that of the rec hits");
     desc.add<bool>("closurePrecision", false)
-        ->setComment("TEST ONLY (refit v3 closure): every float column at full precision");
+        ->setComment("store every float column at full precision (test only)");
     desc.add<bool>("doTruth", true)
-        ->setComment("attach the TRUTH-ONLY tp* block (tpIdx, tpPt, tpChargeFrac, "
-                     "tpLocalCot*, tpGlobalCluster*)");
+        ->setComment("add the truth-only tp columns");
     desc.add<edm::InputTag>("tpRowMap", edm::InputTag("l1tTrackingParticleTable"))
         ->setComment("L1TTP key -> row map from L1TrackingParticleTableProducer; tpIdx = -2 when absent");
     descriptions.addWithDefaultLabel(desc);

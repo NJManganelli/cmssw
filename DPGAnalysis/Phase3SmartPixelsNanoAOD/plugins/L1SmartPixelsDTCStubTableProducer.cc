@@ -1,26 +1,5 @@
-// Nano producer for the DTC stub frames the L1 tracklet track finder reads: one row per (stub, TFP
-// region) in ProducerDTC's output streams (TTDTC, ProducerDTC:StubAccepted).
-//
-// WHY THIS EXISTS. L1TOTStub describes each stub geometrically (float position, FE bend). The
-// tracklet chain does not read that: L1FPGATrackProducer takes, per processing region (nonant)
-// and DTC channel, the DTC's 64-bit frame, whose 36-bit stub word carries the integer r / z / phi,
-// the back-end bend code and the layer code (L1FPGATrackProducer.cc, "READ DTC STUB INFORMATION").
-// Emulating the finder from L1TOTStub alone misses four things this table gives exactly:
-//   - the integer coordinates and the bend code as the finder decodes them (trklet::Stub);
-//   - the nonant routing, including the overlap copy of a stub near a nonant border;
-//   - DTC acceptance (a stub absent from every stream was dropped by the DTC, e.g. by truncation);
-//   - the stream order, which fixes the order stubs reach the input router and the VM memories.
-//
-// ROWS. Every non-null frame of every (region, channel) stream, in the loop order of
-// L1FPGATrackProducer (region, then channel, then position in the stream). Gaps (null frames) are
-// not rows; `index` keeps the frame's position in its stream, gaps included.
-//
-// otStubIdx is the L1TOTStub row of the frame's TTStubRef (that table is in collection order, row ==
-// TTStubRef key). The producer asserts the DTC consumed the same stub product as L1TOTStub.
-//
-// withPositions (off by default; the closure's one-file checks) adds the TTStub position the
-// tracklet KF fits (trackerDTC::Setup::stubPosTT) and the bit-accurate position decoded from the
-// frame (Setup::stubPosDTC), with the phi LSB of the frame's module type.
+// Table of the DTC stub frames the L1 tracklet track finder reads: one entry per non-null frame,
+// in the finder's loop order (region, channel, position in the stream).
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/EventSetup.h"

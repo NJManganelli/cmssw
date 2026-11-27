@@ -2,27 +2,9 @@ import json
 
 import FWCore.ParameterSet.Config as cms
 
-# SmartPixels L1 nano add-on flavours (PhysicsTools/NanoAOD/autoNANO.py), composed on the
-# cmsDriver line after the base tier, in any order:
-#
-#   -s NANO:@Phase2L1DPGwithGen+@L1Trk+@SPTrk+@SPSeedlessRefit+@SPActiveLayersAAAA+...
-#
-# Every add-on only ADDS tables. Index columns that link two tables ("links") exist only
-# when both tables are in the nano, so each add-on ends with _reconcile, which derives all
-# links, the wiring of the selected SmartPixels variant and the TrackingParticle selection
-# from what the job contains at that point. Whichever end is added second therefore
-# creates a link, and the order of the add-ons does not matter.
-#
-# The SmartPixels variant is chosen by one mode tag (@SPSeedlessRefit = seedlessRefit) and one
-# mask tag (@SPActiveLayers<mask>, character k = ILk and IDk, A active, I inactive); the
-# second of the two wires it through the L1 emulation (smartPixelsCoopt). IIII is the
-# passthrough control: SmartPixels tables and wiring, tracks equal to their OT tracks, and
-# no mode tables (a passthrough variant has no refit sidecar). Settings that are not in a
-# tag name go through smartPixelsNanoParams (see there).
-#
-# The composition is recorded in process.smartPixelsNano. Completeness (a mode tag without
-# a mask tag, ...) can only be judged once every customisation has run, so it is checked
-# when cmsRun builds the process description.
+# SmartPixels L1 nano add-on flavours (PhysicsTools/NanoAOD/autoNANO.py), composed after the base tier in any order.
+# Each add-on only adds tables and ends with _reconcile, which derives every link between tables, the wiring of
+# the selected variant and the TrackingParticle selection from what the job contains.
 
 _STATE = "smartPixelsNano"
 
@@ -34,8 +16,7 @@ _TP_TRUTH_TAGS = {"TPTruth1GeV": "charged1GeV",
                   "TPTruthLinked": "linked",
                   "TPTruth1GeVLinked": "charged1GeVOrLinked",
                   "TPTruthAll": "all"}
-# The SmartPixels simulation version, written to every SmartPixels nano as nanoMetadata smartPixelsVersion (Runs tree).
-# "v2p6pre1" until v2.6 is minted (doc/RefitSidecarSpec.md); any schema or physics change bumps it.
+# SmartPixels simulation version, written to the nanoMetadata of every SmartPixels nano
 SMARTPIXELS_VERSION = "v2p6pre1"
 MASKS = [a + b + c + d for a in "AI" for b in "AI" for c in "AI" for d in "AI"]
 PASSTHROUGH_MASK = "IIII"
@@ -103,8 +84,7 @@ def _validateComposition(st):
     if "SPTrk" in addOns and not st.variant.value():
         raise RuntimeError("SmartPixels nano: @SPTrk needs a SmartPixels variant: compose a mode tag "
                            f"and a mask tag, or @SPActiveLayers{PASSTHROUGH_MASK} for the passthrough control")
-    # @PHYS without RECO+PAT in the job reads MINIAOD products from the input (_recordRecoInputs); the
-    # configuration never reads the input file, so the input kind must be stated (smartPixelsNanoParams)
+    # @PHYS without RECO+PAT in the job reads MINIAOD products from the input, whose kind must be stated
     if getattr(st, "_physNeedsMiniAOD", "") and getattr(st, "_inputHasMiniAOD", None) is not True:
         raise RuntimeError(st._physNeedsMiniAOD)
 
@@ -196,9 +176,7 @@ def _addToNano(process, taskName, labels):
         task.add(getattr(process, label))
 
 
-# ---------------------------------------------------------------------------
 # Add-on entry points (autoNANO customisations)
-# ---------------------------------------------------------------------------
 def addL1TrkTables(process):
     """@L1Trk: L1TTrack / L1TExtTrack (with the helix covariance) and their GTT columns;
     with the gen tier also the track truth columns."""
@@ -275,24 +253,13 @@ def useSPSeedlessRefit(process):
 
 
 def useSPSeedlessRefitV3(process):
-    """@SPSeedlessRefitV3: the seedless refit v3 (the replay's calibrated arm with the two-layer hit choice,
-    doc/RefitV3Design.md); the same tables as @SPSeedlessRefit, with the v3 columns filled."""
+    """@SPSeedlessRefitV3: the seedless refit v3, with the two-layer hit choice; the same tables as @SPSeedlessRefit, with the v3 columns filled."""
     return _useModeTag(process, "SPSeedlessRefitV3")
 
 
-# The quantization scenarios stored simultaneously (doc-archive/four-variant-embedding/PLAN.md): per collection
-# of the wired seedless v3 variant, a track set of each trunc quantization scenario (truncfloat, trunc4744,
-# trunc4444) beside the canonical notruncfloat set, and the heads of all four. Tracks and heads only. Two forms:
-#   @SPQuantTrackSetsSlim  per set: the track table, its refit summary without the TRUTH-ONLY cluster-majority
-#                          match, the ten hit aggregates as track columns, l1TrackIdx, the track -> accepted-cluster
-#                          links, the heads table
-#   @SPQuantTrackSetsFull  per set: as the canonical set (per-hit refit table with range flags, stub links, the
-#                          otlink truth copies), and the heads table
-# Settings (smartPixelsNanoParams): quantCollections (default prompt and ext), quantHeadsDir (the model directory,
-# quantHeadModelFile), quantHeadsFlat, headsAbsent ("<prompt|ext>:<mask>:<quantization scenario>" entries that get
-# no heads table, named in nanoMetadata smartPixelsHeadsAbsent), quantTestOutputs (TEST ONLY: the emulator's
-# per-cluster integer tables and the heads' inputs), quantStartRadius (default True: the start-radius head
-# <modelDir>/SmartPixels/<collection>/<mask>/<scenario>/start_radius.json in every heads table).
+# Quantization scenarios stored simultaneously: per collection, a track set of each trunc scenario beside the canonical one.
+# @SPQuantTrackSetsSlim stores each set's track table with the hit aggregates as track columns;
+# @SPQuantTrackSetsFull stores each set as the canonical one, with the per-hit refit table.
 QUANT_TAGS = {"SPQuantTrackSetsSlim": "slim", "SPQuantTrackSetsFull": "full"}
 QUANT_COLLECTIONS = ("prompt", "ext")
 _QUANT_KEYS = ("quantCollections", "quantHeadsDir", "quantHeadsFlat", "headsAbsent", "quantTestOutputs", "quantStartRadius")
@@ -350,9 +317,7 @@ def quantHeadModelFile(modelDir, coll, side, mask, scenario, window, head, flat=
 
 def quantHeadsModule(process, label, side, mask, scenario, tableName, spTables, hitTable, headsDir, flat=False,
                      writeFeatures=False, startRadius=False):
-    """The heads table of one quantization scenario's track set: the models of quantHeadModelFile under headsDir,
-    their MANIFEST.json, input definition "hitsum" (inputs 25-27 and 32-38 from the refit-hit table, or from the slim
-    set's track columns when hitTable is None). Returns the label."""
+    """The heads table of one quantization scenario's track set, with the models of quantHeadModelFile under headsDir; returns the label."""
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import l1tSmartPixelsTrackHeadsTable
     sched = _scheduled(process)
     ot, otTruth = (("l1tTracksTable", "l1tTracksTruthTable") if side == "prompt"
@@ -381,12 +346,7 @@ def quantHeadsModule(process, label, side, mask, scenario, tableName, spTables, 
               for w in ("prompt", "displaced")])) for h, out in TRACK_HEADS])))
 
 
-# The tagger pseudo-nano tier (the physicist's sign-off, 2026-10-21): a named tier that keeps every track,
-# refit, jet, PF/Puppi, GT, generator and remaining table and drops only the bulk truth/cluster/stub tables
-# below. The canonical tiers keep everything; the truth the tagger needs travels with the tracks (otTp*,
-# selTpIdx; _configureLinkedTruth). The full-float projOT* refit-hit columns stay (the physicist, 2026-10-21:
-# about 0.36 MB/event). One job per mask (the physicist, 2026-10-22: no merged multi-mask collections).
-# README.md, "Tagger pseudo-nano tier".
+# Tagger tier: keeps every table except the bulk truth, cluster and stub tables below
 TAGGER_TIER = "SPTaggerTier"
 TAGGER_TIER_DROPPED = ("L1TSmartPixelsCluster", "L1TTP", "L1TOTStub", "L1TOTStubDTC")
 
@@ -418,7 +378,7 @@ def _applyTier(process, st):
         f"{st.tier.value()}: drops {', '.join(TAGGER_TIER_DROPPED)}")
 
 
-# The tagger's per-track heads (heads_cmssw/SPEC.md): six heads, one conifer model per head and window.
+# Track-quality heads: one conifer model per head and window
 TRACK_HEADS = (("clean", "probability"), ("d0", "margin"), ("z0", "margin"), ("tanl", "margin"),
                ("rinv", "margin"), ("phi", "margin"))
 
@@ -518,30 +478,13 @@ for _tag in _TP_TRUTH_TAGS:
     globals()[f"use{_tag}"] = _tpTruthTag(_tag)
 
 
-# ---------------------------------------------------------------------------
 # Settings that are not in a tag name
-# ---------------------------------------------------------------------------
 _POSTURE_KEYS = ("trackInputMode", "extendedTracks", "promptHnpar")
 _INPUT_KEYS = ("inputHasMiniAOD",)
 
 
 def smartPixelsNanoParams(process, **params):
-    """Settings of the SmartPixels nano that no tag names:
-      trackInputMode, extendedTracks, promptHnpar  (see smartPixelsCoopt),
-      any seedlessRefitConfig key (SEEDLESSREFIT_DEFAULTS), e.g. angleSource (default "emu"),
-      pixelavAngleSet / smarthitFakeSet (the payload names for angleSource="payload"),
-      v3: a dict of refit v3 settings (SEEDLESSREFIT_V3_DEFAULTS), merged over earlier ones, e.g.
-        v3={"payloadManifest": ".../data/refit_v3/<set>/manifest.json"}; the smartPixelsRefit marker follows, and
-      inputHasMiniAOD: True when the input carries MINIAOD products (GEN-SIM-DIGI-RAW-MINIAOD). @PHYS
-      without RECO+PAT in the job needs it; the configuration never reads the input file to find out.
-
-    cmsDriver runs --customise_commands AFTER the autoNANO customisations, so the variant is
-    usually wired before this runs. The settings are then applied to what the tags built,
-    which yields the same configuration as passing them first (hand-written configs may
-    call this before the add-ons). trackInputMode leaves the default only once.
-
-      --customise_commands "from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import smartPixelsNanoParams; smartPixelsNanoParams(process, trackInputMode='rebuildTracksFromStubs')"
-    """
+    """Settings of the SmartPixels nano that no tag names: trackInputMode, extendedTracks, promptHnpar, any seedlessRefitConfig key, v3 (a dict of refit v3 settings), the quantization-scenario settings and inputHasMiniAOD; they are applied to what the tags already built."""
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         SEEDLESSREFIT_DEFAULTS, _resolveSeedlessRefitConfig, _resolveTrackInputMode)
     st = _state(process)
@@ -611,8 +554,7 @@ def _applySeedlessRefitSettings(process, st):
         for label in smartPixelsVariantLabels(mode, activeSP or None):
             _applySeedlessRefitConfig(getattr(process, label), resolved, SEEDLESSREFIT_PRESETS[mode])
         presets.add(SEEDLESSREFIT_PRESETS[mode])
-    # the file-level marker names the payload the wired producers read (it is first set when the tags wire the
-    # variant, with the defaults then in force)
+    # the file-level marker names the payload the wired producers read
     strings = getattr(getattr(process, "nanoMetadata", None), "strings", None)
     if presets and strings is not None and hasattr(strings, "smartPixelsRefit"):
         strings.smartPixelsRefit = cms.string(";".join(sorted(
@@ -622,9 +564,7 @@ def _applySeedlessRefitSettings(process, st):
                                     angleSource=resolved["angleSource"], discScope=resolved["discScope"])
 
 
-# ---------------------------------------------------------------------------
 # Links and wiring, derived from the current content of the job
-# ---------------------------------------------------------------------------
 def _reconcile(process):
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import useSmartPixelsNanoCompression
     useSmartPixelsNanoCompression(process)
@@ -663,10 +603,7 @@ _OT_TRUTH_TABLES = {"L1TTrack": "l1tTracksTruthTable", "L1TExtTrack": "l1tExtTra
 
 
 def _configureLinkedTruth(process, sched):
-    """Truth that travels with the tracks, so a tier without L1TTP / L1TSmartPixelsCluster keeps it: every
-    SmartPixels track table (canonical and coexist) copies its OT track's TP truth (otTp*, the otlink
-    convention) when the OT truth table is in the job, and every refit hit table carries the selected
-    cluster's tpIdx (selTpIdx) when the cluster table has its truth columns."""
+    """Truth that travels with the tracks: every SmartPixels track table copies its OT track's truth columns when the OT truth table is in the job, and every refit hit table carries the selected cluster's tpIdx when the cluster table has truth."""
     slim = set(_state(process).quantSlimLabels) if hasattr(_state(process), "quantSlimLabels") else set()
     for label, module in process.producers_().items():
         if label not in sched or label in slim:
@@ -802,7 +739,7 @@ def _configureQuantTrackSets(process, st, variant, sched):
     if not hasattr(st, "quantForm") or not st.quantForm.value():
         return
     if variant is None:
-        return  # the mask tag may come later; _validateComposition refuses a job that never wires one
+        return  # the mask tag may come later
     if variant[0] != "seedlessRefitV3":
         raise RuntimeError(f"@SPQuantTrackSets{st.quantForm.value().capitalize()} needs the seedless refit v3 "
                            f"(@SPSeedlessRefitV3), not {variant[0]}")
@@ -820,8 +757,7 @@ def _configureQuantTrackSets(process, st, variant, sched):
     mask = variant[1].replace("1", "A").replace("0", "I")
     emulator = ensureSmartPixelsOutputs(process, st.quantTestOutputs.value())
     if st.quantTestOutputs.value():
-        # the TEST-ONLY cluster tables go to the study tier only (an earlier reconcile may have kept them before
-        # @SPTaggerTier came)
+        # the test-only cluster tables are kept in the study tier only
         keep = "keep nanoaodFlatTable_spixSmartPixelsOutputs_*_*"
         for module in process.outputModules_().values():
             if module.type_() != "NanoAODOutputModule":
@@ -869,7 +805,6 @@ def _configureQuantTrackSets(process, st, variant, sched):
         if spLabel not in sched or refitLabel not in sched or _OT_TABLES[side][0] not in sched:
             raise RuntimeError(f"the quantization scenarios need the canonical {side} tables ({spLabel}, {refitLabel}, "
                                f"{_OT_TABLES[side][0]}) in the job")
-        # the canonical notruncfloat set's heads (the enlarged replay-trained models)
         h = heads(side, "notruncfloat", f"l1tPh3{ext}SmartPixelsHeadsNotruncfloatTable", spName,
                   [cms.InputTag(spLabel), cms.InputTag(refitLabel, "trk")], cms.InputTag(refitLabel, "hit"))
         if h is not None:
@@ -1088,11 +1023,7 @@ def _configureTrackingParticles(process, st, variant, sched):
     module.linkedTrackingParticles = cms.VInputTag(*tps)
 
 
-# ---------------------------------------------------------------------------
-# @PHYS (the regular nano: HLT, PUPPI MET, AK4 jets, muons, taus, ...) reads MINIAOD
-# products. They come from the input (GEN-SIM-DIGI-RAW-MINIAOD) or from RECO+PAT run in
-# the same job; today's RelVals (GEN-SIM-DIGI-RAW) need the latter.
-# ---------------------------------------------------------------------------
+# @PHYS (the regular nano) reads MINIAOD products, from the input or from RECO+PAT run in the same job
 _PHYS_MINIAOD_PRODUCTS = ("packedPFCandidates", "slimmedJets", "slimmedMuons", "prunedGenParticles")
 _RECO_STEPS = "RAW2DIGI,RECO,RECOSIM,PAT"
 

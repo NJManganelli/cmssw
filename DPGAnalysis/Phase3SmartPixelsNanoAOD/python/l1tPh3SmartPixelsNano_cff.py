@@ -1,11 +1,6 @@
 import FWCore.ParameterSet.Config as cms
 
-# Phase-3 SmartPixels L1 track nano tables.
-#
-# SmartPixels tracking is a beyond-Phase-2 (Phase-3) study, so it lives in its own
-# package (companion to L1Trigger/Phase3SmartPixels). These are the table definitions
-# and the coexist helpers; the canonical tiers are the add-on flavours of
-# l1tPh3SmartPixelsNanoFlavours_cff (see PhysicsTools/NanoAOD/autoNANO.py).
+# Phase-3 SmartPixels L1 track nano tables
 from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import l1tTracksTable
 
 l1tPh3SmartPixelsTracksTable = l1tTracksTable.clone(
@@ -20,8 +15,7 @@ l1tPh3ExtSmartPixelsTracksTable = l1tTracksTable.clone(
     doc = cms.string("L1T Phase-3 SmartPixels Extended Tracks"),
 )
 
-# l1TrackIdx on a SmartPixels track table: the row of the OT track (L1TTrack /
-# L1TExtTrack) it was built from, read from the producer's explicit OT-track links.
+# Index of the OT track each SmartPixels track was built from
 l1tPh3SmartPixelsOTTrackLinkTable = cms.EDProducer(
     "L1SmartPixelsOTTrackLinkTableProducer",
     src = cms.InputTag("l1tSmartPixelsTrackProducer", "Level1TTTracks"),
@@ -34,19 +28,9 @@ def addPh3L1SmartPixelsTracks(process,
                               srcLabel="l1tSmartPixelsTrackProducer",
                               srcExtendedLabel="l1tSmartPixelsTrackProducerExtended",
                               tableSuffix=""):
-    """Add one pair (prompt+extended) of SmartPixels track tables to the L1Nano task.
-
-    srcLabel/srcExtendedLabel select the SmartPixels collections (any variant
-    produced by L1Trigger/Phase3SmartPixels, e.g.
-    l1tSmartPixelsTrackProducerWseedlessRefitAAAA); tableSuffix
-    disambiguates the table/branch names when several variants coexist in one
-    job (WF1, smartPixelsCoexist). The canonical unsuffixed pair belongs to the @SPTrk
-    flavour. Each table carries l1TrackIdx -> L1TTrack / L1TExtTrack (the row of the OT track it was built from).
-    """
+    """Add the prompt and extended SmartPixels track tables of one variant, each with the index of the OT track it was built from; tableSuffix distinguishes variants in one job."""
     nameSuffix = tableSuffix[:1].upper() + tableSuffix[1:] if tableSuffix else ""
-    # Module labels must END in "Table": the NANOAOD event content only keeps
-    # "nanoaodFlatTable_*Table_*_*", and the output module's consumes (which
-    # trigger the unscheduled table producers) derive from that pattern.
+    # Module labels must end in "Table": the NANOAOD event content keeps only nanoaodFlatTable_*Table_*_*.
     promptTableName = f"l1tPh3SmartPixelsTracks{nameSuffix}Table"
     extendedTableName = f"l1tPh3ExtSmartPixelsTracks{nameSuffix}Table"
 
@@ -81,15 +65,7 @@ def addPh3L1SmartPixelsTracks(process,
     return process
 
 
-# ---------------------------------------------------------------------------
-# seedlessRefit sidecar tables (spec RefitSidecarSpec.md §4.4)
-# ---------------------------------------------------------------------------
-# The seedlessRefit producer emits a smartpixels::SmartPixelsRefitSidecar 1:1 row-
-# synced with its refit TTTrack collection, under the SAME instance label
-# ("Level1TTTracks"). The L1SmartPixelsRefitTableProducer turns (tracks+sidecar)
-# into a per-crossing LINK table ("hit", one row per crossing, trackIdx links to
-# the variant track table) and an EXTENSION table ("trk", extension=True, same
-# name+length as the variant track table). See the plugin doc for the schemas.
+# Refit sidecar tables: the per-crossing table and the track-table extension
 l1tPh3SmartPixelsRefitTable = cms.EDProducer(
     "L1SmartPixelsRefitTableProducer",
     tracks = cms.InputTag("l1tSmartPixelsTrackProducer", "Level1TTTracks"),
@@ -102,7 +78,7 @@ l1tPh3SmartPixelsRefitTable = cms.EDProducer(
 )
 
 
-# The tagger's per-track heads (extension table; see the flavours' addSmartPixelsTrackHeads).
+# Track-quality BDT outputs (extension table)
 l1tSmartPixelsTrackHeadsTable = cms.EDProducer(
     "L1SmartPixelsTrackHeadsTableProducer",
     collection = cms.string("SmartPixels"),
@@ -125,17 +101,8 @@ def addPh3L1SmartPixelsRefitTables(process,
                                    srcLabel="l1tSmartPixelsTrackProducer",
                                    srcExtendedLabel="l1tSmartPixelsTrackProducerExtended",
                                    tableSuffix=""):
-    """Add the seedlessRefit sidecar tables (per-hit link + track extension) for one
-    variant (prompt+extended). ONLY valid for seedlessRefit variants -- the sidecar
-    product only exists in seedlessRefit mode. Non-seedlessRefit variants get tracks-only
-    tables via addPh3L1SmartPixelsTracks (no sidecar is produced, so consuming it
-    would throw ProductNotFound). The extension table name MUST equal the variant
-    track table name (from addPh3L1SmartPixelsTracks) so nano merges the columns.
-    """
+    """Add the refit sidecar tables (per-crossing table and track-table extension) of one seedlessRefit variant."""
     nameSuffix = tableSuffix[:1].upper() + tableSuffix[1:] if tableSuffix else ""
-    # Module labels must END in "Table" (keep-pattern gotcha): NANOAOD event
-    # content keeps only nanoaodFlatTable_*Table_*_* and the output module's
-    # consumes (which trigger the unscheduled producers) derive from that.
     promptRefitLabel = f"l1tPh3SmartPixelsRefit{nameSuffix}Table"
     extendedRefitLabel = f"l1tPh3ExtSmartPixelsRefit{nameSuffix}Table"
 
@@ -158,14 +125,7 @@ def addPh3L1SmartPixelsRefitTables(process,
     return process
 
 
-# ---------------------------------------------------------------------------
-# Track -> OT stub link tables. Each is LINK-ONLY: one row per (track, stub) pair with
-# trackIdx (row in the track table) and otStubIdx (row in L1TOTStub, the complete OT
-# stub table, which carries the stub position, layer, bend and truth). The ref is
-# asserted to point into the stub collection L1TOTStub is built from.
-# The SmartPixels tracks carry the stub refs of the OT track they were built from, so
-# the same producer serves both.
-# ---------------------------------------------------------------------------
+# Track -> OT stub link tables; the stub itself is read from L1TOTStub
 l1tPh3TrackStubLinkTable = cms.EDProducer(
     "L1SmartPixelsTrackStubLinkTableProducer",
     tracks = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"),
@@ -175,8 +135,7 @@ l1tPh3TrackStubLinkTable = cms.EDProducer(
     stubTableName = cms.string("L1TOTStub"),
 )
 
-# SmartPixels track -> IT cluster link table (trackIdx, clusterIdx -> L1TSmartPixelsCluster):
-# the IT hits the variant used, from the seedlessRefit sidecar; no rows without a sidecar.
+# SmartPixels track -> IT cluster link table, from the refit sidecar
 l1tPh3SmartPixelsTrackClusterLinkTable = cms.EDProducer(
     "L1SmartPixelsTrackClusterLinkTableProducer",
     tracks = cms.InputTag("l1tSmartPixelsTrackProducer", "Level1TTTracks"),
@@ -194,14 +153,7 @@ def addPh3L1SmartPixelsStubTables(process,
                                   extendedTrackTable="L1TExtTrack",
                                   doPrompt=True,
                                   doExtended=True):
-    """Add L1TOTStub and the link-only OT track -> stub tables (<track table>Stub:
-    trackIdx, otStubIdx) of the reference collections (prompt + extended).
-
-    Idempotent per module label: a job that calls this twice adds each table once.
-    """
-    # Module labels must END in "Table" (keep-pattern gotcha): NANOAOD event
-    # content keeps only nanoaodFlatTable_*Table_*_* and the output module's
-    # consumes (which trigger the unscheduled producers) derive from that.
+    """Add L1TOTStub and the OT track -> stub link tables of the reference collections; each table is added once."""
     labels = ["l1tPh3SmartPixelsAllStubTable"]
     if not hasattr(process, labels[0]):
         process.l1tPh3SmartPixelsAllStubTable = l1tPh3SmartPixelsAllStubTable.clone()
@@ -224,19 +176,12 @@ def addPh3L1SmartPixelsStubTables(process,
     return process
 
 
-# Track tables whose row i MUST be collection element i: the truth / covariance /
-# refit extensions, the stub tables' trackIdx and the refit hit tables' trackIdx
-# all index by collection position, and a variant track row matches the L1TTrack
-# row only because both are uncut.
+# Track tables whose index must equal the position in the collection: every extension and link table relies on it.
 _ROW_ALIGNED_TRACK_TABLES = ("L1TTrack", "L1TExtTrack", "L1TSmartPixelsTrack", "L1TSmartPixelsExtTrack")
 
 
 def assertTrackTablesUncut(process):
-    """Raise if any main L1 track table (reference or SmartPixels variant) has a cut.
-
-    A cut silently shifts rows against every extension and link table keyed by
-    collection position, so it must be applied in analysis, not in the table.
-    """
+    """Raise if a main L1 track table has a cut, which would shift it against every extension and link table."""
     def _val(mod, attr, default=None):
         # declared-but-unset (_RequiredParameter) parameters carry no value
         try:
@@ -259,10 +204,7 @@ def assertTrackTablesUncut(process):
     return process
 
 
-# Output compression of every SmartPixels nano (the add-on flavours, smartPixelsCoexist,
-# smartPixelsCoopt). ZSTD 5 instead of the cmsDriver default LZMA 9, whose serial output
-# compression dominated the event time (PU200: 2.9 vs 3.8 s/event, file 1.18x larger,
-# reads ~13x faster).
+# Output compression of the SmartPixels nano: ZSTD 5 instead of the cmsDriver default LZMA 9, which dominated the event time.
 NANO_COMPRESSION_ALGORITHM = "ZSTD"
 NANO_COMPRESSION_LEVEL = 5
 
@@ -278,32 +220,7 @@ def useSmartPixelsNanoCompression(process):
 
 
 def produceMiniAODGenInputs(process):
-    """withGen tiers on a GEN-SIM-DIGI-RAW input (no MINIAOD, no PAT in the job), run with
-    --procModifiers nano_l1_hlt: rebuild the MINIAOD gen products the stock gen tables read
-    from the persisted GEN-SIM products, with the stock MINIAOD slimming modules and their
-    stock parameters (PhysicsTools/PatAlgos slimming + miniAOD_customizeMC), and put back the
-    stock gen tables nano_l1_hlt excludes for lack of PAT inputs:
-      prunedGenParticles(WithStatusOne), packedGenParticles <- genParticles
-      slimmedGenJets <- ak4GenJetsNoNu;  slimmedGenJetsAK8 <- ak8GenJetsNoNu
-      slimmedGenJetsFlavourInfos (selectedHadronsAndPartonsForGenJetsFlavourInfos,
-        ak4GenJetFlavourInfos)
-      GenJetAK8 (+ flavour): the stock genJetAK8Table / genJetAK8FlavourAssociation /
-        genJetAK8FlavourTable, unchanged.
-      GenMET: the stock table reads pat::MET (slimmedMETs, needs RECO); genMetTrueTable is
-        the stock NANOGEN construction (customizeNanoGEN: singleton candidate table on
-        genMetTrue) with the stock GenMET columns and precision. slimmedMETs carries a copy
-        of genMetTrue as its genMET, so the values are the same.
-      Pileup: slimmedAddPileupInfo <- addPileupInfo, and the stock puTable with
-        savePUDensityVars=False (genPileupTable). pudensity/gpudensity are counted around the
-        offline primary vertex (offlineSlimmedPrimaryVertices, needs RECO) and are absent;
-        every other column is the stock one.
-    ONLY for inputs WITHOUT MINIAOD products (the D121 GEN-SIM-DIGI-RAW RelVals): on an input that
-    carries them, the in-job copies would replace the stored ones. The configuration never reads
-    the input file, so the caller states the input kind: the generators choose this function
-    from their --campaign (d121), runUnifiedNano_cfg.py from its hasMiniAOD option.
-    Refused when the job already defines these products (PAT in the job), on a tier without the
-    gen tables, or without nano_l1_hlt.
-    """
+    """On an input without MINIAOD products (run with --procModifiers nano_l1_hlt), rebuild the MINIAOD gen products the stock gen tables read and schedule those tables."""
     from PhysicsTools.PatAlgos.slimming.genParticles_cff import (
         prunedGenParticlesWithStatusOne, prunedGenParticles, packedGenParticles)
     from PhysicsTools.PatAlgos.slimming.slimmedGenJets_cfi import slimmedGenJets, slimmedGenJetsAK8
@@ -352,27 +269,7 @@ def produceMiniAODGenInputs(process):
 
 
 def rebuildGenPruningMaps(process):
-    """The TrackingParticle table's generator link (L1TTP genPartIdx, genFromB, genFromC) on an input WITH MINIAOD
-    products. The link follows the GenParticlePruner maps genParticles -> prunedGenParticlesWithStatusOne ->
-    prunedGenParticles -> finalGenParticles (Association<GenParticleCollection>). MINIAOD stores the pruned
-    collection but not these maps, so the job reruns the two stock pruners on the stored genParticles, under their
-    stock labels: finalGenParticles (GenPart) then reads the rebuilt prunedGenParticles.
-
-    A DOCUMENTED EXCEPTION to produceMiniAODGenInputs' rule (the physicist, 2026-10-25): the rebuilt collection
-    replaces the stored one in this job. It is safe only while the rebuilt collection equals the stored one: the
-    pruner code is identical in CMSSW_14_0_9 and CMSSW_17_0_0_pre4, and its configuration differs only under the
-    heavy-ion, ppRef, UPC and oxygen modifiers, which Phase-2 eras do not use. Validated on 10 events of the
-    Phase2Spring24 TTbar (CMSSW_17_0_0_pre4): every nano column bit-identical to the job without the link, the link
-    columns filled. Repeat that check on a new sample family.
-    Equal content is not equal identity: the stored packedGenParticles' mother references point into the STORED
-    collection. The regular nano's mergedGenParticles (particle level, HTXS) follows them into its pruned input
-    ("map::at" at the first event otherwise), so it reads the stored collection, as in a job without the rebuild.
-
-    ONLY for inputs WITH MINIAOD products (on the others use produceMiniAODGenInputs): the configuration never
-    reads the input file, so the caller states the input kind (the generators: --campaign spring24).
-    Refused when the job has no generator link (nothing to rebuild) and when the job already defines the pruners
-    (PAT in the job, or produceMiniAODGenInputs).
-    """
+    """On an input with MINIAOD products, rerun the two stock gen-particle pruners to rebuild the maps the TrackingParticle generator link follows."""
     from PhysicsTools.PatAlgos.slimming.genParticles_cff import prunedGenParticlesWithStatusOne, prunedGenParticles
     tp = getattr(process, "l1tTrackingParticleTable", None)
     if tp is None or not tp.doGen.value():
@@ -392,27 +289,7 @@ def rebuildGenPruningMaps(process):
 
 
 def customiseSpring24Inputs(process):
-    """Inputs of the Phase2Spring24 campaign (CMSSW_14_0_9 GEN-SIM-DIGI-RAW-MINIAOD; tracker T35, as D121), which only
-    a release before CMSSW_20 reads (CMSSW_20 stores io_v1 types). Run with --geometry ExtendedRun4D110 --era
-    Phase2C17I13M9 --conditions auto:phase2_realistic_T35, and without nano_l1_hlt: the input carries MINIAOD, so
-    the stock gen tables read it directly. The input fixes (checked on the Phase2Spring24 TTbar in
-    CMSSW_17_0_0_pre4, 2026-10-25):
-      - the stored l1tTrackerMuons_l1tTkMuonsGmt* products are dropped on input, keeping their descendants: their
-        class changed since CMSSW_14_0_9 (TrackerMuon::muRef_ now refers to l1t::SAMuon), so reading them fails
-        (FatalRootError at the first event); the L1 emulation remakes them. An input product, not a tier table;
-      - the TrackingParticle table's generator link, when the job has it: rebuildGenPruningMaps;
-      - with the regular nano (@PHYS) reading the input's MINIAOD, two quantities MINIAOD embeds only from
-        CMSSW_14_2 are computed in the job (without them it stops at the first event):
-          the boosted DeepTau ID (byBoostedDeepTau20161718v2p0*), on which the boosted-tau table selects and fills:
-          rerun on the stored slimmedTausBoosted with the stock nano's function, as the stock nano does for older
-          Run-3 MINIAOD (era modifier run3_nanoAOD_pre142X);
-          the Puppi-jet pileup ID (Jet puIdDisc = userFloat pileupJetIdPuppi:fullDiscriminant): the stock
-          pileupJetIdPuppi, as MINIAOD runs it, on the stored slimmedJetsPuppi with the stored Puppi weights.
-    The July standalone configuration's other two fixes (hcaltpdigi_cff; the cluster associator's sim links) are
-    not needed in a cmsDriver NANO job: without hcaltpdigi_cff every column is bit-identical.
-    The configuration never reads the input file: calling this function states that the input is a Phase2Spring24
-    GEN-SIM-DIGI-RAW-MINIAOD sample (the generators: --campaign spring24). Refused with nano_l1_hlt (it removes stock
-    gen tables the MINIAOD input feeds)."""
+    """Input fixes for the Phase2Spring24 GEN-SIM-DIGI-RAW-MINIAOD samples: drop the stored tracker muons, rebuild the gen pruning maps, and compute the boosted DeepTau ID and the Puppi-jet pileup ID in the job."""
     if hasattr(process, "genNanoTask") and hasattr(process, "metMCTable") and \
             not process.genNanoTask.contains(process.metMCTable):
         raise RuntimeError("customiseSpring24Inputs: run without --procModifiers nano_l1_hlt (the input carries "
@@ -441,39 +318,18 @@ def customiseSpring24Inputs(process):
     return process
 
 
-# ---------------------------------------------------------------------------
-# Untruncated IT cluster table  (@SPClustersStubs)
-# ---------------------------------------------------------------------------
-# EVERY IT pixel cluster, with no window, no truncation and no truth-pT filter:
-# all TBPX clusters first, then the disc clusters in discScope (default sp =
-# ID1-ID4), one table with a surface column (1-4 = IL1-IL4, 11-14 = ID1-ID4).
-#
-# ~74k rows/event at PU200 (TBPX + ID1-ID4), measured 3.1 MB/event.
-# The size is the point: at PU200 the crossed module
-# carries 40.6/32.7/31.6/19.7 clusters on L1-L4 (p95 up to 72), the static window
-# admits about 2 of them, and maxHitsPerWindow truncates at 8. Every question
-# about window sizing or candidate multiplicity is a question about the clusters
-# the current window DISCARDED, so any filtered table is unable to answer it --
-# and a truth-pT filter is actively misleading, since it removes the soft
-# clusters that do the confusing (a >2 GeV cut keeps 2.2% of clusters).
+# Untruncated IT cluster table: all TBPX clusters, then the disc clusters in discScope
 l1tPh3SmartPixelsClusterTable = cms.EDProducer(
     "L1SmartPixelsClusterTableProducer",
     smartPixelsRecHits = cms.InputTag("spixSmartPixelsRecHits"),
     tableName = cms.string("L1TSmartPixelsCluster"),
-    discScope = cms.string("sp"),  # MUST equal spixSmartPixelsRecHits.discScope (checked at run time)
+    discScope = cms.string("sp"),  # must equal spixSmartPixelsRecHits.discScope
     maxLayer = cms.uint32(4),
     doTruth = cms.bool(True),
 )
 
 
-# The COMPLETE OT stub collection (@TrkStubs, @SPClustersStubs).
-# ~15k rows/event at PU200 expected.
-#
-# The questions the SmartPixels tiers exist to answer are comparative: an IT seeding design is only interesting
-# relative to what the OT tracklet already does, and that comparison needs the OT
-# INPUT multiplicity. The track -> stub link tables (L1TTrackStub, ...) are on-track
-# only -- 1004 rows/event at PU200 against ~190 tracks -- and read every stub from
-# here (otStubIdx); the persisted edmNew::DetSetVector is unreadable by uproot.
+# The complete OT stub collection
 l1tPh3SmartPixelsAllStubTable = cms.EDProducer(
     "L1SmartPixelsAllStubTableProducer",
     stubs = cms.InputTag("TTStubsFromPhase2TrackerDigis", "StubAccepted"),
@@ -483,10 +339,7 @@ l1tPh3SmartPixelsAllStubTable = cms.EDProducer(
     doTruth = cms.bool(True),
 )
 
-# The DTC stub frames the tracklet track finder reads (L1TOTStubDTC): the integer coordinates, the
-# bend code, the nonant routing, DTC acceptance and the stream order, keyed to L1TOTStub rows. It
-# needs the in-job TTDTC (transient), so the flavours schedule it only next to the tracklet chain,
-# reading the same TTDTC tag the chain reads.
+# DTC stub frames the tracklet track finder reads; needs the in-job TTDTC, so it is scheduled only next to the tracklet chain.
 l1tPh3SmartPixelsDTCStubTable = cms.EDProducer(
     "L1SmartPixelsDTCStubTableProducer",
     dtc = cms.InputTag("ProducerDTC", "StubAccepted"),
@@ -497,24 +350,8 @@ l1tPh3SmartPixelsDTCStubTable = cms.EDProducer(
 
 
 def addPh3L1SmartPixelsClusters(process, recHitLabel="spixSmartPixelsRecHits", doTruth=True):
-    """Add the untruncated IT cluster table + the complete OT stub table (coexist jobs;
-    the @SPClustersStubs flavour adds the same tables).
-
-    Requires the SmartPixels-owned cluster -> rec-hit chain (spixPixelClusters ->
-    spixPixelRecHits). That chain is created by
-    customizeSmartPixels_cff._addPixelRecHitChain whenever a seedlessRefit variant is
-    requested; this function does NOT create it, because creating a second,
-    differently-configured clusterizer here is exactly how the cluster table would
-    silently stop describing the clusters the refit actually saw.
-    """
-    # The producer need NOT exist yet: autoNANO --customise functions run BEFORE
-    # --customise_commands, so smartPixelsCoexist -- which builds
-    # spixSmartPixelsRecHits and owns the PixelAV payload -- has not run at this
-    # point. An InputTag is just a label and resolves at run time. This table
-    # deliberately does NOT build its own rec hits: it must describe the SAME ones,
-    # with the SAME angles, that the refit consumed. smartPixelsCoexist asserts
-    # that pairing at the end, where the final process is visible.
-    # Module label must END in 'Table' (NANOAOD keeps nanoaodFlatTable_*Table_*_*).
+    """Add the untruncated IT cluster table and the complete OT stub table; the rec hits must be the ones the refit reads."""
+    # The rec-hit producer need not exist yet: the InputTag resolves at run time.
     process.l1tPh3SmartPixelsClusterTable = l1tPh3SmartPixelsClusterTable.clone(
         smartPixelsRecHits = cms.InputTag(recHitLabel),
         doTruth = cms.bool(doTruth),
@@ -523,13 +360,6 @@ def addPh3L1SmartPixelsClusters(process, recHitLabel="spixSmartPixelsRecHits", d
     # later, ensureSmartPixelsRecHits sets it on this table.
     if hasattr(process, recHitLabel) and hasattr(getattr(process, recHitLabel), "discScope"):
         process.l1tPh3SmartPixelsClusterTable.discScope = getattr(process, recHitLabel).discScope
-    # The OT stub table reads TTStubsFromPhase2TrackerDigis:StubAccepted straight
-    # from the input file with NO process name, so it resolves whether the stubs
-    # were persisted by the RelVal or rebuilt in-job -- the same reason the
-    # associator labels are left process-less in customizeSmartPixels_cff.
-    # doTruth follows the cluster table: an OT side without truth could only be
-    # compared on combinatorics while the IT side has efficiency and fake rate,
-    # and that asymmetry silently biases any comparison drawn from it.
     process.l1tPh3SmartPixelsAllStubTable = l1tPh3SmartPixelsAllStubTable.clone(
         doTruth = cms.bool(doTruth),
     )
