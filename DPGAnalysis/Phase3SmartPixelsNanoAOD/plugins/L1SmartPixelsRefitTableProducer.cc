@@ -72,8 +72,9 @@ public:
           << " (spec RefitSidecarSpec.md §1 output-sync invariant).";
     }
 
-    std::vector<uint8_t> status, nCrossings, nAcceptedHits, nKFUpdates, layerHitMask, maxWindowMult, nOTClustersOwnedByMatchedTp,
+    std::vector<uint8_t> status, nCrossings, nAcceptedHits, nKFUpdates, layerHitMask, nOTClustersOwnedByMatchedTp,
         nITClustersOwnedByMatchedTp;
+    std::vector<uint16_t> maxWindowMult;
     std::vector<bool> refitPerformed, otCovOK, anyWindowTruncated;
     std::vector<float> chi2IncXTot, chi2IncYTot, chi2IncAlphaTot, chi2IncBetaTot;
     std::vector<float> chi2ITAtOT, chi2ITAtRefit, shiftChi2, logDetRatio;
