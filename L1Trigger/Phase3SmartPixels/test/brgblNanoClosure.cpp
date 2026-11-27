@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -23,7 +24,9 @@ int main(int argc, char** argv) {
     return 2;
   }
   const long nEvents = argc > 4 ? std::stol(argv[4]) : -1;
+  const auto start = std::chrono::steady_clock::now();
   const Payload payload(argv[2]);
+  const std::chrono::duration<double> built = std::chrono::steady_clock::now() - start;
   const Chain chain(payload, true);
   const PayloadFiles files(argv[2]);
   std::unique_ptr<const mva::TrackMVAs> mvas;
@@ -255,6 +258,7 @@ int main(int argc, char** argv) {
   tree.Write();
   std::cout << ev << " events, " << tree.GetEntries() << " tracks; " << madeTracks
             << " tracks with a coefficient set made on the fly; invalid sets: final " << payload.finalTable->invalidKeys().size()
-            << ", step 1 " << payload.step1Table->invalidKeys().size() << "\n";
+            << ", step 1 " << payload.step1Table->invalidKeys().size() << "; payload built in " << built.count()
+            << " s\n";
   return 0;
 }
