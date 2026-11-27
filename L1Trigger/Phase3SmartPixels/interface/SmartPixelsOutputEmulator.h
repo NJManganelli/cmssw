@@ -14,7 +14,7 @@
 namespace smartpixels::outputs {
 
   uint64_t mix(uint64_t x);
-  uint64_t clusterHash(uint64_t run, uint64_t lumi, uint64_t event, uint64_t detId, float localX, float localY);
+  uint64_t clusterHash(uint64_t run, uint64_t lumi, uint64_t event, uint64_t detId, uint64_t idxInDet);
   double uniform(uint64_t h, uint64_t salt);
 
   struct PositionCode {
