@@ -213,14 +213,14 @@ namespace smartpixels::brgbl {
   };
 
   struct Fit {
-    Vec5 d = Vec5::Zero();
-    double chi2 = 0;
-    int m = 0;
-    Eigen::VectorXd z;
-    Eigen::MatrixXd K, P;
-    Vec5 fout = Vec5::Ones();
     std::shared_ptr<const CoefSet> set;
     SetKey key;
+    int m = 0;
+    Vec5 mirror = Vec5::Ones();
+    Eigen::VectorXd z;
+    Vec5 d = Vec5::Zero();
+    double chi2 = 0;
+    void remove(const std::vector<int>& rows, double& dchi2, Vec5& dd) const;
   };
 
   struct Projection {
