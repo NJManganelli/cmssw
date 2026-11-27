@@ -1,6 +1,6 @@
 // Extension table with the outputs of the track-quality BDTs (conifer), one column per configured head.
-// The model inputs are computed from the stored values of the track and refit-hit tables;
-// a missing or non-finite input is -999.
+// The model inputs are computed from the OT tracks and, for the SmartPixels collection, from the refit tracks and
+// their sidecar (one to one by index); a missing or non-finite input is -999.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/Framework/interface/global/EDProducer.h"
@@ -10,9 +10,12 @@
 #include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 #include "FWCore/Utilities/interface/Exception.h"
 
+#include "DataFormats/L1TrackTrigger/interface/TTTrack.h"
+#include "DataFormats/L1TrackTrigger/interface/TTTypes.h"
 #include "DataFormats/NanoAOD/interface/FlatTable.h"
 #include "DPGAnalysis/Phase3SmartPixelsNanoAOD/interface/SmartPixelsHitAggregates.h"
 #include "FWCore/Utilities/interface/Digest.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitSidecar.h"
 
 #include "ap_fixed.h"
 #include "conifer.h"
@@ -31,71 +34,10 @@
 #include <vector>
 
 namespace {
+  using L1Track = TTTrack<Ref_Phase2TrackerDigi_>;
+  using L1TrackCollection = std::vector<L1Track>;
   constexpr float kMissing = -999.f;
   constexpr unsigned kOTFeatures = 13, kSPFeatures = 38;
-
-  class TableView {
-  public:
-    void add(const nanoaod::FlatTable& t) {
-      if (!tables_.empty() && t.nRows() != tables_.front()->nRows())
-        throw cms::Exception("L1SmartPixelsTrackHeads")
-            << t.name() << ": " << t.nRows() << " rows in one product, " << tables_.front()->nRows() << " in another";
-      tables_.push_back(&t);
-    }
-    size_t rows() const { return tables_.empty() ? 0 : tables_.front()->nRows(); }
-    std::vector<double> column(const std::string& name) const {
-      for (const auto* t : tables_) {
-        const int c = t->columnIndex(name);
-        if (c < 0)
-          continue;
-        if (t->columnDoc(c).find("TRUTH") != std::string::npos)
-          throw cms::Exception("L1SmartPixelsTrackHeads")
-              << "column " << t->name() << "_" << name << " is titled as truth; a head input must not be";
-        std::vector<double> v(t->nRows());
-        using CT = nanoaod::FlatTable::ColumnType;
-        const auto fill = [&](auto data) { std::copy(data.begin(), data.end(), v.begin()); };
-        switch (t->columnType(c)) {
-          case CT::UInt8:
-            fill(t->columnData<uint8_t>(c));
-            break;
-          case CT::Int16:
-            fill(t->columnData<int16_t>(c));
-            break;
-          case CT::UInt16:
-            fill(t->columnData<uint16_t>(c));
-            break;
-          case CT::Int32:
-            fill(t->columnData<int32_t>(c));
-            break;
-          case CT::UInt32:
-            fill(t->columnData<uint32_t>(c));
-            break;
-          case CT::Int64:
-            fill(t->columnData<int64_t>(c));
-            break;
-          case CT::UInt64:
-            fill(t->columnData<uint64_t>(c));
-            break;
-          case CT::Bool:
-            fill(t->columnData<bool>(c));
-            break;
-          case CT::Float:
-            fill(t->columnData<float>(c));
-            break;
-          case CT::Double:
-            fill(t->columnData<double>(c));
-            break;
-        }
-        return v;
-      }
-      throw cms::Exception("L1SmartPixelsTrackHeads")
-          << "column " << name << " is in none of the "
-          << (tables_.empty() ? std::string("(no)") : tables_.front()->name()) << " table products";
-    }
-
-  private:
-    std::vector<const nanoaod::FlatTable*> tables_;
-  };
 
   float featureValue(double x) { return std::isfinite(x) ? static_cast<float>(x) : kMissing; }
   float refitColumn(double x) { return (std::isfinite(x) && x > -998.) ? static_cast<float>(x) : kMissing; }
@@ -240,14 +182,10 @@ public:
         prefix_(cfg.getParameter<std::string>("columnPrefix")),
         dPromptMax_(cfg.getParameter<double>("dPromptMax")),
         writeFeatures_(cfg.getParameter<bool>("writeFeatures")),
-        aggregates_(cfg.getParameter<std::string>("aggregates")),
-        definition_(cfg.getParameter<std::string>("inputDefinition")) {
-    if (aggregates_ != "hitTable" && aggregates_ != "trackColumns")
-      throw cms::Exception("Configuration") << "aggregates must be hitTable or trackColumns, not " << aggregates_;
+        definition_(cfg.getParameter<std::string>("inputDefinition")),
+        otToken_(consumes<L1TrackCollection>(cfg.getParameter<edm::InputTag>("otTracks"))) {
     if (definition_ != "stored" && definition_ != "hitsum")
       throw cms::Exception("Configuration") << "inputDefinition must be stored or hitsum, not " << definition_;
-    if (aggregates_ == "trackColumns" && definition_ != "hitsum")
-      throw cms::Exception("Configuration") << "a slim track set's aggregate columns are the hitsum definition";
     const std::string& definition = definition_;
     const std::string manifestPath = cfg.getParameter<std::string>("modelManifest");
     nlohmann::json manifest;
@@ -260,16 +198,10 @@ public:
     if (collection_ != "OT" && collection_ != "SmartPixels")
       throw cms::Exception("Configuration") << "collection must be OT or SmartPixels, not " << collection_;
     const bool sp = collection_ == "SmartPixels";
-    for (const auto& tag : cfg.getParameter<std::vector<edm::InputTag>>("otTables"))
-      otTokens_.push_back(consumes<nanoaod::FlatTable>(tag));
     if (sp) {
-      for (const auto& tag : cfg.getParameter<std::vector<edm::InputTag>>("spTables"))
-        spTokens_.push_back(consumes<nanoaod::FlatTable>(tag));
-      if (aggregates_ == "hitTable")
-        hitToken_ = consumes<nanoaod::FlatTable>(cfg.getParameter<edm::InputTag>("hitTable"));
+      spToken_ = consumes<L1TrackCollection>(cfg.getParameter<edm::InputTag>("spTracks"));
+      sidecarToken_ = consumes<smartpixels::SmartPixelsRefitSidecar>(cfg.getParameter<edm::InputTag>("sidecar"));
     }
-    if (otTokens_.empty() || (sp && spTokens_.empty()))
-      throw cms::Exception("Configuration") << "otTables (and, for SmartPixels, spTables) must not be empty";
     const std::vector<std::string> windows = sp ? std::vector<std::string>{"prompt", "displaced"}
                                                 : std::vector<std::string>{"all"};
     const unsigned nFeatures = sp ? kSPFeatures : kOTFeatures;
@@ -341,141 +273,90 @@ public:
   }
 
   void produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup&) const override {
-    TableView ot;
-    for (const auto& t : otTokens_)
-      ot.add(iEvent.get(t));
-    const size_t n = ot.rows();
+    const auto& ot = iEvent.get(otToken_);
+    const size_t n = ot.size();
     std::vector<std::vector<float>> X(n);
-
-    {
-      const auto pt = ot.column("pt"), tanL = ot.column("tanL"), eta = ot.column("eta"), nStubs = ot.column("nStubs"),
-                 hp = ot.column("hitPattern"), cxy = ot.column("chi2XYRed"), cz = ot.column("chi2ZRed"),
-                 cb = ot.column("chi2BendRed"), mva = ot.column("trkMVA1"), crr = ot.column("cov_rInv_rInv"),
-                 cpp = ot.column("cov_phi_phi"), ctt = ot.column("cov_tanL_tanL"), czz = ot.column("cov_z0_z0");
-      for (size_t i = 0; i < n; ++i)
-        X[i] = {featureValue(inv(pt[i])),
-                featureValue(tanL[i]),
-                featureValue(std::abs(eta[i])),
-                featureValue(nStubs[i]),
-                featureValue(nmissInterior(static_cast<int64_t>(hp[i]))),
-                featureValue(cxy[i]),
-                featureValue(cz[i]),
-                featureValue(cb[i]),
-                featureValue(mva[i]),
-                featureValue(std::sqrt(std::abs(crr[i]))),
-                featureValue(std::sqrt(std::abs(cpp[i]))),
-                featureValue(std::sqrt(std::abs(ctt[i]))),
-                featureValue(std::sqrt(std::abs(czz[i])))};
+    for (size_t i = 0; i < n; ++i) {
+      const L1Track& t = ot[i];
+      const auto& C = t.helixCovMat();
+      X[i] = {featureValue(inv(t.momentum().perp())),
+              featureValue(t.tanL()),
+              featureValue(std::abs(t.eta())),
+              featureValue(t.getStubRefs().size()),
+              featureValue(nmissInterior(t.hitPattern())),
+              featureValue(t.chi2XYRed()),
+              featureValue(t.chi2ZRed()),
+              featureValue(t.chi2BendRed()),
+              featureValue(t.trkMVA1()),
+              featureValue(std::sqrt(std::abs(C(L1Track::INVR, L1Track::INVR)))),
+              featureValue(std::sqrt(std::abs(C(L1Track::PHI0, L1Track::PHI0)))),
+              featureValue(std::sqrt(std::abs(C(L1Track::TANL, L1Track::TANL)))),
+              featureValue(std::sqrt(std::abs(C(L1Track::Z0, L1Track::Z0))))};
     }
 
     std::vector<std::string> window(n, "all");
+    const L1TrackCollection* sp = nullptr;
     if (collection_ == "SmartPixels") {
-      TableView sp;
-      for (const auto& t : spTokens_)
-        sp.add(iEvent.get(t));
-      if (sp.rows() != n)
+      sp = &iEvent.get(spToken_);
+      const auto& sidecar = iEvent.get(sidecarToken_);
+      if (sp->size() != n || sidecar.trackInfo.size() != n || sidecar.hitInfo.size() != n)
         throw cms::Exception("L1SmartPixelsTrackHeads")
-            << "the SmartPixels track table has " << sp.rows() << " rows, the OT track table " << n;
-      const auto bpt = ot.column("pt"), btanL = ot.column("tanL"), bz0 = ot.column("z0");
-      const auto rpt = sp.column("pt"), rtanL = sp.column("tanL"), rz0 = sp.column("z0"), rd0 = sp.column("d0");
-      static const char* const kRefit[] = {"spixRefitPerformed", "spixAnyWindowTruncated", "spixNCrossings",
-                                           "spixNAcceptedHits", "spixLayerHitMask", "spixMaxWindowMult",
-                                           "spixChi2IncXTot", "spixChi2IncYTot", "spixChi2IncAlphaTot",
-                                           "spixChi2ITAtOT", "spixChi2ITAtRefit", "spixShiftChi2",
-                                           "spixLogDetRatio"};
-      std::vector<std::vector<double>> refit;
-      for (const auto* c : kRefit)
-        refit.push_back(sp.column(c));
+            << n << " OT tracks, " << sp->size() << " SmartPixels tracks and " << sidecar.trackInfo.size() << "/"
+            << sidecar.hitInfo.size() << " sidecar records: they must be one to one";
       const bool hitsum = definition_ == "hitsum";
-      std::vector<std::vector<double>> agg(10);
-      if (aggregates_ == "trackColumns") {
-        static const char* const kAgg[] = {"spixChi2IncXTotHitSum", "spixChi2IncYTotHitSum", "spixChi2IncAlphaTotHitSum",
-                                           "spixHitNAngle", "spixHitChi2AnglePerCl", "spixHitChi2PosPerHit",
-                                           "spixHitMeanWindowMult", "spixHitMaxAnglePull", "spixHitSecondAnglePull",
-                                           "spixHitMaxPosPull"};
-        for (int k = 0; k < 10; ++k)
-          agg[k] = sp.column(kAgg[k]);
-      }
       for (size_t i = 0; i < n; ++i) {
+        const L1Track &o = ot[i], &r = (*sp)[i];
+        const auto& ti = sidecar.trackInfo[i];
+        const auto a = smartpixels::heads::hitAggregates(sidecar.hitInfo[i]);
         auto& x = X[i];
-        x.push_back(featureValue(inv(rpt[i])));
-        x.push_back(featureValue(rtanL[i]));
-        x.push_back(featureValue(std::abs(rz0[i] - bz0[i])));
-        x.push_back(featureValue(std::abs(rtanL[i] - btanL[i])));
-        x.push_back(featureValue(inv(rpt[i]) - inv(bpt[i])));
-        for (const auto& c : refit)
-          x.push_back(refitColumn(c[i]));
-        if (hitsum)
-          x[27] = kMissing;  // these models were trained without spixChi2ITAtOT
-        window[i] = std::abs(rd0[i]) <= dPromptMax_ ? "prompt" : "displaced";
-      }
-      if (aggregates_ == "trackColumns") {
-        for (size_t i = 0; i < n; ++i) {
-          for (int k = 0; k < 3; ++k)
-            X[i][24 + k] = refitColumn(agg[k][i]);
-          for (int k = 3; k < 10; ++k)
-            X[i].push_back(featureValue(agg[k][i]));
-        }
-      } else {
-        TableView hits;
-        hits.add(iEvent.get(hitToken_));
-        const auto trk = hits.column("trackIdx"), acc = hits.column("hitAccepted"), hasA = hits.column("hasAlpha"),
-                   c2x = hits.column("chi2IncX"), c2y = hits.column("chi2IncY"), c2a = hits.column("chi2IncAlpha"),
-                   wm = hits.column("windowMult"), pa = hits.column("pullAlpha"), px = hits.column("pullX"),
-                   py = hits.column("pullY");
-        std::vector<smartpixels::heads::HitAggregator> aggs(n);
-        for (size_t h = 0; h < trk.size(); ++h) {
-          if (!(acc[h] > 0))
-            continue;
-          const auto t = static_cast<long>(trk[h]);
-          if (t < 0 || static_cast<size_t>(t) >= n)
-            throw cms::Exception("L1SmartPixelsTrackHeads") << "hit trackIdx " << t << " outside " << n << " tracks";
-          aggs[t].add(hasA[h] > 0,
-                      static_cast<float>(c2x[h]),
-                      static_cast<float>(c2y[h]),
-                      static_cast<float>(c2a[h]),
-                      wm[h],
-                      pa[h],
-                      px[h],
-                      py[h]);
-        }
-        for (size_t i = 0; i < n; ++i) {
-          const auto a = aggs[i].result();
-          auto& x = X[i];
-          x.push_back(featureValue(a.nangle));
-          x.push_back(featureValue(a.chi2AnglePerCl));
-          x.push_back(featureValue(a.chi2PosPerHit));
-          x.push_back(featureValue(a.meanWindowMult));
-          x.push_back(featureValue(a.maxAnglePull));
-          x.push_back(featureValue(a.secondAnglePull));
-          x.push_back(featureValue(a.maxPosPull));
-          if (hitsum) {
-            x[24] = a.chi2TotX;
-            x[25] = a.chi2TotY;
-            x[26] = a.chi2TotAlpha;
-          }
-        }
+        const double rInvRefit = inv(r.momentum().perp()), rInvOT = inv(o.momentum().perp());
+        x.push_back(featureValue(rInvRefit));
+        x.push_back(featureValue(r.tanL()));
+        x.push_back(featureValue(std::abs(r.z0() - o.z0())));
+        x.push_back(featureValue(std::abs(r.tanL() - o.tanL())));
+        x.push_back(featureValue(rInvRefit - rInvOT));
+        const double refit[] = {static_cast<double>((ti.status & smartpixels::trackstatus::kRefitPerformed) != 0),
+                                static_cast<double>((ti.status & smartpixels::trackstatus::kAnyWindowTruncated) != 0),
+                                static_cast<double>(ti.nCrossings),
+                                static_cast<double>(ti.nAcceptedHits),
+                                static_cast<double>(ti.layerHitMask),
+                                static_cast<double>(ti.maxWindowMult),
+                                hitsum ? a.chi2TotX : ti.chi2IncXTot,
+                                hitsum ? a.chi2TotY : ti.chi2IncYTot,
+                                hitsum ? a.chi2TotAlpha : ti.chi2IncAlphaTot,
+                                hitsum ? kMissing : ti.chi2ITAtOT,  // the hitsum models were trained without it
+                                ti.chi2ITAtRefit,
+                                ti.shiftChi2,
+                                ti.logDetRatio};
+        for (const double v : refit)
+          x.push_back(refitColumn(v));
+        for (const double v : {a.nangle,
+                               a.chi2AnglePerCl,
+                               a.chi2PosPerHit,
+                               a.meanWindowMult,
+                               a.maxAnglePull,
+                               a.secondAnglePull,
+                               a.maxPosPull})
+          x.push_back(featureValue(v));
+        window[i] = std::abs(r.d0()) <= dPromptMax_ ? "prompt" : "displaced";
       }
     }
 
     std::array<std::vector<float>, 3> start;
     if (startRadius_) {
-      TableView sp;
-      for (const auto& t : spTokens_)
-        sp.add(iEvent.get(t));
-      const auto tanL = sp.column("tanL"), z0 = sp.column("z0"), d0 = sp.column("d0"), cd0 = sp.column("cov_d0_d0");
       for (auto& v : start)
         v.resize(n);
       std::vector<float> xt(40);
       for (size_t i = 0; i < n; ++i) {
-        std::copy(X[i].begin(), X[i].begin() + 38, xt.begin());
-        const double ad0 = std::abs(d0[i]);
+        const L1Track& r = (*sp)[i];
+        std::copy(X[i].begin(), X[i].begin() + kSPFeatures, xt.begin());
+        const double ad0 = std::abs(r.d0());
         xt[38] = static_cast<float>(ad0);
-        xt[39] = static_cast<float>(ad0 / std::max(std::sqrt(cd0[i]), 1e-6));
+        xt[39] = static_cast<float>(ad0 / std::max(std::sqrt(static_cast<double>(r.helixCovMat()(L1Track::D0, L1Track::D0))), 1e-6));
         for (auto& v : xt)
           if (!std::isfinite(v))
             v = kMissing;
-        const auto q = startRadius_->evaluate(xt, tanL[i], z0[i]);
+        const auto q = startRadius_->evaluate(xt, r.tanL(), r.z0());
         for (int k = 0; k < 3; ++k)
           start[k][i] = q[k];
       }
@@ -524,18 +405,14 @@ public:
     desc.add<std::string>("collection", "SmartPixels")->setComment("OT (features 1-13) | SmartPixels (1-38)");
     desc.add<std::string>("tableName", "L1TSmartPixelsExtTrack")->setComment("the extension table's name");
     desc.add<std::string>("columnPrefix", "head_");
-    desc.add<std::vector<edm::InputTag>>("otTables", {})
-        ->setComment("the FlatTable products of the OT track table (main and extensions)");
-    desc.add<std::vector<edm::InputTag>>("spTables", {})
-        ->setComment("the FlatTable products of the SmartPixels track table (SmartPixels only)");
-    desc.add<edm::InputTag>("hitTable", edm::InputTag(""))->setComment("the refit hit table (SmartPixels only)");
+    desc.add<edm::InputTag>("otTracks", edm::InputTag(""))->setComment("the OT tracks (the refit's input tracks)");
+    desc.add<edm::InputTag>("spTracks", edm::InputTag(""))->setComment("the refit tracks (SmartPixels only)");
+    desc.add<edm::InputTag>("sidecar", edm::InputTag(""))->setComment("the refit sidecar (SmartPixels only)");
     desc.add<double>("dPromptMax", 0.02)->setComment("|d0| [cm] up to which a SmartPixels track is prompt");
     desc.addVPSet("heads", head, {});
     desc.add<bool>("writeFeatures", false)->setComment("also write the model inputs (test only)");
-    desc.add<std::string>("aggregates", "hitTable")
-        ->setComment("hitTable (inputs 32-38 from the refit-hit table) | trackColumns (a slim track set's columns)");
     desc.add<std::string>("inputDefinition", "stored")
-        ->setComment("stored (the refit's chi2 totals) | hitsum (the sums of the stored per-hit increments)");
+        ->setComment("stored (the refit's chi2 totals) | hitsum (the sums of the per-hit increments)");
     edm::ParameterSetDescription sr;
     sr.add<std::string>("file", "")->setComment("the reduced start-radius model (conifer JSON); empty: none");
     sr.add<std::string>("manifestKey", "");
@@ -550,9 +427,10 @@ private:
   const std::string collection_, tableName_, prefix_;
   const double dPromptMax_;
   const bool writeFeatures_;
-  const std::string aggregates_, definition_;
-  std::vector<edm::EDGetTokenT<nanoaod::FlatTable>> otTokens_, spTokens_;
-  edm::EDGetTokenT<nanoaod::FlatTable> hitToken_;
+  const std::string definition_;
+  const edm::EDGetTokenT<L1TrackCollection> otToken_;
+  edm::EDGetTokenT<L1TrackCollection> spToken_;
+  edm::EDGetTokenT<smartpixels::SmartPixelsRefitSidecar> sidecarToken_;
   std::vector<Head> heads_;
   std::unique_ptr<StartRadius> startRadius_;
 };
