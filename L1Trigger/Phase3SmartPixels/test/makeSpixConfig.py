@@ -329,12 +329,15 @@ def main():
             return True
         raise SystemExit(f"cannot parse {v!r} as a boolean; use true/false")
 
+    def convert(k, v):
+        conv = REFIT_AXES[k]
+        return _tobool(v) if conv is bool else conv(v)
+
     def parse_kv(s):
         k, _, v = s.partition("=")
         if k not in REFIT_AXES:
             raise SystemExit(f"unknown seedlessRefit axis {k!r}; known: {sorted(REFIT_AXES)}")
-        conv = REFIT_AXES[k]
-        return k, (_tobool(v) if conv is bool else conv(v))
+        return k, convert(k, v)
 
     base = dict(parse_kv(s) for s in args.set)
     if args.use_angles:
@@ -347,7 +350,7 @@ def main():
             raise SystemExit(f"unknown scan axis {key!r}; known: {sorted(REFIT_AXES)}")
         for v in vals.split(","):
             ov = dict(base)
-            ov[key] = REFIT_AXES[key](v)
+            ov[key] = convert(key, v)
             jobs.append((f"{args.output}_{v}.py", ov))
     else:
         jobs.append((args.output if args.output.endswith(".py") else args.output + ".py", base))
