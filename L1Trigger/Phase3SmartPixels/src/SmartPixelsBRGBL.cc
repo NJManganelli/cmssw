@@ -117,8 +117,8 @@ namespace smartpixels::brgbl {
     return tab_[surface][std::min(nOuter, kNOuter - 1)][eb][pb];
   }
 
-  Forest::Forest(const std::string& path) : path_(path) {
-    const auto j = nlohmann::json::parse(readFile(path));
+  Forest::Forest(const std::string& path, const std::string& text) : path_(path) {
+    const auto j = nlohmann::json::parse(text);
     if (j.value("splitting_convention", "<=") != "<")
       throw cms::Exception("SmartPixelsBRGBL") << path << ": the forests are exported with splitting convention '<'";
     nFeatures_ = j.at("n_features").get<int>();
@@ -167,10 +167,7 @@ namespace smartpixels::brgbl {
     manifestMd5 = files.manifestMd5();
     const std::string& prefix = files.prefix();
     auto json = [&](const std::string& name) { return files.json(name); };
-    auto checked = [&](const std::string& name) {
-      files.text(name);
-      return files.path(name);
-    };
+    auto forest = [&](const std::string& name) { return std::make_unique<Forest>(files.path(name), files.text(name)); };
 
     const auto c = json("common_constants.json");
     const auto& cr = c.at("crossing");
@@ -204,8 +201,8 @@ namespace smartpixels::brgbl {
     innerWindows = std::make_unique<OTWindowTable>(json("common_windows_inner98.json"), "0.98");
     narrowedWindows = std::make_unique<NarrowedWindowTable>(json(prefix + "windows_narrowed.json"));
     for (int s : {kIL3, kIL4, kIL1, kIL2, kID1, kID2})
-      rankers[s] = std::make_unique<Forest>(checked(prefix + "rank_" + kSurfaceName[s] + ".json"));
-    pairRanker = std::make_unique<Forest>(checked(prefix + "pair_ID3ID4.json"));
+      rankers[s] = forest(prefix + "rank_" + kSurfaceName[s] + ".json");
+    pairRanker = forest(prefix + "pair_ID3ID4.json");
     model = std::make_unique<Model>(json(prefix + "model.json"));
     finalTable = std::make_unique<CoefTable>(
         *model, json(prefix + "coef_final_training.json"), json(prefix + "coef_final_keys.json"), true);

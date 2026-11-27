@@ -342,8 +342,7 @@ namespace smartpixels::brgbl::mva {
     const char* windows[2] = {"prompt", "displaced"};
     for (int w = 0; w < 2; ++w) {
       const std::string name = p + "mva_clean_" + windows[w] + ".json";
-      files.text(name);
-      clean_[w] = std::make_unique<Forest>(files.path(name));
+      clean_[w] = std::make_unique<Forest>(files.path(name), files.text(name));
     }
     if (corrections) {
       const auto cj = files.json(p + "mva_corr.json");
