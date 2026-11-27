@@ -376,20 +376,21 @@ namespace smartpixels::brgbl {
     f.key = key(t, pts);
     f.set = made.get(table, f.key);
     f.m = 2 * pts.size();
-    Eigen::VectorXd fin(f.m), x(f.m);
+    Eigen::VectorXd x(f.m);
     for (size_t i = 0; i < pts.size(); ++i) {
-      fin(2 * i) = 1.;
-      fin(2 * i + 1) = sg;
       x(2 * i) = pts[i].u;
-      x(2 * i + 1) = pts[i].dz;
+      x(2 * i + 1) = sg * pts[i].dz;
     }
-    f.fout << 1., sg, 1., 1., sg;
-    f.K = (f.set->K.array() * (f.fout * fin.transpose()).array()).matrix();
-    f.P = (f.set->P.array() * (fin * fin.transpose()).array()).matrix();
-    f.d = f.K * x;
-    f.z = f.P * x;
+    f.mirror << 1., sg, 1., 1., sg;
+    f.d = f.mirror.cwiseProduct(f.set->K * x);
+    f.z = f.set->P * x;
     f.chi2 = x.dot(f.z);
     return f;
+  }
+
+  void Fit::remove(const std::vector<int>& rows, double& dchi2, Vec5& dd) const {
+    removeCoordinates(set->K, set->P, z, rows, dchi2, dd);
+    dd = mirror.cwiseProduct(dd);
   }
 
   void removeCoordinates(const Eigen::MatrixXd& K,
@@ -566,7 +567,7 @@ namespace smartpixels::brgbl {
     for (int i = 0; i < std::min(p.nOuter, 2); ++i) {
       double dchi;
       Vec5 dd;
-      removeCoordinates(p.step1.K, p.step1.P, p.step1.z, {2 * i, 2 * i + 1}, dchi, dd);
+      p.step1.remove({2 * i, 2 * i + 1}, dchi, dd);
       p.removalChi2[i] = dchi;
       if (dchi > best) {
         best = dchi;
@@ -704,7 +705,7 @@ namespace smartpixels::brgbl {
       double dchi = 0;
       Vec5 dd = Vec5::Zero();
       if (base.m > 0)
-        removeCoordinates(base.K, base.P, base.z, removed, dchi, dd);
+        base.remove(removed, dchi, dd);
       const double chi = (base.m > 0 ? base.chi2 : 0.) - dchi;
       const double cost = chi + pl_.constants.price * skips;
       if (cost < bestCost) {
@@ -808,7 +809,7 @@ namespace smartpixels::brgbl {
       res.info.chi2 = cb.bestChi2;
       for (int i = 0; i < kNPar; ++i)
         for (int j = 0; j < kNPar; ++j)
-          res.covariance(i, j) = fk.set->cov(i, j) * fk.fout(i) * fk.fout(j);
+          res.covariance(i, j) = fk.set->cov(i, j) * fk.mirror(i) * fk.mirror(j);
       res.info.setEtaBin = fk.key.etaBin;
       res.info.setPtBin = fk.key.ptBin;
       res.info.setCode = fk.key.code();
@@ -817,7 +818,7 @@ namespace smartpixels::brgbl {
       res.info.z0Class = fk.key.z0Class.value_or(-1);
       for (int i = 0; i < kNPar; ++i)
         res.info.setCovDiagonal[i] = fk.set->cov(i, i);
-      const Eigen::VectorXd cxx = fk.P.inverse().diagonal();
+      const Eigen::VectorXd& cxx = fk.set->cxxDiagonal;
       const Vec5 bestD = cb.correction;
       for (size_t i = 0; i < kept.size(); ++i) {
         auto& si = res.surfaces[kept[i].surface];

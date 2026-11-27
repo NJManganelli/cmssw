@@ -44,6 +44,7 @@ namespace smartpixels::brgbl {
     Eigen::MatrixXd K;
     Eigen::MatrixXd P;
     Mat5 cov = Mat5::Zero();
+    Eigen::VectorXd cxxDiagonal;
     bool fromTraining = false;
     bool valid = true;
     std::optional<int> number;
