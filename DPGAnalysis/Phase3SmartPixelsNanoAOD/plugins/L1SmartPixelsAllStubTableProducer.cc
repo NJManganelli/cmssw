@@ -1,45 +1,5 @@
-// Nano producer for the COMPLETE Outer-Tracker stub collection -- every stub the
-// L1 track finder was offered, not only the ones that ended up on a track.
-//
-// WHY THIS EXISTS. The track -> stub link tables (L1SmartPixelsTrackStubLinkTableProducer)
-// walk track->getStubRefs(), so they are ON-TRACK by construction: measured 1004
-// rows/event at PU200, ~5.3 stubs on each of ~190 found tracks. That is enough for
-// visualising or refitting a track that already exists, and not for any
-// combinatorics or cost question, because those are questions about the
-// stubs the finder had to consider and reject -- exactly the rows getStubRefs()
-// cannot contain. Comparing an Inner-Tracker seeding design against the OT
-// tracklet baseline needs the OT INPUT multiplicity. This table is also where the
-// link tables read each stub (otStubIdx = row here).
-//
-// It cannot be recovered offline either: the persisted collection is an
-// edmNew::DetSetVector, which uproot refuses ("memberwise serialization of
-// edmNew::dstvdetails::DetSetVectorTrans::Item"), so there is no path from the
-// DIGI-RAW tier to a Python study without a producer like this one.
-//
-// WHICH STUBS. TTStubsFromPhase2TrackerDigis:StubAccepted -- the same label the
-// tracklet chain consumes (see customizeSmartPixels_cff.py, "the PU RelVal
-// persists the entire stub tier WITH pileup"). Consuming the same collection the
-// finder used is deliberate and is the same discipline the cluster table follows:
-// a table built from a second, differently-configured producer would silently
-// stop describing the objects the algorithm actually saw.
-//
-// Note these are POST front-end-gate stubs. The Phase-2 pT modules only form a
-// stub when the local bend is consistent with pT above roughly 2 GeV, so this
-// collection is already the reduced one -- which is the correct baseline, since
-// it is what the track finder receives.
-//
-// Output: one standalone FlatTable, one row per stub, NO trackIdx (there is no
-// owning track for most of them -- that is the point). Columns are otherwise
-// deliberately identical to the on-track table so the two are directly
-// comparable row-for-row. The table is UNFILTERED and in collection order, so row
-// == TTStubRef::key(); the on-track tables' otStubIdx relies on that, and it is
-// asserted per stub.
-//
-// SIZE. ~15k rows/event (0.23 MB/event) at PU200, against ~74k (3.1 MB/event) for the
-// IT cluster table. That is accepted
-// on this tier specifically: a tier built to study IT clusters may as well carry
-// the nearest OT equivalent, so that studies stop splicing two data tiers
-// together to get one comparison.
+// Table of the complete OT stub collection the L1 track finder reads, unfiltered and in collection order,
+// so that the index in the table equals the TTStubRef key (the track-stub link tables rely on it).
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
@@ -66,8 +26,7 @@
 #include "Geometry/Records/interface/TrackerTopologyRcd.h"
 #include "Geometry/CommonTopologies/interface/GeomDet.h"
 #include "Geometry/CommonTopologies/interface/Topology.h"
-// Phase-2 OT reuses the strip-tracker subdetId numbering: barrel == TOB (5),
-// endcap == TID (4). Same choice, and same reasoning, as the on-track producer.
+// Phase-2 OT reuses the strip-tracker subdetId numbering: barrel is TOB, endcap is TID.
 #include "DataFormats/SiStripDetId/interface/StripSubdetector.h"
 
 #include <cmath>
@@ -94,8 +53,7 @@ public:
   }
 
   void produce(edm::Event& iEvent, const edm::EventSetup& iSetup) override {
-    // Handle, not iEvent.get: forming a TTStubRef via edmNew::makeRefTo is the
-    // only way to query the association map, and that needs the handle.
+    // A handle is needed to form the TTStubRef that queries the association map.
     edm::Handle<TTStubDetSetVec> stubHandle;
     iEvent.getByToken(stubsToken_, stubHandle);
     const auto& stubs = *stubHandle;
@@ -112,10 +70,6 @@ public:
     }
     const edm::ValueMap<int>* tpRowMap = tpRowMapHandle.isValid() ? tpRowMapHandle.product() : nullptr;
 
-    // TRUTH-ONLY, and deliberately mirroring the IT cluster table's tp* block so
-    // an IT-vs-OT comparison can use the same quantities on both sides: tpIdx is
-    // the L1TTP row, exactly as the cluster table derives it from dominantTp(). The
-    // three quality flags have no IT analogue and come free from the association map.
     std::vector<int32_t> tpIdx, tpIdxInner, tpIdxOuter;
     std::vector<float> tpPt;
     std::vector<bool> tpGenuine, tpCombinatoric, tpUnknown;
@@ -127,17 +81,12 @@ public:
 
     for (auto ds = stubs.begin(); ds != stubs.end(); ++ds) {
       for (auto st = ds->begin(); st != ds->end(); ++st) {
-        // Global position from the INNER cluster, the L1TrackNtupleMaker pattern
-        // and identical to the on-track table so the two agree stub-for-stub.
+        // Global position of the inner cluster, as L1TrackNtupleMaker defines the stub position.
         const DetId did = geom.idToDet(st->clusterRef(0)->getDetId())->geographicalId();
         const MeasurementPoint coords = st->clusterRef(0)->findAverageLocalCoordinatesCentered();
         const GeomDet* det = geom.idToDet(did);
         const GlobalPoint pos = det->surface().toGlobal(det->topology().localPosition(coords));
-        // The two inputs the hardware track fit takes for a 2S disc stub besides its position
-        // (L1TStub::alpha, HybridFit.cc:68-76), derived exactly as L1FPGATrackProducer does
-        // (L1FPGATrackProducer.cc:520-548, 616): the module is "flipped" when its outer
-        // cluster sits closer to the origin than its inner one, and the strip is the inner
-        // cluster's position TTStub::innerClusterPosition().
+        // Flipped as L1FPGATrackProducer derives it: the outer cluster is closer to the origin than the inner one.
         const GeomDet* detOuter = geom.idToDet(st->clusterRef(1)->getDetId());
         const GlobalPoint posOuter = detOuter->surface().toGlobal(
             detOuter->topology().localPosition(st->clusterRef(1)->findAverageLocalCoordinatesCentered()));
@@ -149,8 +98,6 @@ public:
               << tableName_ << " row " << detId.size() << " holds stub key " << ref.key()
               << "; otStubIdx on the on-track stub tables assumes row == key";
         const int lay = static_cast<int>(topo.layer(did));
-        // Both flags exactly as the L1 track finder derives them, on the same lower-sensor detId:
-        // PS = trackerDTC::Setup's psModule test, tilted = L1FPGATrackProducer's tiltedBarrel.
         const Phase2Tracker::BarrelModuleTilt tilt = topo.barrelTiltTypeP2(did);
 
         detId.push_back(did.rawId());
@@ -201,9 +148,6 @@ public:
     tab->addColumn<float>("y", y, "stub global y [cm]");
     tab->addColumn<float>("z", z, "stub global z [cm]");
     tab->addColumn<float>("r", r, "stub global cylindrical r = hypot(x,y) [cm]");
-    // Full float: phi is the stub's r-phi coordinate, and 12 mantissa bits (canon_v3) left an
-    // error of up to 1.3-3.1x the stub resolution that grew with |phi|. The L1 track finder's own
-    // integer phi is in the DTC word (L1TOTStubDTC).
     tab->addColumn<float>("phi", phi, "stub global phi = atan2(y,x) [rad], full float");
     tab->addColumn<float>("bend", bend,
                           "stub FE bend, TTStub::bendFE(): the strip displacement between the two sensors in "
@@ -254,21 +198,16 @@ public:
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
     edm::ParameterSetDescription desc;
     desc.add<edm::InputTag>("stubs", edm::InputTag("TTStubsFromPhase2TrackerDigis", "StubAccepted"))
-        ->setComment("the SAME stub collection the tracklet chain consumes; do not point this at a "
-                     "second stub producer or the table stops describing what the finder saw");
+        ->setComment("the stub collection the tracklet chain consumes");
     desc.add<std::string>("tableName", "L1TOTStub");
     desc.add<bool>("doTruth", true)
-        ->setComment("attach the TRUTH-ONLY tp* block. Needed for any efficiency or fake-rate "
-                     "statement; without it the OT side can only be compared on combinatorics "
-                     "while the IT side has truth, which is an asymmetry that biases conclusions");
+        ->setComment("add the truth-only tp columns");
     desc.add<edm::InputTag>("stubTruth",
                             edm::InputTag("TTStubAssociatorFromPixelDigis", "StubAccepted"))
-        ->setComment("NO process name, so it resolves whether the associator ran in-job or its "
-                     "output was persisted -- the same convention customizeSmartPixels_cff uses");
+        ->setComment("stub truth association, given without a process name");
     desc.add<edm::InputTag>("clusterTruth",
                             edm::InputTag("TTClusterAssociatorFromPixelDigis", "ClusterAccepted"))
-        ->setComment("cluster association the stub association was built from (tpIdxInner/tpIdxOuter); "
-                     "NO process name, as stubTruth");
+        ->setComment("cluster truth association behind tpIdxInner and tpIdxOuter, given without a process name");
     desc.add<edm::InputTag>("tpRowMap", edm::InputTag("l1tTrackingParticleTable"))
         ->setComment("L1TTP key -> row map from L1TrackingParticleTableProducer; tpIdx = -2 when absent");
     descriptions.addWithDefaultLabel(desc);

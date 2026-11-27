@@ -1,11 +1,4 @@
-// Track -> OT stub LINK table: one row per (track, stub) pair across all tracks of a
-// TTTrack collection (OT tracklet tracks or SmartPixels tracks), walking getStubRefs():
-//   trackIdx  -> row of the track in trackTableName
-//   otStubIdx -> row of the stub in the complete OT stub table (L1TOTStub), i.e. its
-//                TTStubRef key; the ref must point into `stubs`, the collection L1TOTStub is
-//                built from (asserted), so the link is exact and never a float join
-// The stub itself (position, layer, bend, truth) is read from L1TOTStub; this table only
-// carries the association.
+// Link table with one entry per (track, OT stub) pair: the track index and the index of the stub in the OT stub table.
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
