@@ -836,8 +836,7 @@ def _configureQuantTrackSets(process, st, variant, sched):
         strings.smartPixelsQuantScenarios = cms.string(
             f"{' '.join(QUANT_SCENARIOS)}; {st.quantForm.value()} track sets of {', '.join(st.quantCollections)}; "
             f"payload {QUANT_PAYLOAD_MANIFEST}; the trunc scenarios' clusters with angle truth carry the true angle "
-            f"plus a full-MLP network residual (others the CNN stand-in angle), every emulator input at the nano's "
-            f"stored precision")
+            f"plus a full-MLP network residual (others the CNN stand-in angle)")
         strings.smartPixelsHeadsAbsent = cms.string(",".join(sorted(absent)) or "none")
 
 

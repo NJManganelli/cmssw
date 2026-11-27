@@ -167,8 +167,8 @@ TEST_CASE("the cap: three per sub-area by pT, ties by the hash, no bending angle
   const auto [b, d] = twoModules();
   const Emulator emu(payload());
   std::vector<ClusterIn> in;
-  // six clusters in one sub-area: two without a bending angle, and two at the same position (equal hashes) on
-  // the rank boundary, where the earlier one is sent
+  // six clusters in one sub-area with one hash (the same module and index): two without a bending angle, and two
+  // of equal pT on the rank boundary, where the earlier one is sent
   in.push_back(cluster(*b, 0.01f, 0.01f, 0.05f));
   in.push_back(cluster(*b, 0.02f, 0.02f, 0.07f));
   in.push_back(cluster(*b, 0.03f, 0.03f, std::nanf("")));

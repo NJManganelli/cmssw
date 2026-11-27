@@ -9,7 +9,6 @@
 #include "TTree.h"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -45,11 +44,10 @@ namespace smartpixels::outputs {
     return x;
   }
 
-  uint64_t clusterHash(uint64_t run, uint64_t lumi, uint64_t event, uint64_t detId, float localX, float localY) {
-    const uint64_t parts[6] = {
-        run, lumi, event, detId, std::bit_cast<uint32_t>(localX), std::bit_cast<uint32_t>(localY)};
+  uint64_t clusterHash(uint64_t run, uint64_t lumi, uint64_t event, uint64_t detId, uint64_t idxInDet) {
+    const uint64_t parts[5] = {run, lumi, event, detId, idxInDet};
     uint64_t h = kGolden;
-    for (uint64_t i = 0; i < 6; ++i)
+    for (uint64_t i = 0; i < 5; ++i)
       h = mix(h ^ (parts[i] + kGolden * (i + 1)));
     return h;
   }
@@ -310,7 +308,7 @@ namespace smartpixels::outputs {
       if (!m)
         throw cms::Exception("SmartPixelsOutputEmulator")
             << "cluster on module " << c.detId << ", outside the refit geometry of the output payload";
-      b.hash = clusterHash(run, lumi, event, c.detId, c.localX, c.localY);
+      b.hash = clusterHash(run, lumi, event, c.detId, static_cast<uint64_t>(c.idxInDet));
       const double x = c.localX, y = c.localY;
       const double tx = std::clamp(std::floor((x + m->hw) / p_.subareaCm), 0., static_cast<double>(p_.maxSubareas - 1));
       const double ty = std::clamp(std::floor((y + m->hl) / p_.subareaCm), 0., static_cast<double>(p_.maxSubareas - 1));
