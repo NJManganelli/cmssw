@@ -66,7 +66,6 @@ autoNANO = {
                          ])},
     'Phase2L1DPGwithGen' : {'sequence': '@Phase2L1DPG',
                             'customize': '@Phase2L1DPG+DPGAnalysis/Phase2L1TNanoAOD/l1tPh2Nano_cff.addGenObjects',},
-    # Phase-2 L1 DPG tiers with the L1 track and L1 PF/Puppi candidate tables
     'L1TrkNano' : {'sequence': '@Phase2L1DPG',
                    'customize': '@Phase2L1DPG+DPGAnalysis/Phase2L1TNanoAOD/l1tPh2Nano_cff.addPh2L1Tracks',},
     'L1TrkNanowithGen' : {'sequence': '@Phase2L1DPG',
@@ -161,7 +160,6 @@ autoNANO.update({
     'TrkStubs': {'customize': _spxFlavours + 'addTrkStubTables'},
     'SPTrk': {'customize': _spxFlavours + 'addSPTrkTables'},
     'SPClustersStubs': {'customize': _spxFlavours + 'addSPClusterStubTables'},
-    # SmartPixels mode tags and active-layer mask tags (one of each per job)
     'SPSeedlessRefit': {'customize': _spxFlavours + 'useSPSeedlessRefit'},
     'SPSeedlessRefitV3': {'customize': _spxFlavours + 'useSPSeedlessRefitV3'},
     'SPParallelSeedRefit': {'customize': _spxFlavours + 'useSPParallelSeedRefit'},  # reserved
@@ -175,17 +173,14 @@ autoNANO.update({
     'TPTruthAll': {'customize': _spxFlavours + 'useTPTruthAll'},
     # the tagger pseudo-nano tier (drops L1TSmartPixelsCluster, L1TTP, L1TOTStub*)
     'SPTaggerTier': {'customize': _spxFlavours + 'useSPTaggerTier'},
-    # the quantization scenarios stored simultaneously: the trunc scenarios' track sets and the heads of all four
     'SPQuantTrackSetsSlim': {'customize': _spxFlavours + 'useSPQuantTrackSetsSlim'},
     'SPQuantTrackSetsFull': {'customize': _spxFlavours + 'useSPQuantTrackSetsFull'},
-    # standard compositions (add a mask tag, e.g. +@SPActiveLayersAAAA)
     'L1TSPStudyNano': {'sequence': '@Phase2L1DPGwithGen',
                        'customize': '+'.join(['@Phase2L1DPGwithGen', '@L1PF', '@L1Trk', '@SPTrk', '@SPClustersStubs',
                                               '@TPTruth1GeVLinked', '@SPSeedlessRefit'])},
     'L1TSPStudyNanoV3': {'sequence': '@Phase2L1DPGwithGen',
                          'customize': '+'.join(['@Phase2L1DPGwithGen', '@L1PF', '@L1Trk', '@SPTrk', '@SPClustersStubs',
                                                 '@TPTruth1GeVLinked', '@SPSeedlessRefitV3'])},
-    # the tagger tier, one mask per job (add a mask tag)
     'L1TSPTaggerNanoV3': {'sequence': '@Phase2L1DPGwithGen',
                           'customize': '+'.join(['@L1TSPStudyNanoV3', '@SPTaggerTier'])},
     'SPStudyNano': {'sequence': '@L1TSPStudyNano+@PHYS',
