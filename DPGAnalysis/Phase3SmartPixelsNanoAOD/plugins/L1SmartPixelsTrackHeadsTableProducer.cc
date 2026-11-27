@@ -43,21 +43,19 @@ namespace {
   float refitColumn(double x) { return (std::isfinite(x) && x > -998.) ? static_cast<float>(x) : kMissing; }
   double inv(double x) { return 1.0 / std::max(x, 1e-3); }
 
-  // zero bits strictly between the lowest and the highest set bit of the lowest 7 bits
-  int nmissInterior(int64_t hitPattern) {
-    if (hitPattern <= 0)
+  // zero bits strictly between the lowest and the highest set bit of the lowest 7 bits; 0 when none is set
+  int nmissInterior(unsigned hitPattern) {
+    const unsigned low = hitPattern & 0x7Fu;
+    if (low == 0)
       return 0;
-    constexpr int width = 7;
-    int first = 0, last = width - 1;
-    while (first < width && !((hitPattern >> first) & 1))
+    int first = 0, last = 6;
+    while (!((low >> first) & 1u))
       ++first;
-    while (last >= 0 && !((hitPattern >> last) & 1))
+    while (!((low >> last) & 1u))
       --last;
-    if (first == width)  // no bit set among the lowest 7: counted as all missing
-      return width;
     int n = 0;
     for (int b = first; b <= last; ++b)
-      n += !((hitPattern >> b) & 1);
+      n += !((low >> b) & 1u);
     return n;
   }
 
