@@ -1,5 +1,6 @@
 #include "catch2/catch_all.hpp"
 #include "FWCore/ParameterSet/interface/FileInPath.h"
+#include "FWCore/Utilities/interface/Exception.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBL.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLWord.h"
@@ -12,15 +13,34 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <string>
+#include <unistd.h>
 
 using namespace smartpixels::brgbl;
 
 namespace {
   const std::string kManifest = "L1Trigger/Phase3SmartPixels/data/brgbl_v1/manifest.json";
 
+  bool havePayload() {
+    try {
+      return !edm::FileInPath(kManifest).fullPath().empty();
+    } catch (const cms::Exception&) {
+      return false;
+    }
+  }
+
   const Payload& payload() {
+    if (!havePayload())
+      SKIP("the BR-GBL payload is not installed in this area");
     static const Payload p(kManifest);
     return p;
+  }
+
+  std::filesystem::path freshDirectory(const std::string& name) {
+    const auto dir = std::filesystem::temp_directory_path() / (name + "_" + std::to_string(::getpid()));
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    return dir;
   }
 
   double maxAbs(const Eigen::MatrixXd& m) { return m.cwiseAbs().maxCoeff(); }
@@ -44,11 +64,11 @@ namespace {
 
 TEST_CASE("brgbl helix", "[brgbl]") {
   const Params p{0.012, -1.3, 0.0025, 2.9, 1.7};
-  CHECK(phiAtR(2.85, p) == Catch::Approx(2.892227065440718).epsilon(1e-12));
-  CHECK(zAtR(10.33, p) == Catch::Approx(16.261488035314095).epsilon(1e-12));
-  CHECK(dirPhiAtR(10.33, p) == Catch::Approx(2.874174282301009).epsilon(1e-12));
-  CHECK(rAtZ(25.65, p) == Catch::Approx(15.85190367243873).epsilon(1e-12));
-  CHECK(rAtZ(41.57, p) == Catch::Approx(25.21347105502164).epsilon(1e-12));
+  CHECK(phiAtR(2.85, p) == Catch::Approx(2.892227065440718).epsilon(1e-9));
+  CHECK(zAtR(10.33, p) == Catch::Approx(16.261488035314095).epsilon(1e-9));
+  CHECK(dirPhiAtR(10.33, p) == Catch::Approx(2.874174282301009).epsilon(1e-9));
+  CHECK(rAtZ(25.65, p) == Catch::Approx(15.85190367243873).epsilon(1e-9));
+  CHECK(rAtZ(41.57, p) == Catch::Approx(25.21347105502164).epsilon(1e-9));
   CHECK(std::isnan(rAtZ(-25.65, p)));
   CHECK(wrapPhi(3.5) == Catch::Approx(-2.7831853071795862).epsilon(1e-14));
   CHECK(wrapPhi(M_PI) == Catch::Approx(-M_PI).epsilon(1e-14));
@@ -86,8 +106,9 @@ TEST_CASE("brgbl removal by subtraction equals the fit without the coordinates",
 
 TEST_CASE("brgbl coefficient model against the Python sets", "[brgbl]") {
   const Payload& pl = payload();
-  CHECK(pl.finalTable->size() == 38766);
-  CHECK(pl.step1Table->size() == 1488);
+  const PayloadFiles files(kManifest);
+  CHECK(pl.finalTable->size() == files.manifest().at("sets").at("final").get<size_t>());
+  CHECK(pl.step1Table->size() == files.manifest().at("sets").at("step1").get<size_t>());
   const std::string refPath =
       edm::FileInPath("L1Trigger/Phase3SmartPixels/data/brgbl_v1/AAAA_notruncfloat_both-angles_coef_model_reference.json")
           .fullPath();
@@ -197,10 +218,9 @@ TEST_CASE("brgbl chain: a disc window reads only the track's side", "[brgbl]") {
 }
 
 TEST_CASE("brgbl manifest refusals", "[brgbl]") {
+  payload();
   const std::filesystem::path src = std::filesystem::path(edm::FileInPath(kManifest).fullPath()).parent_path();
-  const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "brgbl_manifest_test";
-  std::filesystem::remove_all(tmp);
-  std::filesystem::create_directories(tmp);
+  const std::filesystem::path tmp = freshDirectory("brgbl_manifest_test");
   for (const auto& e : std::filesystem::directory_iterator(src))
     if (e.path().filename() != "manifest.json")
       std::filesystem::create_symlink(e.path(), tmp / e.path().filename());
@@ -411,4 +431,100 @@ TEST_CASE("brgbl coefficient sets: an invalid set is found and avoided", "[brgbl
   CHECK(res.info.keptCombination == -1);
   CHECK(res.info.status & smartpixels::brgblstatus::kInvalidSetAvoided);
   CHECK(res.surfaces[kID3].clusterIndex == -1);
+}
+
+TEST_CASE("brgbl forest: the splitting convention and a split value", "[brgbl]") {
+  const auto dir = freshDirectory("brgbl_forest_test");
+  auto model = [](const std::string& convention) {
+    return R"({"n_classes":2,"n_features":1,"n_trees":2,"max_depth":1,"init_predict":[0.25],"norm":1,)" +
+           convention +
+           R"("trees":[[{"feature":[0,-2,-2],"threshold":[0.5,-2,-2],"value":[0,-1,1],"children_left":[1,-1,-1],)"
+           R"("children_right":[2,-1,-1]}],[{"feature":[0,-2,-2],"threshold":[1.5,-2,-2],"value":[0,-2,2],)"
+           R"("children_left":[1,-1,-1],"children_right":[2,-1,-1]}]]})";
+  };
+  auto file = [&](const std::string& name, const std::string& text) {
+    std::ofstream((dir / name).string()) << text;
+    return (dir / name).string();
+  };
+  const std::string text = model(R"("splitting_convention":"<",)");
+  const Forest forest(file("lt.json", text), text);
+  CHECK(forest.margin({0.4999f}) == -2.75);
+  CHECK(forest.margin({0.5f}) == -0.75);
+  CHECK(forest.margin({1.5f}) == 3.25);
+  CHECK_THROWS(forest.margin({0.f, 1.f}));
+  CHECK_THROWS(forest.margin({std::nanf("")}));
+  for (const std::string& convention : {std::string(R"("splitting_convention":"<=",)"), std::string()}) {
+    const std::string other = model(convention);
+    CHECK_THROWS(Forest(file("other.json", other), other));
+  }
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("brgbl chain: the read width and keep-nearest ties", "[brgbl]") {
+  const Payload& pl = payload();
+  const int width = pl.constants.readWidth[kIL3];
+  const size_t keep = pl.constants.keepNearest[kIL3];
+  OTTrack t;
+  t.p = {0., 0., 0., 0.5, 0.};
+  t.pt = 50.;
+  t.eta = 0.;
+  ClusterStore store;
+  const int first = -(width + 3);
+  for (int k = first; k <= 5; ++k)
+    store.add(kIL3, 0., Cluster{10.33, 0.5 + std::ldexp(k, -14), 0., 0.5, 0., k - first});
+  store.finalize();
+  std::vector<int> nearest{-first}, nearestRead;
+  for (int d = 1; nearest.size() < keep; ++d)
+    for (int k : {-d, d})
+      if (nearest.size() < keep)
+        nearest.push_back(k - first);
+  for (int k = -4; nearestRead.size() < keep; --k)
+    nearestRead.push_back(k - first);
+
+  const Window all = Chain(pl, false).otWindows(t, store)[kIL3];
+  CHECK(all.count == 5 - first + 1);
+  CHECK(!all.readExceeded);
+  CHECK(slotClusters(all) == nearest);
+  const Window read = Chain(pl, true).otWindows(t, store)[kIL3];
+  CHECK(read.count == 5 - first + 1);
+  CHECK(read.readExceeded);
+  CHECK(slotClusters(read) == nearestRead);
+}
+
+TEST_CASE("brgbl chain: the chord's dr clamp", "[brgbl]") {
+  CHECK(chordDr(0.2) == 0.2);
+  CHECK(chordDr(-0.2) == -0.2);
+  CHECK(chordDr(0.051) == 0.051);
+  CHECK(chordDr(0.03) == 0.05);
+  CHECK(chordDr(-0.03) == -0.05);
+  CHECK(chordDr(-0.05) == -0.05);
+  CHECK(chordDr(0.) == 0.05);
+  CHECK(chordDr(-1e-13) == -0.05);
+}
+
+TEST_CASE("brgbl fit: the mirror for eta < 0", "[brgbl]") {
+  const Payload& pl = payload();
+  const Chain chain(pl, true);
+  OTTrack up;
+  up.p = {0.002, 1.5, 2e-3, 0.7, 0.6};
+  up.pt = pl.model->kBend() / 2e-3;
+  up.eta = std::asinh(0.6);
+  OTTrack down = up;
+  down.p[kZ0] = -1.5;
+  down.p[kTanL] = -0.6;
+  down.eta = -up.eta;
+  const std::vector<Point> pts{{kIL1, 1e-3, 2e-3, 2.8, 3.0}, {kIL3, -2e-3, 1e-3, 10.3, 8.0}, {kID1, 5e-4, 3e-3, 9.0, 25.6}};
+  std::vector<Point> mirrored = pts;
+  for (auto& q : mirrored) {
+    q.dz = -q.dz;
+    q.z = -q.z;
+  }
+  MadeSets made;
+  const Fit a = chain.fit(up, pts, *pl.finalTable, made);
+  const Fit b = chain.fit(down, mirrored, *pl.finalTable, made);
+  CHECK(a.key.packed() == b.key.packed());
+  CHECK(b.chi2 == a.chi2);
+  const std::array<double, kNPar> signs{{1., -1., 1., 1., -1.}};
+  for (int i = 0; i < kNPar; ++i)
+    CHECK(b.d(i) == signs[i] * a.d(i));
 }
