@@ -10,12 +10,14 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace smartpixels::brgbl {
 
   constexpr int kNSurf = 8;  // IL1-IL4, ID1-ID4
+  inline const std::array<std::string, kNSurf> kSurfaceName{{"IL1", "IL2", "IL3", "IL4", "ID1", "ID2", "ID3", "ID4"}};
   inline bool isDisc(int s) { return s >= 4; }
 
   using Mat5 = Eigen::Matrix<double, kNPar, kNPar>;

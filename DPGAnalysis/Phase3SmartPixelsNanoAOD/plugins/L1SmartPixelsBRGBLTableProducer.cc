@@ -10,6 +10,8 @@
 #include "FWCore/Utilities/interface/Exception.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
 
+#include <nlohmann/json.hpp>
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -50,9 +52,7 @@ L1SmartPixelsBRGBLTableProducer::L1SmartPixelsBRGBLTableProducer(const edm::Para
     mvaToken_ = consumes(edm::InputTag(mvaLabel));
     correctedToken_ = consumes(edm::InputTag(mvaLabel, "Level1TTTracksCorrected"));
     const bg::PayloadFiles files(cfg.getParameter<std::string>("payloadManifest"));
-    const auto six = files.json(files.prefix() + "mva_six.json");
     word_ = std::make_unique<const bg::mva::Word>(files.json(cfg.getParameter<std::string>("wordLayout")),
-                                                  six.at("output_ranges"),
                                                   cfg.getParameter<int>("setNumberBits"));
   }
   produces<nanoaod::FlatTable>("track");
@@ -155,9 +155,9 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
       const double p[5] = {c.d0(), c.z0(), c.rInv(), c.phi(), c.tanL()};
       for (int k = 0; k < 5; ++k)
         cpar[k].push_back(p[k]);
-      const auto cd = word_->unpackCodes({{m.word[0], m.word[1], m.word[2]}});
-      for (size_t f = 0; f < word_->fields().size(); ++f)
-        codes[f].push_back(cd.at(word_->fields()[f].name));
+      const auto cd = word_->unpack({{m.word[0], m.word[1], m.word[2]}});
+      for (size_t f = 0; f < cd.size(); ++f)
+        codes[f].push_back(cd[f]);
     }
     trk->addColumn<uint8_t>("mvaValid", valid, "bits: 0 six-output network, 1 corrections, 2 word");
     trk->addColumn<uint8_t>("mvaWindow", window, "0 prompt (|fit d0| <= 0.02 cm), 1 displaced");

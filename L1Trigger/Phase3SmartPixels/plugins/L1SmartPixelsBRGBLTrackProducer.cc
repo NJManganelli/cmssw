@@ -1,5 +1,3 @@
-#include "DataFormats/L1TrackTrigger/interface/TTTrack.h"
-#include "DataFormats/L1TrackTrigger/interface/TTTypes.h"
 #include "DataFormats/Phase3SmartPixels/interface/SmartPixelsFrames.h"
 #include "DataFormats/Phase3SmartPixels/interface/SmartPixelsRecHit.h"
 #include "DataFormats/TrackerCommon/interface/TrackerTopology.h"
@@ -16,8 +14,8 @@
 #include "Geometry/Records/interface/TrackerDigiGeometryRecord.h"
 #include "Geometry/Records/interface/TrackerTopologyRcd.h"
 #include "Geometry/TrackerGeometryBuilder/interface/TrackerGeometry.h"
-#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBL.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsSurface.h"
+#include "L1Trigger/Phase3SmartPixels/plugins/SmartPixelsBRGBLTTTrack.h"
 #include "MagneticField/Engine/interface/MagneticField.h"
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
 
@@ -25,17 +23,9 @@
 #include <memory>
 
 namespace {
-  using L1Track = TTTrack<Ref_Phase2TrackerDigi_>;
-  using L1TrackCollection = std::vector<L1Track>;
   namespace bg = smartpixels::brgbl;
-
-  int chainSurface(unsigned code) {
-    if (code >= 1 && code <= 4)
-      return code - 1;
-    if (code >= smartpixels::kDiscSurfaceOffset + 1 && code <= smartpixels::kDiscSurfaceOffset + 4)
-      return code - smartpixels::kDiscSurfaceOffset + 3;
-    return -1;
-  }
+  using bg::L1Track;
+  using bg::L1TrackCollection;
 }  // namespace
 
 class L1SmartPixelsBRGBLTrackProducer : public edm::global::EDProducer<> {
@@ -95,7 +85,7 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
   bg::ClusterStore store;
   int index = 0;
   for (const auto& [dsv, surf] : order) {
-    const int s = chainSurface(surf);
+    const int s = smartpixels::surfaceIndex(surf);
     const auto* pdu = s >= 0 ? dynamic_cast<const PixelGeomDetUnit*>(geom.idToDet(DetId(dsv.detId()))) : nullptr;
     for (const auto& rh : dsv) {
       const int i = index++;
@@ -118,67 +108,24 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
   refs.reserve(ot.size());
   sidecar.trackInfo.reserve(ot.size());
   sidecar.surfaceInfo.reserve(bg::kNSurf * ot.size());
-  constexpr std::array<int, bg::kNPar> kToTTTrack{{bg::kRInv, bg::kPhi0, bg::kTanL, bg::kZ0, bg::kD0}};
   for (size_t it = 0; it < ot.size(); ++it) {
     const L1Track& trk = ot[it];
     if (trk.nFitPars() != expectedOTFitParameters_)
       throw cms::Exception("SmartPixelsBRGBL") << "OT track with " << trk.nFitPars() << " fit parameters; "
                                                << expectedOTFitParameters_ << " expected";
-    bg::OTTrack t;
-    t.p = {trk.d0(), trk.z0(), trk.rInv(), trk.phi(), trk.tanL()};
-    t.pt = trk.momentum().perp();
-    t.eta = std::asinh(trk.tanL());
-    const auto& cov = trk.helixCovMat();
-    t.inputs = {float(trk.rInv()),
-                float(trk.phi()),
-                float(trk.tanL()),
-                float(trk.z0()),
-                float(trk.d0()),
-                float(cov(0, 0)),
-                float(cov(1, 1)),
-                float(cov(2, 2)),
-                float(cov(3, 3)),
-                float(cov(4, 4)),
-                float(trk.chi2XYRed()),
-                float(trk.chi2ZRed()),
-                float(trk.chi2BendRed()),
-                float(trk.getStubRefs().size()),
-                float(trk.trkMVA1())};
-    for (int b = 0; b < 7; ++b)
-      t.inputs[15 + b] = (trk.hitPattern() >> b) & 1;
-
+    const bg::OTTrack t = bg::otTrack(trk);
     const bg::TrackResult res = chain_.run(t, store);
 
     L1Track::CovMat outCov;
     if (res.keptSet) {
       for (int a = 0; a < bg::kNPar; ++a)
         for (int b = a; b < bg::kNPar; ++b) {
-          const int i = kToTTTrack[a], j = kToTTTrack[b];
+          const int i = bg::kTTTrackOrder[a], j = bg::kTTTrackOrder[b];
           outCov(a, b) = res.keptSet->cov(i, j) * res.mirror(i) * res.mirror(j);
         }
     } else
-      outCov = cov;
-    L1Track track(res.fit[bg::kRInv],
-                  res.fit[bg::kPhi0],
-                  res.fit[bg::kTanL],
-                  res.fit[bg::kZ0],
-                  res.fit[bg::kD0],
-                  trk.chi2XY(),
-                  trk.chi2Z(),
-                  trk.trkMVA1(),
-                  trk.trkMVA2(),
-                  trk.trkMVA3(),
-                  trk.hitPattern(),
-                  trk.nFitPars(),
-                  bField,
-                  trk.phiSector(),
-                  trk.etaSector(),
-                  trk.chi2BendRed(),
-                  trk.trackSeedType(),
-                  outCov);
-    track.setStubRefs(trk.getStubRefs());
-    track.setTrackWordBits();
-    out.push_back(std::move(track));
+      outCov = trk.helixCovMat();
+    out.push_back(bg::withParameters(trk, res.fit, bField, outCov));
     refs.emplace_back(tracksHandle, it);
     sidecar.trackInfo.push_back(res.info);
     sidecar.surfaceInfo.insert(sidecar.surfaceInfo.end(), res.surfaces.begin(), res.surfaces.end());
