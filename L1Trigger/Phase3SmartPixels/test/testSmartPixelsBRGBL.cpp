@@ -236,7 +236,7 @@ TEST_CASE("brgbl track MVAs: Mitchell's log2 and the encoders", "[brgbl]") {
 TEST_CASE("brgbl track MVAs: the fixed-point layer rounds half to even and saturates", "[brgbl]") {
   using namespace smartpixels::brgbl::mva;
   const Network net(nlohmann::json::parse(
-      R"({"q":8,"inputs":[{"name":"x","kind":"lin","eps":1,"c":0,"k":0,"I":8,"frac":1},
+      R"({"q":8,"rounding":"half_to_even","inputs":[{"name":"x","kind":"lin","eps":1,"c":0,"k":0,"I":8,"frac":1},
                           {"name":"y","kind":"lin","eps":1,"c":0,"k":0,"I":8,"frac":1}],
           "layers":{"h":{"W_int":[[1,0],[64,64]],"w_frac":[0,0],"b":[0.0,0.0],"act_frac":0},
                     "o":{"W_int":[[1,1]],"w_frac":[0,0],"b":[0.25],"act_frac":null}}})"));
@@ -247,6 +247,11 @@ TEST_CASE("brgbl track MVAs: the fixed-point layer rounds half to even and satur
   CHECK(h.code[1] == 255);
   const auto o = net.linear(net.layer("o"), net.quantizeInputs({1.0, 0.5}));
   CHECK_THROWS(net.layer("p"));
+  CHECK_THROWS(Network(nlohmann::json::parse(R"({"q":8,"inputs":[],"layers":{}})")));
+  CHECK_THROWS(Network(nlohmann::json::parse(R"({"q":8,"rounding":"half_up","inputs":[],"layers":{}})")));
+  for (const auto& [v, r] : std::vector<std::pair<double, int64_t>>{
+           {0.5, 0}, {1.5, 2}, {2.5, 2}, {2.4999, 2}, {2.5001, 3}, {-0.5, 0}, {-1.5, -2}, {-2.5, -2}, {-2.6, -3}})
+    CHECK(roundHalfEven(v) == r);
   CHECK(o[0] == 1.5);
 }
 

@@ -9,7 +9,12 @@
 
 namespace smartpixels::brgbl::mva {
 
-  int64_t roundHalfEven(double v) { return static_cast<int64_t>(std::nearbyint(v)); }
+  int64_t roundHalfEven(double v) {
+    const double low = std::floor(v);
+    const double rest = v - low;
+    const int64_t i = static_cast<int64_t>(low);
+    return rest > 0.5 || (rest == 0.5 && (i & 1)) ? i + 1 : i;
+  }
 
   Word::Word(const nlohmann::json& layout, int setNumberBits, int totalBits) {
     build(layout, nullptr, setNumberBits, totalBits);

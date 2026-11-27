@@ -471,7 +471,7 @@ namespace smartpixels::brgbl {
         x.insert(x.end(), t.inputs.begin(), t.inputs.end());
         if (a && b) {
           const double dr = b->c->r - a->c->r, dz = b->c->z - a->c->z;
-          const double drs = std::abs(dr) > 0.05 ? dr : (dr + 1e-12 > 0 ? 0.05 : -0.05);
+          const double drs = chordDr(dr);
           const double slopeRPhi = (b->u - a->u) / drs, cotChord = dz / drs;
           x.insert(x.end(), {float(b->u - a->u), float(b->v - a->v), float(slopeRPhi), float(cotChord - tl)});
           for (const Candidate* m : {a, b})
