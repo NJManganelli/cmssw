@@ -1,18 +1,6 @@
-// Produces jet <-> constituent association tables for L1 PF jets, in the
-// style of the PFNano JetPFCands tables (flat-ntuple analogue of the
-// podio/edm4hep one-to-many relation):
-//   - a link table with one row per (jet, constituent) pair, carrying the
-//     index of the jet in the jet table, the index of the candidate in the
-//     candidate table, the constituent slot (position in the stored
-//     constituent list, which is the order consumed by the L1TSC4NGJetID
-//     tagger) and whether the slot is within the tagger constituent window
-//   - optionally, an extension table on the candidate table with a backref
-//     to the first jet clustering each candidate and the index of the
-//     underlying TTTrack in the L1 track table (only when trackTableName is
-//     set, i.e. when that track table is part of the nano)
-//
-// Index validity relies on the referenced tables using the same source
-// collections with an empty cut and native ordering.
+// Link table with one entry per (jet, constituent) pair of the L1 PF jets and, optionally, an extension of the
+// candidate table with the index of the first jet holding each candidate and of its track.
+// The indices are valid when the referenced tables use the same collections with no cut.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/Framework/interface/stream/EDProducer.h"
@@ -56,11 +44,7 @@ public:
     const size_t nCands = candsHandle.isValid() ? candsHandle->size() : 0;
     std::vector<int32_t> candJetIdx(nCands, -1);
 
-    // Sentinel convention (see DPGAnalysis/Phase3SmartPixelsNanoAOD/README.md):
-    //   -2 = PRODUCT-level failure (the L1PuppiCand collection is not available in
-    //        this event, so no jet-constituent link can resolve for ANY row);
-    //   -1 = ELEMENT-level no-match (the collection IS available but this specific
-    //        constituent Ptr does not resolve into it).
+    // -2: the candidate collection is unavailable in this event; -1: this constituent does not resolve into it
     const bool candsProductAvailable = candsHandle.isValid();
 
     for (size_t ijet = 0; ijet < jets.size(); ++ijet) {
@@ -113,18 +97,8 @@ public:
                                     const edm::Handle<l1t::PFCandidateCollection>& candsHandle) const {
     const auto tracksHandle = iEvent.getHandle(tracksToken_);
     const size_t nCands = candsHandle.isValid() ? candsHandle->size() : 0;
-    // Sentinel convention (see DPGAnalysis/Phase3SmartPixelsNanoAOD/README.md):
-    //   -2 = PRODUCT-level failure: the PFTrack (or the TTTrack) collection needed
-    //        to resolve ANY candidate->track link is unavailable in this event, so
-    //        linking could not run for anyone. isNonnull() only checks that a Ref
-    //        carries a ProductID+key; the referenced PFTrack collection may not be
-    //        persisted (e.g. PU files that keep l1tLayer1:PuppiRegional but drop the
-    //        PFTrack collection it points to). isAvailable() detects that.
-    //   -1 = ELEMENT-level no-match: the products ARE available but this specific
-    //        candidate has no resolvable track ref (e.g. a neutral candidate).
-    // Product-level probe: if any nonnull pfTrack ref is unavailable, the whole
-    // PFTrack product is missing. Also treat an unavailable TTTrack collection as a
-    // product-level failure (nothing can index into it).
+    // -2: the PFTrack or TTTrack product is unavailable in this event; -1: this candidate has no resolvable track.
+    // One dangling PFTrack reference means the PFTrack product is missing.
     bool pfTrackProductAvailable = true;
     if (candsHandle.isValid()) {
       for (size_t icand = 0; icand < nCands; ++icand) {
