@@ -59,6 +59,8 @@ tracks that use such a set carry a status bit and are counted in the end-of-job 
   biases at the accumulator's finest step, unsigned activations, unrounded outputs.
 - The clean-track output comes from boosted trees (conifer).
 - The window (prompt or displaced) is |fit d0| > 0.02 cm.
+- The networks read the fitted pT with the payload's `k_bend`; the MVA producer refuses an event setup whose field
+  gives a k (TTTrack's convention, |1/R| pT = c B / 1e11 per cm) more than 1e-3 away from it, relatively.
 - The corrected track is the fit plus the five corrections.
 - The 192-bit word packs the fields of the payload's layout (`common_word192.json`) from bit 0 of `word[0]` upward;
   the MVA fields use uniform steps between their training tracks' 0.1 % and 99.9 % points.
