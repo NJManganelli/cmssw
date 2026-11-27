@@ -4,6 +4,7 @@
 
 #include "DataFormats/L1TrackTrigger/interface/TTTrack.h"
 #include "DataFormats/L1TrackTrigger/interface/TTTypes.h"
+#include "FWCore/Utilities/interface/Exception.h"
 
 #include <array>
 #include <string>
@@ -43,6 +44,10 @@ public:
         }
       }
     }
+    if (rows.size() != out->nRows())
+      throw cms::Exception("LogicError") << "L1TTTrackFlatTableProducer: " << rows.size()
+                                         << " objects selected for the covariance columns, " << out->nRows()
+                                         << " rows in the table of the base class";
 
     static constexpr std::array<const char*, 5> kName = {{"rInv", "phi", "tanL", "z0", "d0"}};
     static constexpr std::array<const char*, 5> kUnit = {{"1/cm", "rad", "1", "cm", "cm"}};
