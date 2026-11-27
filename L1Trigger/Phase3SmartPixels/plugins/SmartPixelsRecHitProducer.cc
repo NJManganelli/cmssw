@@ -1,91 +1,6 @@
-// SmartPixelsRecHitProducer: IT pixel rec hits -> SmartPixels rec hits, with the
-// sensor's angle estimate attached ONCE, in ONE place.
-//
-// WHY THIS EXISTS. The angle synthesis used to live inside
-// L1SmartPixelsTrackProducer::produce(), four loops deep, on a function-local
-// struct that was discarded every iteration. It was therefore impossible to reuse:
-// the nano cluster table could only get an angle by copying those lines, which
-// would have made a second copy of a contract that can drift silently. The truth
-// angle derivation was ALREADY duplicated that way, between the refit producer
-// and SmartPixelsPayloadAnalyzer. This producer is the single source; the refit
-// and every table consume its output.
-//
-// THE ANGLE DEFINITION, AND THE BUG IT FIXES.
-//
-// The old base angle was the dominant contributor's momentum AT ITS PRODUCTION
-// VERTEX, rotated into the module frame. That is not the incidence angle: the
-// particle bends between the vertex and the module. For pT = 2 GeV in 3.8 T the
-// helix radius is ~175 cm, so the direction turns by ~0.017 rad by TBPX L1
-// (r = 3 cm) and ~0.091 rad by L4 (r = 16 cm) -- the same size as, or larger
-// than, the sensor resolution the PixelAV payload describes (rms ~0.02 in cot).
-// So the old "measured" angle was a correct sensor smear applied to a base angle
-// taken at the wrong point on the trajectory, and its disagreement with the
-// track's projected angle grew with radius as bending does, not as resolution
-// does.
-//
-// Here the base angle is the dominant TP's helix PROPAGATED TO THE HIT. For a
-// pure helix in a solenoidal field the transverse direction at any point is
-// perpendicular to the vector from the circle centre to that point, and p_z is
-// unchanged. So with the TP's charge, production vertex and momentum we get the
-// direction at the measured hit position exactly, with no propagator needed.
-//
-// WHAT THIS STILL NEGLECTS: multiple scattering between the vertex and the
-// module. The helix is the no-scattering limit. PSimHit::localDirection() would
-// include it, but PSimHits are g4SimHits/"SIM" -- SIGNAL ONLY -- while digis and
-// TrackingParticles are post-mixing, so PSimHit angles exist for only ~1.7% of
-// PU200 clusters (451 signal clusters/event against 26 479 total). Using PSimHit
-// where available and this elsewhere would give signal a correct angle and
-// pileup a worse one, manufacturing discrimination out of a truth-access
-// asymmetry. So the helix is used for ALL clusters, uniformly, and PSimHit is
-// reserved as a validation reference on the signal subset where both exist.
-//
-// NOISE CLUSTERS (no simlink on any pixel) get an angle from the noiseSet
-// inverse CDF, if one is configured. This matters more than it looks: while
-// unlinked clusters carried NO angle, "reports an angle" was a PERFECT truth
-// proxy -- measured hasAlpha 99.5% for TrackingParticle-linked clusters against
-// 0.0% for unlinked ones -- so every angle-weighted selection rule and every
-// angle-using MVA was buying "is this cluster real" for free. The chi2 weight
-// scan ran to the top of every grid and the per-cluster MVA reached AUC 0.9996
-// for that reason alone.
-//
-// The quantile is NOT drawn from an RNG. It is a deterministic hash of the
-// cluster itself (detId, quantized position, charge, plus a per-angle salt), so
-// the angle is reproducible, independent of event order, and invariant under job
-// splitting -- properties the old CLHEP-engine draw needed a carefully seeded
-// per-event engine to achieve. Two salts give alpha and beta independent draws,
-// matching the previous behaviour.
-//
-// ANGLE SOURCE "emu" (opt-in; the default "payload" is everything above): the
-// SmartPixels-OUTPUT EMULATOR, a conservative stand-in for what the SmartPixels chip
-// will report (ngtagger-train eval_spixel_angles/cluster_cnn, emulator v4, angle space;
-// python reference emu_common.py). One procedure for every cluster, barrel IL1-IL4
-// and discs ID1-ID4, linked or not; angles are atan(cot) in DEGREES until the output.
-//  1. Pseudo-truth. CLASS T: the dominant TP is charged and its helix crosses the
-//     module plane within emuTruthMaxHelixDist of the hit (the ntuple's hxDist; no pT
-//     cut); pseudo = its helix-propagated angle (the truth angle above).
-//     CLASS C (everything else): pseudo = CNN angle + a residual DRAWN from the A1 model
-//     p(rA | z) p(rB | z, rA) (z = the CNN angles and sigmas, 7 cluster observables and
-//     the surface; trained on class T of TRAINING events). Both are ONNX graphs per
-//     region: the tiny CNN (inputs = the digi ADC window as prep.py builds it + raw
-//     scalars, the graph normalises) and A1 (the draw is inside the graph, fed 4 hash
-//     uniforms). They run on class-C clusters only. Saturated at +-(90 - eps).
-//  2. Response: the emuDumpK nearest rows of the SmartPixels Conv1D_Full-2bit dump
-//     (rescaled, CMS frame; emuLibrary) in (alpha, beta) of the pseudo-truth -- on a
-//     disc the alpha key is atan(cotAlpha - 0.312), a Lorentz-offset LOOKUP KEY only --
-//     give the bias (median residual) and ONE drawn row r, the same for alpha and beta:
-//     out = pseudo + bias + emuInflation * (r - bias), saturated (satAlpha/satBeta
-//     flag the clamp; never wrapped), reported as cot = tan(out) in the module frame.
-//  Every draw is a hash of (run, event, detId, idxInDet) with a salt per draw, so the
-//  output is reproducible and split-job invariant. sigAlpha/sigBeta come from a STATIC
-//  table (emuSigmaSet) keyed on sensor-reported quantities only: the surface code, the
-//  cluster size(s) (as the table declares; the size counts as sensor-reported) and the
-//  |reported cot|. EVERY emu cluster reports both angles (hasAlpha = hasBeta = true): a
-//  validity flag that depended on the value would tell class C from class T. The class
-//  is TRUTH (SmartPixelsRecHitTruth::emuClass), for validation only.
-//
-// NO |cot| CAP HERE, for either source: hasAlpha/hasBeta only say whether the sensor
-// reports the angle at all (payload: the PixelAV validity gate; emu: always). The cap
-// is applied by the algorithms that need it (the refit: seedlessRefitMeasAngleMaxAbs).
+// Builds SmartPixels rec hits and their truth from the inner-tracker pixel rec hits, attaching the sensor's
+// angle estimate from one of two sources: the PixelAV response payload applied to the truth angle, or the
+// SmartPixels-output emulator. No |cot| cap is applied here.
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/EventSetup.h"
@@ -138,9 +53,6 @@
 #include <vector>
 
 namespace {
-  // sizeY bucketing for the noise-angle CDF. MUST match SIZEY_BINS in
-  // ngtagger-train/eval_spixel_angles/derive_noise_angle_payload.py, or the draw
-  // is conditioned on a different variable than the one it was binned in.
   constexpr int kSizeYEdges[] = {1, 2, 3, 4, 5, 6, 8, 12};
   inline int sizeYBin(unsigned sy) {
     int b = 0;
@@ -152,9 +64,7 @@ namespace {
     return b;
   }
 
-  // splitmix64: deterministic uniform in [0,1) from the cluster's own identity.
-  // Chosen over an RNG so the noise angle is reproducible and split-job invariant
-  // without needing a seeded per-event engine.
+  // splitmix64: a deterministic uniform in [0,1) from the cluster's own identity
   inline double hashUniform(uint32_t detId, float x, float y, float q, uint64_t salt) {
     uint64_t z = static_cast<uint64_t>(detId) * 0x9E3779B97F4A7C15ull;
     z ^= static_cast<uint64_t>(static_cast<int64_t>(std::llround(x * 1e4))) * 0xBF58476D1CE4E5B9ull;
@@ -164,20 +74,17 @@ namespace {
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
     z = z ^ (z >> 31);
-    return static_cast<double>(z >> 11) * (1.0 / 9007199254740992.0);  // [0,1)
+    return static_cast<double>(z >> 11) * (1.0 / 9007199254740992.0);
   }
 
-  // ---- emu: the cluster hash, MUST match emu_common.hash_u -----------------------
   inline uint64_t mix64(uint64_t z) {
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
     return z ^ (z >> 31);
   }
   constexpr uint64_t kSaltDump = 0x5A7E11175A7E1117ull;
-  // the A1 draw: (bin, position in bin) for alpha, then for beta
   constexpr uint64_t kSaltA1[4] = {
       0xA2A2A2A2A2A2A201ull, 0xA2A2A2A2A2A2A202ull, 0xA2A2A2A2A2A2A203ull, 0xA2A2A2A2A2A2A204ull};
-  // uniform in [0, 1) from the stable cluster key (run, event, detId, idxInDet)
   inline double emuHashU(uint64_t run, uint64_t event, uint32_t detId, uint16_t idxInDet, uint64_t salt) {
     uint64_t h = mix64(((static_cast<uint64_t>(detId) << 16) | idxInDet) + 0x9E3779B97F4A7C15ull);
     h = mix64(h ^ event);
@@ -191,11 +98,9 @@ namespace {
 
   constexpr double kDegPerRad = 180.0 / M_PI, kRadPerDeg = M_PI / 180.0;
 
-  // CNN input window, MUST match WX, WY in cluster_cnn/prep.py
   constexpr int kWX = 24, kWY = 16;
   inline int floorDiv2(int a) { return a >= 0 ? a / 2 : -((1 - a) / 2); }
 
-  // One CNN scalar input, parsed once from its norm.json column name.
   struct CnnScalar {
     enum Kind {
       Layer,
@@ -249,12 +154,11 @@ namespace {
     return out;
   }
 
-  // Module orientation / position inputs of the CNN, computed as the training did
-  // (ntuple float columns, then v2_common.derived() in numpy float32, no fused
-  // multiply-add), so the closure test compares like with like.
+  // Module orientation and position inputs of the CNN, in single precision and without contraction, as in
+  // the training.
   struct ModuleFrame {
-    float axXx, axXy, axXz, axYx, axYy, axYz, axZx, axZy, axZz;  // local axes in global coordinates
-    float axXr, axYr, axZr;                                     // their module-centre radial projections
+    float axXx, axXy, axXz, axYx, axYy, axYz, axZx, axZy, axZz;
+    float axXr, axYr, axZr;
   };
   SPX_NO_FP_CONTRACT ModuleFrame moduleFrame(const Plane& surf) {
     SPX_FP_CONTRACT_OFF_BODY
@@ -270,7 +174,6 @@ namespace {
     f.axYr = f.axYx * rx + f.axYy * ry;
     return f;
   }
-  // unit vector origin -> hit in the module frame (pu, pv, pw)
   SPX_NO_FP_CONTRACT std::array<float, 3> promptDir(const ModuleFrame& f, float dx, float dy, float dz) {
     SPX_FP_CONTRACT_OFF_BODY
     const float lx = dx * f.axXx + dy * f.axXy + dz * f.axXz;
@@ -279,13 +182,9 @@ namespace {
     const float dn = std::sqrt(dx * dx + dy * dy + dz * dz);
     return {lx / dn, ly / dn, lz / dn};
   }
-  // Orientation inputs are rounded to 1e-6 (numpy.round in double, as
-  // emu_common.cnn_scalars): the raw values carry geometry rounding residues (~1e-16)
-  // that differ across geometry/release/arch and must not reach the network.
+  // Orientation inputs are rounded to 1e-6 so that geometry rounding residues do not reach the network.
   inline float roundOrientation(float v) { return static_cast<float>(std::nearbyint(static_cast<double>(v) * 1e6) / 1e6); }
 
-  // The response in angle space, contraction-free as numpy: the MEDIAN of the dump
-  // residuals, then out = pseudo + bias + k (r - bias).
   SPX_NO_FP_CONTRACT double emuRespond(double pseudo, double bias, double r, double k) {
     SPX_FP_CONTRACT_OFF_BODY
     return (pseudo + bias) + k * (r - bias);
@@ -296,21 +195,16 @@ namespace {
   }
 }  // namespace
 
-// Everything the emu source loads once and shares read-only between streams, plus
-// the job-level counters its summary reports.
+// What the emulator source loads once and shares between streams, plus its job-level counters.
 struct SmartPixelsEmuCache {
-  // A1 inputs: CNN alpha, beta, sigma alpha, sigma beta [deg], sizeX, sizeY, log charge,
-  // r, |z|, localX, localY, then the surface one-hot (layer or disk 1-4)
   static constexpr unsigned kNA1 = 15;
   std::unique_ptr<cms::Ort::ONNXRuntime> barrel, disc, a1Barrel, a1Disc;
   std::vector<float> dumpRA, dumpRB;
   smartpixels::KnnTree dumpTree;
   double setupSeconds = 0.;
 
-  // [surface][class C = 0, T = 1]
   mutable std::array<std::array<std::atomic<uint64_t>, 2>, smartpixels::kMaxSurfaceCode + 1> nClusters{}, nSatA{},
       nSatB{}, nPseudoSat{};
-  // wall time per step [ns], summed over streams
   enum Step { kHelix, kCnnInput, kCnn, kA1, kDump, kOther, kNSteps };
   mutable std::array<std::atomic<uint64_t>, kNSteps> stepNs{};
 };
@@ -324,11 +218,10 @@ public:
   void produce(edm::Event&, const edm::EventSetup&) override;
 
 private:
-  // per-cluster emu inputs gathered in the module loop
   struct EmuHit {
     bool classT = false;
     float trueCotA = 0.f, trueCotB = 0.f;
-    float hxDist = -1.f;  // -1: not evaluated (no charged dominant TP)
+    float hxDist = -1.f;
     GlobalPoint gp;
   };
   void setEmuAngles(std::vector<SmartPixelsRecHit>&,
@@ -353,8 +246,7 @@ private:
   const double clusterMergeFrac_;
   const bool useEmu_;
   std::string angleSetPath_;
-  // the angle-resolution knob k (angle' = truth + k (angle - truth) on class T): its ONE source, put in the
-  // event as "angleKnob" {kAlpha, kBeta, scaled} so the refit takes its sigma scaling from here
+  // angle-resolution scale factors, also put in the event as "angleKnob" {kAlpha, kBeta, scaled}
   double kAlpha_ = 1., kBeta_ = 1.;
   bool kScaled_ = false;
 
@@ -364,7 +256,6 @@ private:
   unsigned emuDumpK_ = 0;
   double emuTruthMaxHelixDist_ = 0., emuHelixStep_ = 0.;
   bool emuDebug_ = false;
-  // emuSigmaSet inputs, resolved by name once (the table may key on the cluster sizes)
   enum class SigmaKey { Surface, SizeX, SizeY, AbsCot };
   static std::vector<SigmaKey> sigmaKeys(const correction::Correction&);
   double emuSigma(const correction::Correction::Ref&,
@@ -403,7 +294,6 @@ std::unique_ptr<SmartPixelsEmuCache> SmartPixelsRecHitProducer::initializeGlobal
   std::unique_ptr<TFile> f(TFile::Open(lib.c_str(), "READ"));
   if (!f || f->IsZombie())
     throw cms::Exception("Configuration") << "cannot open emuLibrary " << lib;
-  // the SmartPixels dump: lookup key (tA, tB), residuals (rA, rB) [deg]
   auto* t = f->Get<TTree>("dump");
   if (t == nullptr)
     throw cms::Exception("Configuration") << "emuLibrary " << lib << " has no tree 'dump'";
@@ -434,7 +324,6 @@ void SmartPixelsRecHitProducer::globalEndJob(const SmartPixelsEmuCache* cache) {
     total += s[0] + s[1];
   if (total == 0)
     return;
-  // the clamp at +-(90 - eps) is a silent failure mode if nobody counts it
   std::ostringstream msg;
   msg << "emu summary (setup " << std::fixed << std::setprecision(2) << cache->setupSeconds << " s)\n"
       << " surface class   clusters  satAlpha  satBeta  pseudoSat\n";
@@ -473,11 +362,9 @@ SmartPixelsRecHitProducer::SmartPixelsRecHitProducer(const edm::ParameterSet& cf
   const std::string p = cfg.getParameter<std::string>("angleSet");
   const std::string np = cfg.getParameter<std::string>("noiseSet");
   if (useEmu_) {
-    // A payload configured alongside the emulator would silently not be used; refuse it.
     if (!p.empty() || !np.empty())
       throw cms::Exception("Configuration")
           << "angleSource 'emu' takes no angleSet/noiseSet: every cluster gets the emulated angle";
-    // the CNN and A1 models cover IL1-IL4 and ID1-ID4 only
     if (maxLayer_ > 4 || maxDisk_ > 4)
       throw cms::Exception("Configuration") << "angleSource 'emu' supports maxLayer <= 4 and discScope none|sp";
     digiToken_ = consumes<edm::DetSetVector<PixelDigi>>(cfg.getParameter<edm::InputTag>("pixelDigis"));
@@ -547,8 +434,7 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
   edm::Handle<std::vector<TrackingParticle>> tps;
   iEvent.getByToken(tpToken_, tps);
 
-  // (eventId, SimTrackId) -> TP index. A TP owns several g4Tracks; mapping every
-  // one of them onto the TP's index makes "same particle?" an integer compare.
+  // (eventId, SimTrackId) -> TrackingParticle index; a TrackingParticle owns several g4Tracks
   std::map<std::pair<unsigned int, unsigned int>, int> tpIndex;
   for (size_t i = 0; i < tps->size(); ++i) {
     const unsigned int evt = (*tps)[i].eventId().rawId();
@@ -567,15 +453,13 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
     if (surface == 0)
       continue;
     const bool isDisc = smartpixels::isDiscSurface(surface);
-    // lay = 0 marks a disc: the PixelAV payload and the noise CDF are TBPX-layer tables.
+    // lay = 0 marks a disc: the payload tables cover the barrel layers only
     const unsigned lay = isDisc ? 0 : surface;
     const auto* pdu = dynamic_cast<const PixelGeomDetUnit*>(geom.idToDet(did));
     if (pdu == nullptr)
       continue;
 
-    // Local B field at the MODULE CENTRE -- the same point the payload was
-    // indexed on, and independent of both the track and the cluster position, so
-    // the smear draw is reproducible outside any fit.
+    // local B field at the module centre, the point the payload is indexed on
     const double bLocalY = pdu->toLocal(field.inTesla(pdu->position())).y();
     const double bz = field.inTesla(GlobalPoint(0, 0, 0)).z();
 
@@ -590,7 +474,6 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
 
     SmartPixelsRecHitCollection::FastFiller hitFill(*outHits, dsv.detId());
     SmartPixelsRecHitTruthCollection::FastFiller truthFill(*outTruth, dsv.detId());
-    // held back until the module is complete: the emulator's CNN runs once per module
     std::vector<SmartPixelsRecHit> detHits;
     std::vector<SmartPixelsRecHitTruth> detTruth;
     std::vector<EmuHit> emuHits;
@@ -613,9 +496,7 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
       EmuHit emu;
       const GlobalPoint gh = pdu->toGlobal(rh.localPosition());
 
-      // ---- dominant charge contributor, aggregated by TRACKINGPARTICLE ------
-      // Keyed on the TP index, not the SimTrack id: a TP whose charge splits
-      // across two of its own g4Tracks must not lose to a single-track TP.
+      // dominant charge contributor, summed per TrackingParticle (not per SimTrack)
       std::map<int, double> qByTp;
       double qTot = 0., qNoTp = 0.;
       for (const auto& px : cl->pixels()) {
@@ -631,7 +512,7 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
           qNoTp += px.adc;
           continue;
         }
-        qByTp[tit->second] += px.adc;  // winner-takes-pixel: measured to matter for <0.7% of clusters
+        qByTp[tit->second] += px.adc;
       }
       double qDom = 0., qSecond = 0.;
       int domTp = -1;
@@ -648,9 +529,8 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
       float trueCotA = -999.f, trueCotB = -999.f;
       if (domTp >= 0) {
         const TrackingParticle& tp = (*tps)[domTp];
-        // ---- helix propagation to THIS hit -------------------------------
-        // Transverse direction at a point on a helix is perpendicular to the
-        // vector from the circle centre to that point; p_z is unchanged.
+        // On a helix the transverse direction at a point is perpendicular to the vector from the circle centre
+        // to that point, and p_z is unchanged.
         const double q = tp.charge();
         const double px0 = tp.px(), py0 = tp.py(), pz0 = tp.pz();
         const double ptv = std::hypot(px0, py0);
@@ -659,16 +539,13 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
           // signed radius [cm]; 0.2998 GeV/(T*m) -> /100 for cm
           const double R = ptv / (0.29979246 * std::abs(bz)) * 100.0;
           const double sgn = (q * bz > 0.) ? +1.0 : -1.0;
-          // centre is at 90 deg from p, on the side set by the charge/field sign
           const double cx = tp.vx() + sgn * R * (py0 / ptv);
           const double cy = tp.vy() - sgn * R * (px0 / ptv);
           const double rx = gh.x() - cx, ry = gh.y() - cy;
           const double rn = std::hypot(rx, ry);
           if (rn > 1e-6) {
-            // rotate the radius vector by -/+90 deg to get the direction of travel
             dirx = -sgn * (-ry) / rn * ptv;
             diry = -sgn * (rx) / rn * ptv;
-            // preserve |pT|: components above are already scaled by ptv
           }
         }
         const LocalVector plv = pdu->toLocal(GlobalVector(dirx, diry, pz0));
@@ -677,9 +554,8 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
         trueCotB = static_cast<float>(plv.y() / ppz);
 
         if (useEmu_ && q != 0.) {
-          // class T needs the helix to pass the hit: the plane crossing nearest it,
-          // exactly the cluster ntuple's hxDist (stopping at the first crossing that
-          // decides it, unless the debug product wants the full scan's value)
+          // a truth-emulated cluster needs the helix to cross the module plane near the hit; the scan stops at the
+          // first crossing that decides it, unless the debug product wants the full scan
           const auto t0 = std::chrono::steady_clock::now();
           const smartpixels::TpHelix hx(tp, bz);
           const auto hc = smartpixels::helixPlaneCrossing(
@@ -689,7 +565,6 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
           emu.classT = hc.s >= 0 && static_cast<float>(hc.dist) < emuTruthMaxHelixDist_;
         }
 
-        // ---- sensor response: PixelAV validity gate + one shift per angle ---
         const std::vector<std::variant<int, double, std::string>> pin = {
             static_cast<int>(lay), static_cast<double>(trueCotA), static_cast<double>(trueCotB), bLocalY};
         if (!useEmu_ && !isDisc && corrValidFlat_->evaluate(pin) < corrValidProb_->evaluate(pin)) {
@@ -698,24 +573,8 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
               bLocalY, 1.0};
           double cotA = trueCotA + corrAlphaShift_->evaluate(pinAcc);
           double cotB = trueCotB + corrBetaShift_->evaluate(pinAcc);
-          // SIGMA IS LOOKED UP AT THE RECONSTRUCTED ANGLES, not the true ones.
-          // The validity gate and the shift above must key on truth: they model
-          // what a sensor does to a real incident track, and the reco angle does
-          // not exist until the shift has been applied. But this sigma is
-          // PUBLISHED, and every consumer treats it as a measurement uncertainty
-          // -- the refit weights hits by it, and the seeding study derives its z0
-          // search window from it as sigma(z0) = r * sigDirCotTheta. Keying it on
-          // truth made a published uncertainty depend on information no trigger
-          // can ever have, which is exactly the kind of presumption that cannot
-          // be put into hardware. A lookup on (layer, cotAlpha, cotBeta, bLocalY)
-          // CAN be: the payload tables are 60 values per layer, 240 in total.
-          //
-          // The noise-cluster branch below already keyed on its drawn angles, so
-          // the two paths in this producer previously disagreed about which angle
-          // the sigma belonged to.
-          //
-          // The payload's flow is 'clamp', so a reco angle pushed outside the
-          // parametrised range by the shift lands in the edge bin, not a throw.
+          // Sigma is looked up at the reconstructed angles, the only ones a consumer has; an angle outside the
+          // parametrised range takes the edge bin.
           const std::vector<std::variant<int, double, std::string>> pinReco = {
               static_cast<int>(lay), cotA, cotB, bLocalY};
           const double sigA = corrAlphaSigma_->evaluate(pinReco);
@@ -726,18 +585,10 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
       }
 
       if (domTp < 0 && !useEmu_ && !isDisc && corrNoiseCotAlpha_ && corrNoiseCotBeta_) {
-        // No simlink on any pixel: the sensor still sees charge and still emits an
-        // angle. Draw from the inclusive per-layer distribution so an unlinked
-        // cluster looks like an arbitrary cluster rather than a flagged special
-        // case -- the whole point, since "reports an angle" was otherwise a
-        // perfect truth proxy.
+        // No sim link on any pixel: the angle is drawn from the inclusive per-layer distribution.
         const float lx = rh.localPosition().x(), ly = rh.localPosition().y();
         const double qa = hashUniform(did.rawId(), lx, ly, cl->charge(), 0x5CA1AB1Eull);
         const double qb = hashUniform(did.rawId(), lx, ly, cl->charge(), 0xB16B00B5ull);
-        // Conditioned on cluster LENGTH, not just layer: a real sensor infers the
-        // angle from the charge pattern, so reported angle and shape are physically
-        // linked (mean sizeY rises 1.36 -> 6.51 across |cotBeta| bins for real
-        // clusters). A layer-only draw breaks that link and is itself a tell.
         const int syb = sizeYBin(rh.cluster()->sizeY());
         double cotA = corrNoiseCotAlpha_->evaluate({static_cast<int>(lay), syb, qa});
         double cotB = corrNoiseCotBeta_->evaluate({static_cast<int>(lay), syb, qb});
@@ -784,8 +635,6 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
   if (useEmu_)
     globalCache()->stepNs[SmartPixelsEmuCache::kHelix] += helixNs;
 
-  // The two products must stay index-aligned or every truth join is silently
-  // wrong; assert rather than document.
   if (outHits->dataSize() != outTruth->dataSize() || outHits->size() != outTruth->size())
     throw cms::Exception("SmartPixelsRecHitMisaligned")
         << "rechit/truth collections diverged: " << outHits->dataSize() << " vs "
@@ -800,8 +649,8 @@ void SmartPixelsRecHitProducer::produce(edm::Event& iEvent, const edm::EventSetu
     iEvent.put(std::move(emuDebug), "emuDebug");
 }
 
-// emuDebug product: kEmuDebugStride doubles per cluster, in rec-hit collection order.
-// MUST match kEmuDebugCols in SmartPixelsClusterAdcNtuplizer.
+// emuDebug product: kEmuDebugStride doubles per cluster, in rec-hit collection order, as
+// SmartPixelsClusterAdcNtuplizer reads them.
 namespace {
   constexpr unsigned kEmuDebugStride = 15;
 }
@@ -876,8 +725,8 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
   const float discSideZ = side == 1 ? -1.f : 1.f;  // pxfSide 1 = -z
 
   const auto t0 = Clock::now();
-  // the CNN and A1 are needed only for class C: class T takes the truth angle (the
-  // debug product wants them everywhere, for the closure test)
+  // the CNN and the residual model run only on clusters without angle truth (on every cluster for the
+  // debug product)
   const size_t n = hits.size(), ns_ = scal.size();
   std::vector<int> cnnRow(n, -1);
   std::vector<size_t> cnnHits;
@@ -902,7 +751,7 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
     int lost = 0;
     for (const auto& px : cl.pixels()) {
       const auto it = adcByChannel.find(PixelDigi::pixelToChannel(px.x, px.y));
-      const int adc1 = (it == adcByChannel.end() ? -1 : it->second) + 1;  // prep.py: ADC + 1, missing digi -> 0
+      const int adc1 = (it == adcByChannel.end() ? -1 : it->second) + 1;  // ADC + 1; a missing digi counts as 0
       adcSum += adc1;
       const int r = px.x - cl.minPixelRow() + offx, c = px.y - cl.minPixelCol() + offy;
       if (r >= 0 && r < kWX && c >= 0 && c < kWY)
@@ -955,8 +804,7 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
                           static_cast<int64_t>(nc))[0];
   const auto t2 = Clock::now();
 
-  // CNN decode (atan(cot) [rad], log sigma [rad] -> deg; emu_common.decode), then the
-  // A1 residual draw, fed the raw A1 inputs and the 4 hash uniforms
+  // CNN outputs: atan(cot) [rad] and log sigma [rad], converted to degrees
   constexpr unsigned kNA1 = SmartPixelsEmuCache::kNA1;
   std::vector<double> cnnA(nc), cnnB(nc), sigCnnA(nc), sigCnnB(nc);
   cms::Ort::FloatArrays a1in(2);
@@ -1009,7 +857,6 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
     const uint16_t idx = truths[i].idxInDet();
     const uint32_t detId = hits[i].detId();
 
-    // ---- 1. pseudo-truth [deg]
     double pA, pB;
     bool pseudoSat = false;
     if (e.classT) {
@@ -1023,7 +870,6 @@ void SmartPixelsRecHitProducer::setEmuAngles(std::vector<SmartPixelsRecHit>& hit
       pB = sat(rawB);
     }
 
-    // ---- 2. SmartPixels response from the dump rows nearest the pseudo-truth
     const auto tb = Clock::now();
     const double key[2] = {isDisc ? emuDiscAlphaKey(pA, emuDiscAlphaOffset_) : pA, pB};
     cache.dumpTree.query(key, emuDumpK_, nbr);
@@ -1092,23 +938,18 @@ void SmartPixelsRecHitProducer::fillDescriptions(edm::ConfigurationDescriptions&
   desc.add<edm::InputTag>("trackingParticles", edm::InputTag("mix", "MergedTrackTruth"));
   desc.add<unsigned>("maxLayer", 4)->setComment("highest TBPX layer processed (SmartPixels scope is 1..4)");
   desc.add<std::string>("discScope", "sp")
-      ->setComment("disc clusters emitted (with truth): none | sp = ID1-ID4 (TFPX disks 1-4, the smart-pixel "
-                   "discs) | tfpx = TFPX 1-8 | all = TFPX + TEPX. The PixelAV payload and the noise CDF are "
-                   "TBPX-only, so disc hits carry no payload angle; the emu source gives them one (none|sp only)");
+      ->setComment("Disc clusters emitted: none | sp (TFPX disks 1-4) | tfpx (TFPX disks 1-8) | all (TFPX and TEPX).");
   desc.add<double>("clusterMergeFrac", 0.1)
       ->setComment("runner-up charge share above which the cluster is flagged merged (TRUTH-ONLY)");
   desc.add<std::string>("noiseSet", "")
-      ->setComment("inverse-CDF payload giving an angle to clusters with NO simlink "
-                   "(smarthit_noise_cotAlpha/Beta). Leaving it empty means unlinked clusters "
-                   "report no angle at all, which makes 'has an angle' a perfect truth proxy "
-                   "(measured 99.5% vs 0.0%) and silently inflates every angle-using study. "
-                   "Derive with ngtagger-train/eval_spixel_angles/derive_noise_angle_payload.py.");
+      ->setComment("Inverse-CDF payload giving an angle to clusters without a sim link; if empty, such clusters report no "
+                   "angle.");
   desc.add<std::string>("angleSet", "")
       ->setComment("PixelAV angle-response payload (spix_angle_* corrections); REQUIRED for "
                    "angleSource 'payload', refused for 'emu'");
   desc.add<std::string>("angleSource", "payload")
-      ->setComment("'payload': truth-keyed PixelAV draw (+ noiseSet for unlinked); 'emu': the SmartPixels-output "
-                   "emulator (class T / class C pseudo-truth + dump response), every cluster, discs included");
+      ->setComment("'payload': PixelAV response applied to the truth angle; 'emu': the SmartPixels-output emulator, for "
+                   "every cluster including the discs.");
   desc.add<edm::InputTag>("pixelDigis", edm::InputTag("simSiPixelDigis", "Pixel"))
       ->setComment("digis the clusters were built from (emu: the CNN's ADC map)");
   desc.add<std::string>("emuBarrelModel", "")->setComment("emu: tiny-CNN ONNX model for TBPX clusters (FileInPath)");
@@ -1121,7 +962,7 @@ void SmartPixelsRecHitProducer::fillDescriptions(edm::ConfigurationDescriptions&
   desc.add<std::vector<std::string>>("emuDiscScalars", {})
       ->setComment("emu: scalar inputs of the disc model, in norm.json 'cols' order");
   desc.add<std::string>("emuLibrary", "")
-      ->setComment("emu: ROOT file with the rescaled SmartPixels dump (tree dump); emu_build_library.py");
+      ->setComment("emu: ROOT file with the rescaled SmartPixels dump (tree dump)");
   desc.add<std::string>("emuSigmaSet", "")
       ->setComment("emu: correctionlib spix_emu_{alpha,beta}_sigma, the emulated residual width used as "
                    "sigAlpha/sigBeta; inputs taken by name from surface, sizeX, sizeY, absCot (|reported cot|)");
@@ -1132,15 +973,14 @@ void SmartPixelsRecHitProducer::fillDescriptions(edm::ConfigurationDescriptions&
   desc.add<unsigned>("emuDumpK", 32)->setComment("emu: dump rows per lookup (bias = their median residual)");
   desc.add<double>("emuTruthMaxHelixDist", 1.0)
       ->setComment("emu: class T needs the TP helix to cross the module plane within this of the hit [cm]");
-  desc.add<double>("emuHelixStep", 0.2)->setComment("emu: helix-plane root scan step [cm], as the cluster ntuple");
+  desc.add<double>("emuHelixStep", 0.2)->setComment("emu: step of the helix-plane crossing scan [cm]");
   desc.add<double>("kAlpha", 1.0)->setComment("angle-resolution knob on class-T alpha (only 1 is implemented)");
   desc.add<double>("kBeta", 1.0)->setComment("angle-resolution knob on class-T beta (only 1 is implemented)");
   desc.add<std::string>("kMode", "fixed")
       ->setComment("fixed: the published sigma; scaled: sigma x max(k, 0.05) for every cluster (the refit reads it)");
   desc.add<bool>("emuDebug", false)
-      ->setComment("emu: also put std::vector<double> 'emuDebug' (15 per cluster: CNN angles/sigmas, class, "
-                   "hxDist from the full scan, A1 draws, pseudo-truth, dump row, biases, output angles; the CNN "
-                   "and A1 then run on every cluster) for closure tests");
+      ->setComment("emu: also put std::vector<double> 'emuDebug' (15 values per cluster) for tests; the CNN and the "
+                   "residual model then run on every cluster.");
   descriptions.addWithDefaultLabel(desc);
 }
 

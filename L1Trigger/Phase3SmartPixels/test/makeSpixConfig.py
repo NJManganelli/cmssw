@@ -1,56 +1,11 @@
 #!/usr/bin/env python3
-"""Emit a SmartPixels cmsRun config from the axes that actually distinguish one.
+"""Emit a SmartPixels cmsRun config, through cmsDriver, from named axes.
 
-WHY THIS EXISTS. The development area accumulated 163 hand-kept `*_cfg.py`
-files. They collapse to FIFTEEN distinct cmsDriver shapes (see
-doc/ConfigProvenance.md): everything else was a per-input-file dump, an
-architecture twin, or a one-off rename. Worse, every name encoded the debugging
-episode that produced it (`stepCOOPT_nano_fat_1100_coopt_file7`) and none
-encoded the settings that decide whether the file is fit for a given
-measurement. That cost real time and produced at least two confounded results:
-a pull comparison taken from a `parametrized` OT covariance, and a layer-order attempt
-staged on a config that silently dropped the TrackingParticle truth columns.
+    ./makeSpixConfig.py --pu 200 --tier trk-truth --variant seedlessRefit:1111 --events 100 -o spix_pu200.py
+    ./makeSpixConfig.py --pu 200 --tier study --coopt --variant seedlessRefit:1111 --events 100 -o spix_coopt.py
+    ./makeSpixConfig.py --pu 200 --tier trk-truth --variant seedlessRefit:1111 --scan layerOrder=outsideIn,insideOut -o spix_order
 
-So configs are GENERATED here, from named axes, and are not kept.
-
-    # the standard PU200 refit-development config
-    ./makeSpixConfig.py --pu 200 --tier trk-truth --variant seedlessRefit:1111 \
-        --events 100 -o spix_pu200.py
-
-    # noPU smoke, two inner layers only, alpha-only angles
-    ./makeSpixConfig.py --pu 0 --tier trk --variant seedlessRefit:1100 \
-        --use-angles alpha --events 3 -o spix_smoke.py
-
-    # A/B on one axis: emit both arms, identical in every other respect
-    ./makeSpixConfig.py --pu 200 --tier trk-truth --variant seedlessRefit:1111 \
-        --scan layerOrder=outsideIn,insideOut -o spix_order
-
-    # the canonical single-view nano (add-on flavours): ONE variant drives the L1 emulation
-    ./makeSpixConfig.py --pu 200 --tier study --coopt --variant seedlessRefit:1111 \
-        --events 100 -o spix_coopt.py
-
-    # the multi-variant omnibus nano: all 15 non-trivial seedlessRefit masks side by side
-    ./makeSpixConfig.py --pu 200 --tier coexist --variant seedlessRefit:all \
-        --events 100 -o coexist15.py
-
-    # the canonical nano on the old Phase2Spring24 samples, in a CMSSW_17 area (CMSSW_20 cannot read them)
-    ./makeSpixConfig.py --campaign spring24 --tier study --coopt --variant seedlessRefitV3:1111 \
-        --events 100 -o spix_spring24.py
-
-    # SPStudyNano on a D121 RelVal: the study tier plus the regular nano (@PHYS); the job also runs
-    # RAW2DIGI,RECO,RECOSIM,PAT with the step-3 options of the RelVal workflow (runTheMatrix --dryRun)
-    ./makeSpixConfig.py --pu 200 --reco --variant seedlessRefit:1111 --events 2 -o spix_reco.py
-
-No nano table is ever dropped: every table of the tier is produced (the L1
-emulation runs on demand, the MINIAOD gen inputs of a truth tier are made in-job).
-
-`--dry-run` prints the cmsDriver command instead of running it, which is what
-doc/ConfigProvenance.md records.
-
-DELIBERATELY NOT AN AXIS: otCovMode. seedlessRefit always starts from the OT track's
-own helixCovMat. The removed `parametrized` mode substituted a fixed diagonal
-for a missing covariance and made every OT-covariance-dependent measurement
-meaningless while still producing plausible numbers.
+--dry-run prints the cmsDriver command instead of running it.
 """
 from __future__ import annotations
 
@@ -60,23 +15,17 @@ import shlex
 import subprocess
 import sys
 
-# --- default test inputs, by (pileup, release-compat): file names in the directory $SPIX_TESTFILE_DIR (no
-#     default: the directory is the operator's); otherwise pass --filein. See mem:smartpixels-testfile-release-compat.
+# default test inputs by (pileup, release): file names in the directory $SPIX_TESTFILE_DIR
 TESTFILE_ENV = "SPIX_TESTFILE_DIR"
 INPUTS = {
     ("200", "20_1"): "RelValTTbar_14TeV_PU_150X_mcRun4_realistic_v1_STD_D121_RegeneratedGS_PU-v1_file1.root",
     ("0", "20_1"): "RelValTTbar_D121_noPU_regen.root",
-    # the old Phase2Spring24 TTbar (CMSSW_14_0_9, GEN-SIM-DIGI-RAW-MINIAOD, TrackingParticles above 1 GeV):
-    # readable by CMSSW_17, not by CMSSW_20 (io_v1)
+    # the Phase2Spring24 TTbar sample is readable by CMSSW_17 but not by CMSSW_20
     ("200", "17_0"): "TT_TuneCP5_14TeV-powheg-pythia8_Phase2Spring24DIGIRECOMiniAOD_PU200_Trk1GeV_"
                      "140X_mcRun4_realistic_v4-v2.root",
 }
 
-# --- campaigns: the input samples' geometry and era, and how the job gets its generator inputs.
-#     d121: the CMSSW_20 D121 RelVals (GEN-SIM-DIGI-RAW, no MINIAOD): nano_l1_hlt and produceMiniAODGenInputs.
-#     spring24: the Phase2Spring24 samples (D110 = the same T35 tracker; MINIAOD in the input), in a CMSSW_17
-#     area: no nano_l1_hlt, and customiseSpring24Inputs (the input fixes and the generator link's pruner maps).
-#     miniaod: whether the campaign's inputs carry MINIAOD products (checked against a dataset's data tier).
+# campaigns: geometry and era of the input samples, whether they carry MINIAOD products, and how the job gets its generator inputs
 CAMPAIGNS = {
     "d121": dict(geometry="ExtendedRun4D121", era="Phase2C22I13M9", modifiers=["nano_l1_hlt"], release="20_1",
                  miniaod=False, gen="process = p3nano.produceMiniAODGenInputs(process)"),
@@ -84,13 +33,7 @@ CAMPAIGNS = {
                      miniaod=True, gen="process = p3nano.customiseSpring24Inputs(process)"),
 }
 
-# --- nano tiers. "truth" variants keep the TrackingParticle extension
-#     (L1TTrack_genuine, L1TTrack_tp_*), WITHOUT WHICH no resolution-vs-truth
-#     or hit-purity study can run at all. That omission is exactly what made
-#     the first layer-order attempt unusable, so the tier names say it.
-#     (base L1 tier, payload, withGen). coexist runs the base flavor @<base>[withGen]
-#     and adds the payload tables with addPh3L1SmartPixels<payload>; --coopt composes the
-#     SmartPixels add-on flavours (COOPT_ADDONS) with the variant's mode and mask tags.
+# nano tiers: (base L1 tier, payload, withGen); the truth tiers keep the TrackingParticle columns
 TIERS = {
     "trk":         ("L1TrkNano",   "", False),
     "trk-truth":   ("L1TrkNano",   "", True),
@@ -98,16 +41,13 @@ TIERS = {
     "pftrk-truth": ("L1PFTrkNano", "", True),
     "pf":          ("L1PFNano",    "", False),
     "pf-truth":    ("L1PFNano",    "", True),
-    # Payload tiers. "clusters" carries the UNTRUNCATED IT cluster table: ~74k
-    # rows/event at PU200 (TBPX + ID1-ID4), measured 3.1 MB/event.
+    # the clusters tiers carry the untruncated inner-tracker cluster table
     "clusters":       ("L1PFTrkNano", "Clusters", False),
     "clusters-truth": ("L1PFTrkNano", "Clusters", True),
-    # --coopt only: the standard L1 SmartPixels study tier (L1TSPStudyNano), and the same
-    # plus the regular nano (SPStudyNano, --reco)
+    # --coopt only
     "study":          (None, None, True),
     "reco":           (None, "PHYS", True),
-    # coexist only: every --variant as suffixed tables next to the OT tracks, on the add-on
-    # flavours (COEXIST_ADDONS); the L1 emulation stays on the OT tracks
+    # coexist only: every --variant as suffixed tables next to the OT tracks
     "coexist":        (None, None, True),
 }
 COEXIST_ADDONS = ["@Phase2L1DPGwithGen", "@L1Trk", "@SPClustersStubs", "@TPTruth1GeVLinked"]
@@ -118,7 +58,7 @@ COOPT_ADDONS = {
 }
 
 
-# seedlessRefit:all = the 15 non-trivial masks (IIII, the passthrough, has no refit)
+# seedlessRefit:all = the 15 masks with at least one active layer
 ALL_SEEDLESSREFIT_MASKS = [a + b + c + d for a in "01" for b in "01" for c in "01" for d in "01"
                            if "1" in a + b + c + d]
 
@@ -152,8 +92,7 @@ def nano_step(args):
         return f"NANO:@{base}{gen}"
     tags = variant_tags(args.variant[0])
     if base is None:
-        # the aliases carry the mode tag (L1TSPStudyNano: seedlessRefit; L1TSPStudyNanoV3: seedlessRefitV3, the
-        # canonical flavour); the variant adds its mask tag
+        # the flavour aliases carry the mode tag; the variant adds its mask tag
         v3 = "@SPSeedlessRefitV3" in tags
         if payload == "PHYS" and v3:
             raise SystemExit("--reco: SPStudyNano carries seedlessRefit; there is no seedlessRefitV3 alias")
@@ -170,7 +109,7 @@ CONDITIONS = "auto:phase2_realistic_T35"
 REFIT_AXES = {
     "applyProcessNoise": bool,   # MS state-covariance inflation
     "multScattTerm": float,      # projected scattering angle per layer = term/pT [rad*GeV]
-    "smarthitFakeSet": str,   # noise-angle inverse CDF; without it "has an angle" is a truth proxy
+    "smarthitFakeSet": str,   # noise-angle inverse CDF
     "layerOrder": str,
     "useAngles": str,
     "maxHitsPerWindow": int,
@@ -181,19 +120,13 @@ REFIT_AXES = {
     "bdtModel": str,
 }
 
-# v6 = v5 (physical units; v4 and earlier were x1.88 (alpha) / x6.53 (beta) too narrow) with a fine beta axis
 DEFAULT_ANGLE_SET = "L1Trigger/Phase3SmartPixels/data/spix_angle_response_Conv1D_Full-2bit_v6.json"
 
 
 def build_customise(args, overrides):
     """The --customise_commands payload: smartPixelsCoexist (or, with --coopt, the nano
     flavours' parameter block), plus the in-job MINIAOD gen inputs for a truth tier."""
-    # --variant is repeatable. smartPixelsCoexist takes a LIST of variants and gives
-    # each its own producers and its own nano tables, so N configurations cost one
-    # pass over the input instead of N: the expensive upstream work (unpacking,
-    # track finding) is shared and only the refit is repeated. Needed for the
-    # activeSP sweep, where 15 non-trivial masks as 15 separate jobs would be
-    # 15 full reconstructions to vary one cheap downstream step.
+    # --variant is repeatable: one pass over the input serves every variant
     specs = args.variant if isinstance(args.variant, list) else [args.variant]
     if args.coopt and len(specs) != 1:
         raise SystemExit("--coopt takes exactly one --variant: it is the collection the whole "
@@ -232,10 +165,7 @@ def build_customise(args, overrides):
             parts.append(f"process = p3nano.addPh3L1SmartPixels{payload}(process)")
         parts.append(f"process = smartPixelsCoexist(process, variants=[{', '.join(variants)}], "
                      f"addNanoTables=True, {posture}, seedlessRefitConfig={refit!r})")
-    # withGen tiers read MINIAOD gen products (prunedGenParticles, slimmedGenJets, ...);
-    # the GEN-SIM-DIGI-RAW RelVals carry only genParticles/ak4GenJetsNoNu, so make them.
-    # SPStudyNano gets them from its MINIAOD input or from the PAT step it runs.
-    # The Spring24 inputs carry MINIAOD; their input fixes apply to every tier.
+    # truth tiers read MINIAOD gen products, which GEN-SIM-DIGI-RAW inputs lack
     if args.campaign == "spring24" or (truth and args.tier != "reco"):
         parts.append(CAMPAIGNS[args.campaign]["gen"])
     return "; ".join(parts)
@@ -277,8 +207,7 @@ def cmsdriver_cmd(args, out_py, overrides):
 
 # The RelVal workflow the test inputs come from: TTbar_14TeV, Run4D121, PU200.
 RELVAL_WORKFLOW = "34634.0"
-# step-3 options the SmartPixels job sets itself; --pileup/--pileup_input also go, since the
-# job reads the mixed TrackingParticles from the input and the pileup files are on DAS
+# step-3 options that this job sets itself
 STEP3_OWN_OPTIONS = {"-s", "--step", "-n", "--filein", "--fileout", "--datatier", "--eventcontent",
                      "--pileup", "--pileup_input", "--python_filename", "--no_exec", "--nThreads"}
 
@@ -405,8 +334,7 @@ def main():
         args.tier, args.coopt = "reco", True
 
     def _tobool(v):
-        # bool("False") is True in Python, so --set applyProcessNoise=False would
-        # silently pass True and make an A/B degenerate. Parse the WORD.
+        # bool("False") is True, so parse the word
         if v.lower() in ("false", "0", "no", "off"):
             return False
         if v.lower() in ("true", "1", "yes", "on"):

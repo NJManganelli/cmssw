@@ -1,21 +1,6 @@
-"""useStoredTracks seedlessRefit job for PU RelVals.
+"""Seedless refit on stored tracks: reads the tracks, pixel digis, association maps and tracking particles of the input file and remakes nothing.
 
-Nothing is remade: the seedlessRefit producer consumes the file's TTTracks,
-simSiPixelDigis:Pixel digis+simlinks, association maps and TrackingParticles
-(all HLT-process, mutually consistent, WITH pileup). Re-running DIGI here would
-re-digitize the signal-only g4SimHits and silently lose the PU.
-
-The INPUT MUST BE POST-cms-sw/cmssw#51503. seedlessRefit always starts from the
-OT track's own helixCovMat (there is no parametrized alternative), and pre-#51503
-tracks schema-evolve to an all-zero covariance, so an old-layout file throws
-SmartPixelsOTCovMissing here — by design. For such files, rebuild the tracks
-(trackInputMode='rebuildTracksFromStubs') instead of reading them.
-
-Run (in the container, cmsenv):
-  cmsRun L1Trigger/Phase3SmartPixels/test/runSeedlessRefitFromFile_cfg.py \
-      maxEvents=100 useAngles=alphaBeta \
-      inputFiles=file:<D121 PU200 RelVal GEN-SIM-DIGI-RAW, post-#51503> \
-      outputFile=seedlessrefit_pu.root
+  cmsRun L1Trigger/Phase3SmartPixels/test/runSeedlessRefitFromFile_cfg.py maxEvents=100 inputFiles=file:<GEN-SIM-DIGI-RAW> outputFile=seedlessrefit_pu.root
 """
 import FWCore.ParameterSet.Config as cms
 from FWCore.ParameterSet.VarParsing import VarParsing
@@ -42,9 +27,7 @@ process.load('Configuration.StandardSequences.MagneticField_cff')
 process.load('Configuration.StandardSequences.FrontierConditions_GlobalTag_cff')
 from Configuration.AlCa.GlobalTag import GlobalTag
 process.GlobalTag = GlobalTag(process.GlobalTag, 'auto:phase2_realistic_T35', '')
-# ES-only provider for the hph::Setup the producer consumes (no event products
-# remade). Post-PR#51503 layout: lives in TrackFindingTracklet and pulls the
-# tt::Setup + data-format ESProducers itself.
+# ES providers of the hph::Setup that the producer consumes
 process.load('L1Trigger.TrackTrigger.TrackTrigger_cff')  # TTStub algorithm records
 process.load('L1Trigger.TrackerDTC.Setup_cff')
 process.load('L1Trigger.TrackFindingTracklet.ProducerHPH_cff')

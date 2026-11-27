@@ -97,7 +97,6 @@ namespace smartpixels::outputs {
     return std::isfinite(pt) ? pt : 0.;
   }
 
-  // ---------------------------------------------------------------- the payload
   void Payload::load(const std::string& manifestPath) {
     const auto man = nlohmann::json::parse(readFile(manifestPath));
     if (man.at("schema").get<std::string>() != "spix-outputs-payload/1")
@@ -114,7 +113,6 @@ namespace smartpixels::outputs {
             << path << ": md5 " << got << " differs from the manifest's " << want;
       return path;
     };
-    // constants and scenarios
     const auto emu = nlohmann::json::parse(readFile(file("emulator.json")));
     subareaCm = emu.at("subarea_cm").get<double>();
     capPerSubarea = emu.at("cap_per_subarea").get<int>();
@@ -153,7 +151,6 @@ namespace smartpixels::outputs {
       s.windowAdd = sp.value("window_add", true);
       scenarios[name] = s;
     }
-    // the library
     {
       const std::string path = file("network_library.root");
       std::unique_ptr<TFile> f(TFile::Open(path.c_str(), "READ"));
@@ -192,7 +189,6 @@ namespace smartpixels::outputs {
         cellRemap[i] = rm;
       }
     }
-    // the modules of the refit geometry
     const auto ml = nlohmann::json::parse(readFile(file("module_links.json")));
     modules_.clear();
     for (const auto& m : ml.at("modules")) {
@@ -206,7 +202,6 @@ namespace smartpixels::outputs {
       mi.hl = m.at("hl").get<double>();
       modules_[mi.detId] = mi;
     }
-    // the link tables
     const auto lt = nlohmann::json::parse(readFile(file("link_tables.json")));
     links_.clear();
     for (const auto& [code, e] : lt.at("links").items())
@@ -230,14 +225,13 @@ namespace smartpixels::outputs {
       }
       groups_.push_back(std::move(g));
     }
-    // the size-blind position errors
     const auto sb = nlohmann::json::parse(readFile(file("sizeblind_R_v3.json")));
     for (int c = 0; c < 2; ++c) {
       const auto& e = sb.at(c == 0 ? "u" : "v");
       sbEdges[c] = e.at("cot_edges").get<std::vector<double>>();
       sbWidth[c] = e.at("width_cm").get<std::vector<double>>();
     }
-    file("arms.json");  // checked; the unit test compares the scenarios with it
+    file("arms.json");  // checked only
     loaded_ = true;
   }
 
@@ -275,7 +269,7 @@ namespace smartpixels::outputs {
 
   void Payload::tableAt(int pool, int angle, double cotPred, double& mean, double& width) const {
     const auto& g = groups_.at(pool);
-    const double x = std::isnan(cotPred) ? 0. : cotPred;  // numpy.nan_to_num (+-inf stay beyond every edge)
+    const double x = std::isnan(cotPred) ? 0. : cotPred;
     const auto& e = g.edges[angle];
     const size_t k = std::count_if(e.begin(), e.end(), [x](double edge) { return x >= edge; });
     mean = g.mean[angle][k];
@@ -296,7 +290,6 @@ namespace smartpixels::outputs {
     return sbWidth[coord][k];
   }
 
-  // ---------------------------------------------------------------- the emulation
   void Emulator::base(uint64_t run,
                       uint64_t lumi,
                       uint64_t event,

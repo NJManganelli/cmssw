@@ -18,15 +18,14 @@
 namespace smartpixels::v3 {
 
   namespace {
-    // ot_projection constants
     constexpr double kBoundSigmaMargin = 1.5;
     constexpr double kBoundSlackCm = 2.0;
     constexpr int kNewtonIters = 8;
     constexpr double kOnPlaneCm = 1e-4;
     constexpr int kRefineSteps = 2;
     constexpr std::array<double, 5> kJacEps{{1e-6, 1e-5, 1e-5, 1e-3, 1e-3}};
-    constexpr double kNeutral = 1.0;  // ORP.NEUTRAL: a missing ranking dim's expected chi2
-    constexpr double kPredAngleGuard = 12.0;  // ORP.PRED_ANGLE_MAX_ABS (the ellipse update guard)
+    constexpr double kNeutral = 1.0;  // expected chi2 of a missing ranking dimension
+    constexpr double kPredAngleGuard = 12.0;
 
     double dot3(const std::array<double, 3>& a, const std::array<double, 3>& b) {
       return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -41,7 +40,7 @@ namespace smartpixels::v3 {
       return ss.str();
     }
 
-    // A 4x4 solve with partial pivoting (numpy.linalg.solve's LU); returns NaN on a singular matrix.
+    // A 4x4 solve with partial pivoting; returns NaN on a singular matrix.
     Vec4 solve4(Mat4 M, Vec4 b) {
       for (int c = 0; c < 4; ++c) {
         int piv = c;
@@ -83,7 +82,7 @@ namespace smartpixels::v3 {
       return S;
     }
 
-    // engine.guard_zeroed: a column with any non-finite or |J| > jmax entry is zeroed
+    // A Jacobian column with any non-finite or |J| > jmax entry is set to zero.
     Jac guardZeroed(const Jac& J, double jmax) {
       Jac out = J;
       for (int j = 0; j < 5; ++j) {
@@ -108,7 +107,6 @@ namespace smartpixels::v3 {
     }
   }  // namespace
 
-  // ---------------------------------------------------------------- geometry
   void Geometry::finalize() {
     std::sort(modules_.begin(), modules_.end(), [](const Module& a, const Module& b) { return a.detId < b.detId; });
     byId_.clear();
@@ -165,7 +163,6 @@ namespace smartpixels::v3 {
     return it == byId_.end() ? -1 : it->second;
   }
 
-  // ---------------------------------------------------------------- helix
   HelixPoint helixAt(const Vec5& a, double s) {
     const double rinv = a[0], phi0 = a[1], tanl = a[2], z0 = a[3], d0 = a[4];
     const double x0 = d0 * std::sin(phi0), y0 = -d0 * std::cos(phi0);
@@ -284,7 +281,6 @@ namespace smartpixels::v3 {
     return out;
   }
 
-  // ---------------------------------------------------------------- visit plan
   VisitPlan visitPlan(const Vec5& a, const Geometry& g, const std::array<bool, 23>& active, bool outsideIn,
                       double margin) {
     struct E {
@@ -318,7 +314,6 @@ namespace smartpixels::v3 {
     return vp;
   }
 
-  // ---------------------------------------------------------------- payloads
   void SeedModel::load(const std::string& path) {
     const auto j = nlohmann::json::parse(readFile(path));
     if (j.at("segments").at("kind").get<std::string>() != "eta")
@@ -348,18 +343,17 @@ namespace smartpixels::v3 {
   }
 
   Mat5 SeedModel::dC(double aeta, double p, bool* clipped) const {
-    // segment index and x (seedmodel.segment_index / segment_x)
     const int nseg = static_cast<int>(edges_.size()) - 1;
     int sidx = static_cast<int>(std::upper_bound(edges_.begin(), edges_.end(), aeta) - edges_.begin()) - 1;
     sidx = std::clamp(sidx, 0, nseg - 1);
     const double x = aeta - 0.5 * (edges_[sidx] + std::min(edges_[sidx + 1], 2.6));
-    // p_eff (seedmodel.p_eff)
     int cell = static_cast<int>(std::min(aeta, etaLast_ - 1e-9) / etaCell_);
     cell = std::min(cell, static_cast<int>(pLo_.size()) - 1);
     const double pe = std::clamp(p, pLo_[cell], pHi_[cell]);
     if (clipped)
       *clipped = pe != p || aeta >= etaLast_;
-    // entries e = theta[:18] + theta[18:] x: A (9) then B (9); each [T: 3 log-sigma, 3 pcorr; L: 2, 1]
+    // The 18 entries are linear in x (offsets, then slopes): 9 constant terms, then 9 terms scaling with 1/p^2.
+    // Each 9 = transverse block (3 log-sigma, 3 correlations) + longitudinal block (2 log-sigma, 1 correlation).
     const auto& th = theta_[sidx];
     std::array<double, 18> e;
     for (int i = 0; i < 18; ++i)
@@ -526,7 +520,6 @@ namespace smartpixels::v3 {
     return static_cast<int>(skipLevel_->evaluate({dims, code, first ? 1 : 0}));
   }
 
-  // ---------------------------------------------------------------- the engine
   Engine::Engine(const Config& cfg, const Payloads& pay, const Geometry& geo, const outputs::Payload* qpay)
       : cfg_(cfg), pay_(pay), geo_(geo), qpay_(qpay) {
     if ((cfg_.posErrSizeBlind || cfg_.angErrLinkTable || cfg_.flagOneSided) && !(qpay_ && qpay_->loaded()))
@@ -547,12 +540,12 @@ namespace smartpixels::v3 {
   };
 
   struct Engine::Cand {
-    int module = -1;   // geometry index
-    int cl = -1;       // position in the module's cluster list
+    int module = -1;
+    int cl = -1;
     Vec4 h0{};
     Jac J{};
-    Mat4 Srank{};      // J C J^T (unguarded): ranking
-    Mat4 Sz{};         // the guarded one: the consumers' statistics
+    Mat4 Srank{};
+    Mat4 Sz{};
     double val = kInf;
   };
 
@@ -609,7 +602,6 @@ namespace smartpixels::v3 {
   }
 
   std::string Engine::dimsKey(int step) const {
-    // arms.Arm.dims_key("rank"): the rank consumer's angle dims on the BARREL, at this step
     std::string k = "xy";
     if (uses(0, 0, 1, step))
       k += "a";
@@ -625,7 +617,7 @@ namespace smartpixels::v3 {
     const double tanl = a[2];
     const double p = ptOf(a, kpt) * std::sqrt(1.0 + tanl * tanl);
     if (!inner && isDisc(S))
-      return;  // a disc visit of a track treated as barrel-only (the no-margin known-bad): no radius rule
+      return;
     const double rPrev = (Lv >= 1 && Lv <= 4) ? geo_.R(Lv) : mat.otInnerR;
     const double rS = inner ? 0. : geo_.R(S);
     auto charge = [&](const MaterialPlane& pl) {
@@ -647,7 +639,7 @@ namespace smartpixels::v3 {
     const double tanl = a[2];
     const double p = ptOf(a, kpt) * std::sqrt(1.0 + tanl * tanl);
     const double discScale = cfg_.knownBad == "disc_scale_1" ? 1.0 : mat.discScale;
-    // every crossing on the incoming state first (disc_material.crossings), then the kinks
+    // every crossing is found on the incoming state before any kink is added
     struct X {
       double s, r;
       bool on;
@@ -670,9 +662,7 @@ namespace smartpixels::v3 {
       }
       xs.push_back({sj, rj, on});
     }
-    // (sCur, sPrev]: the previous surface's own plane in, the current surface's out. The replay excludes the
-    // current plane by exact equality (its planes and surfaces share one geometry); here the planes come from the
-    // payload and the surfaces from the reconstruction geometry, so both ends take the same 1e-6 cm tolerance.
+    // Planes at path length in (sCur, sPrev], with a 1e-6 cm tolerance at both ends.
     for (size_t k = 0; k < planes.size(); ++k) {
       const auto& pl = planes[k];
       if (!(xs[k].on && xs[k].s > sCur + 1e-6 && xs[k].s <= sPrev + 1e-6))
@@ -735,7 +725,7 @@ namespace smartpixels::v3 {
       has[0] = has[0] && cl.flagA == 0;
       has[1] = has[1] && cl.flagB == 0;
     }
-    if (cfg_.angErrLinkTable) {  // one mode for barrel and discs (LinkLookup): cotA is SmartPixels beta, cotB alpha
+    if (cfg_.angErrLinkTable) {  // cotA is SmartPixels beta, cotB is SmartPixels alpha
       double mB, wB, mA, wA;
       qpay_->tableAt(cl.pool, 1, ca, mB, wB);
       qpay_->tableAt(cl.pool, 0, cb, mA, wA);
@@ -753,7 +743,7 @@ namespace smartpixels::v3 {
         const int s = pay_.orientation(m.detId);
         e = pay_.barrelAngle(S, s, barrelKey(s, ca, cb), ia == 1);
         if (cfg_.knownBad == "barrel_centre_global_sign" && ia == 1 && s != 0)
-          e.c = s * e.c;  // the centre without the module's orientation sign
+          e.c = s * e.c;
       } else {
         double key = discKey(ca, cb);
         if (cfg_.knownBad == "disc_key_facing_mirrored" && m.ez[2] < 0)
@@ -783,8 +773,7 @@ namespace smartpixels::v3 {
     if (!cfg_.flagOneSided || (cl.flagA == 0 && cl.flagB == 0))
       return {0., 0};
     const int S = geo_.modules()[k.module].surface;
-    // the table's mean shifts the prediction into the reported frame; sigma is the table width without the value
-    // codes' quantization variance
+    // the table mean shifts the prediction into the reported frame
     double mB, wB, mA, wA;
     qpay_->tableAt(cl.pool, 1, k.h0[2], mB, wB);
     qpay_->tableAt(cl.pool, 0, k.h0[3], mA, wA);
@@ -840,9 +829,8 @@ namespace smartpixels::v3 {
     if (m0 < 0)
       return out;
     const ProjectionCov p0 = projectWithCov(c.a, c.C, s0, geo_.modules()[m0], oneSided);
-    double rEll = kInf;  // a failed nearest-module projection: every module of the surface (side)
+    double rEll = kInf;  // infinite when the nearest-module projection fails: every module of the surface is tried
     fallback = !p0.p.ok;
-    // the quantization variance also on the window's position covariance (evaluate_surface's add_var)
     const bool wadd = cfg_.windowVarAdd && (cfg_.posVarAdd[0] != 0. || cfg_.posVarAdd[1] != 0.);
     const double va0 = wadd ? cfg_.posVarAdd[0] : 0., va1 = wadd ? cfg_.posVarAdd[1] : 0.;
     if (p0.p.ok) {
@@ -884,7 +872,6 @@ namespace smartpixels::v3 {
         k.J = pj.J;
         k.Srank = pj.S;
         k.Sz = Sz;
-        // the ranking value (arms.rank_values)
         Vec4 meas, sig;
         std::array<bool, 2> has;
         measurements(k, cls[q], meas, sig, has);
@@ -938,7 +925,7 @@ namespace smartpixels::v3 {
     measurements(k, cl, meas, sig, has, &rec.angleMode);
     const int S = geo_.modules()[k.module].surface;
     const std::array<bool, 4> ud{{true, true, has[0] && uses(1, 0, S, step), has[1] && uses(1, 1, S, step)}};
-    // engine.kf_update: sequential scalars with relinearisation; guarded Jacobian columns zeroed
+    // sequential scalar updates, each linearised about the incoming state aLin
     const Jac J = guardZeroed(k.J, cfg_.jacobianMaxAbs);
     for (int j = 0; j < 5; ++j) {
       bool zeroed = true, any = false;
@@ -1015,7 +1002,6 @@ namespace smartpixels::v3 {
                                                                   : vp.discGoing;
     const int ns = static_cast<int>(vp.seq.size());
 
-    // seed (arms.seed): the OT helix; the d0 floor; + the seed model
     Copy c0;
     c0.a = aOT;
     c0.C = COT;
@@ -1034,7 +1020,7 @@ namespace smartpixels::v3 {
     std::vector<Copy> copies{c0};
     const bool tree2 = cfg_.tree2 && cfg_.knownBad != "k1_not_two_layer";
 
-    // the commit of the pending windows (arms._tree2_commit); x2 per copy, or none (a one-layer window)
+    // commit the pending windows: the copies of the winning branch survive
     auto commit = [&](const std::vector<int>& idx, const std::vector<std::array<double, 2>>* x2) {
       std::array<double, 2> X1{{kInf, kInf}};
       std::array<std::array<double, 2>, 3> X2;
@@ -1077,7 +1063,6 @@ namespace smartpixels::v3 {
         copies[q].rec[j].visited = true;
         copies[q].rec[j].surface = S;
       }
-      // candidates, best and runner-up per visiting copy
       std::vector<std::vector<Cand>> cands(t.size());
       std::vector<int> kb(t.size(), -1), kr(t.size(), -1);
       std::vector<double> xb(t.size(), kInf), xr(t.size(), kInf);
@@ -1178,7 +1163,7 @@ namespace smartpixels::v3 {
         next.push_back(std::move(c));
       copies = std::move(next);
     }
-    // windows still open: one layer (arms.finish)
+    // windows still open at the end are committed on their first layer alone
     {
       std::vector<int> p;
       for (int q = 0; q < static_cast<int>(copies.size()); ++q)

@@ -1,15 +1,6 @@
 #!/usr/bin/env python3
-"""Configuration checks of the quantization scenarios stored simultaneously (@SPQuantTrackSetsSlim / Full;
-doc-archive/four-variant-embedding/PLAN.md section 4, configuration refusals, and package 5), on configurations made
-by cmsDriver (--no_exec) with the canonical posture:
+"""Configuration checks of the simultaneously stored quantization scenarios (@SPQuantTrackSetsSlim / Full), on configurations made by cmsDriver --no_exec.
 
- (a) every tag order gives the same derived variant producers, each equal to its canonical producer except the
-     declared keys (QUANT_VARIANT_KEYS), and a later smartPixelsNanoParams setting reaches them;
- (b) every FlatTable producer label ends in Table; the tier with the tag holds every table of the tier without it;
- (c) the slim sets carry no truth column producer input (no clusterTable, no otTruthTable);
- (d) refusals: an unknown quantization scenario, angleSource other than emu, the full-precision cluster table next
-     to the emulator, two forms, a malformed headsAbsent entry, a set without heads and without headsAbsent.
-Run inside the container with the development area's environment:
   python3 $CMSSW_BASE/src/L1Trigger/Phase3SmartPixels/test/testQuantScenariosConfig.py
 """
 import json

@@ -1,45 +1,7 @@
-"""Unified SmartPixels NanoAOD production pset (CRAB-driven).
+"""Unified SmartPixels NanoAOD production, driven by CRAB: the L1 nano tier @L1PFTrkNanowithGen and the SmartPixels seedlessRefit tables in one job.
 
-Produces, in ONE cmsRun job on a GEN-SIM-DIGI-RAW-MINIAOD input:
-  (1) the L1 nano tier @L1PFTrkNanowithGen under the nano_l1_hlt process
-      modifier, as cmsDriver --procModifiers nano_l1_hlt (fullest autoNANO flavor:
-      L1TTrack + truth, L1PuppiCand/PFCand crossrefs, SC4/SC8 + NG jet tier,
-      HGCCluster, GenJet parton/hadron flavour, ...), re-emulating
-      L1TrackTrigger + SimL1Emulator (reemulateL1TrackFinding) from the input, AND
-  (2) the SmartPixels seedlessRefit track + refit-hit + stub tables for the chosen
-      activeSP, layered via smartPixelsCoexist (trackInputMode='reemulateL1TrackFinding' -- the
-      re-emulated tracklet tracks carry a real helixCovMat, which seedlessRefit
-      requires as its starting covariance; the covariance is native to this branch
-      via the cms-L1TK merge, no covMatrix backport needed).
-
-Input must be POST-cms-sw/cmssw#51503: that PR rewrote the persisted L1
-track-trigger DataFormats, so pre-break samples (CMSSW_14/15-era Phase2Spring24
-DIGI-RAW, the input the CMSSW_17_0 version of this pset targeted) are NOT valid
-here. Local validation uses the D121 RelVals; the CRAB generator ships with an
-empty default dataset because no post-break dataset path is recorded yet.
-
-Both land in the SAME NanoAOD Events tree.
-
-BIG TODO -- "omninano" (fullnano + reconano): this pset emits L1 objects + Gen
-ONLY. It carries no standard PhysicsTools/NanoAOD reco tables (no Muon/Electron/
-Jet/Tau/PuppiMET/PV), because the D121 RelVals we validate against contain only
-the HLT and SIM processes -- no RECO, no pat::/slimmed* collections, so reco nano
-is not merely unscheduled here, it is unsupported by the input. The CMSSW_14-era
-Phase2Spring24 GEN-SIM-DIGI-RAW-MINIAOD sample DOES carry RECO + MINIAOD, but it
-is pre-cms-sw/cmssw#51503 and therefore unusable on this branch. AS SOON AS a
-post-CMSSW_20 MC campaign with a MINIAOD-carrying tier exists, extend this pset to
-schedule nanoSequenceMC alongside l1tPh2NanoSequence into the one output, and add
-L1<->reco crossrefs. Until then the two halves cannot meet in one job.
-
-This pset is driven by CRAB (a generator script emits crab configs pointing at
-it). CRAB (pluginName='Analysis') OVERRIDES process.source.fileNames from the
-dataset, so the PoolSource below is a valid placeholder taken from
-options.inputFiles.
-
-Local test (a D121 RelVal, GEN-SIM-DIGI-RAW):
-  cmsRun runUnifiedNano_cfg.py maxEvents=2 activeSP=1100 \
-    pixelavAngleSet=L1Trigger/Phase3SmartPixels/data/spix_angle_response_Conv1D_Full-2bit_v6.json \
-    inputFiles=file:<D121 RelVal GEN-SIM-DIGI-RAW> outputFile=spix_unifiednano_test.root
+Local test:
+  cmsRun runUnifiedNano_cfg.py maxEvents=2 activeSP=1100 pixelavAngleSet=<payload> inputFiles=file:<GEN-SIM-DIGI-RAW> outputFile=spix_unifiednano_test.root
 """
 import os
 
@@ -48,9 +10,6 @@ from FWCore.ParameterSet.VarParsing import VarParsing
 from Configuration.Eras.Era_Phase2C22I13M9_cff import Phase2C22I13M9
 from Configuration.ProcessModifiers.nano_l1_hlt_cff import nano_l1_hlt
 
-# ---------------------------------------------------------------------------
-# Parameter contract (the CRAB generator passes these via JobType.pyCfgParams)
-# ---------------------------------------------------------------------------
 options = VarParsing('analysis')
 options.register('activeSP', '1100', VarParsing.multiplicity.singleton,
                  VarParsing.varType.string,
@@ -68,7 +27,7 @@ options.register('hasMiniAOD', False, VarParsing.multiplicity.singleton,
                  "only): they are made in-job (produceMiniAODGenInputs)")
 options.setDefault('maxEvents', -1)
 options.setDefault('outputFile', 'file:spix_unifiednano.root')
-# a neutral placeholder: CRAB replaces the input files; a local run passes inputFiles=
+# placeholder: CRAB replaces the input files
 options.setDefault('inputFiles', 'file:placeholder.root')
 options.parseArguments()
 
@@ -89,8 +48,7 @@ def _resolvePixelavAngleSet(payload):
   cwd_candidate = os.path.join(os.getcwd(), os.path.basename(payload))
   if os.path.exists(cwd_candidate):
     return cwd_candidate
-  # Fall through with the basename in cwd -- the producer validates loudly at
-  # ctor if it cannot be read (CRAB ships it via JobType.inputFiles).
+  # fall through with the base name; the producer fails if it cannot be read
   return os.path.basename(payload)
 
 
@@ -99,9 +57,6 @@ print("runUnifiedNano: resolved pixelavAngleSet -> %s" % _pixelavAngleSet)
 
 process = cms.Process('NANO', Phase2C22I13M9, nano_l1_hlt)
 
-# ---------------------------------------------------------------------------
-# Standard configurations (unified-nano base, from the proven spx_int_fatflavor_cfg)
-# ---------------------------------------------------------------------------
 process.load('Configuration.StandardSequences.Services_cff')
 process.load('SimGeneral.HepPDTESSource.pythiapdt_cfi')
 process.load('FWCore.MessageService.MessageLogger_cfi')
@@ -117,11 +72,9 @@ process.load('DPGAnalysis.Phase2L1TNanoAOD.l1tPh2Nano_cff')
 process.load('Configuration.StandardSequences.EndOfProcess_cff')
 process.load('Configuration.StandardSequences.FrontierConditions_GlobalTag_cff')
 
-# re-emul fix (a): Hcal trigger-tower geometry / calo TP ES for standalone L1 re-emulation
 process.load('SimCalorimetry.HcalTrigPrimProducers.hcaltpdigi_cff')
 
-# re-emul fix (b): OT PixelDigiSimLink lives at simSiPixelDigis:Tracker in the file;
-# the current-process 'mix' shadows mix:Tracker, so repoint the cluster associator.
+# the outer-tracker PixelDigiSimLinks are at simSiPixelDigis:Tracker in the input, and this process's 'mix' shadows mix:Tracker
 for _m in ["TTClusterAssociatorFromPixelDigis"]:
   if hasattr(process, _m):
     getattr(process, _m).digiSimLinks = cms.InputTag("simSiPixelDigis", "Tracker")
@@ -131,7 +84,6 @@ process.maxEvents = cms.untracked.PSet(
     output=cms.optional.untracked.allowed(cms.int32, cms.PSet),
 )
 
-# Input source (CRAB pluginName='Analysis' OVERRIDES fileNames from the dataset)
 process.source = cms.Source("PoolSource",
     fileNames=cms.untracked.vstring(options.inputFiles),
     secondaryFileNames=cms.untracked.vstring(),
@@ -149,10 +101,6 @@ process.configurationMetadata = cms.untracked.PSet(
     version=cms.untracked.string('$Revision: 1.0 $'),
 )
 
-# ---------------------------------------------------------------------------
-# NANOAOD output (one Events tree; carries both unified and seedlessRefit tables)
-# ---------------------------------------------------------------------------
-# compression: set by smartPixelsCoexist (useSmartPixelsNanoCompression)
 process.NANOAODoutput = cms.OutputModule("NanoAODOutputModule",
     dataset=cms.untracked.PSet(
         dataTier=cms.untracked.string('NANOAOD'),
@@ -165,15 +113,11 @@ process.NANOAODoutput = cms.OutputModule("NanoAODOutputModule",
 from Configuration.AlCa.GlobalTag import GlobalTag
 process.GlobalTag = GlobalTag(process.GlobalTag, 'auto:phase2_realistic_T35', '')
 
-# ---------------------------------------------------------------------------
-# Paths / EndPaths (unified-nano re-emulation + GT menu + nano sequence)
-# ---------------------------------------------------------------------------
 process.L1TrackTrigger_step = cms.Path(process.L1TrackTrigger)
 process.L1simulation_step = cms.Path(process.SimL1Emulator)
 process.Phase2L1GTProducer = cms.Path(process.l1tGTProducerSequence)
 process.Phase2L1GTAlgoBlockProducer = cms.Path(process.l1tGTAlgoBlockProducerSequence)
-# The GT AlgoBlock producer consumes the HLTPathStatus of every seed path, so the
-# full GT menu seed-path set must be scheduled (as in the proven unified base config).
+# the GT algo-block producer reads the path status of every seed path, so the whole menu is scheduled
 process.pDoubleEGEle37_24 = cms.Path(process.DoubleEGEle3724)
 process.pDoubleIsoTkPho22_12 = cms.Path(process.DoubleIsoTkPho2212)
 process.pDoublePuppiJet112_112 = cms.Path(process.DoublePuppiJet112112)
@@ -251,9 +195,6 @@ process.schedule = cms.Schedule(
 from PhysicsTools.PatAlgos.tools.helpers import associatePatAlgosToolsTask
 associatePatAlgosToolsTask(process)
 
-# ---------------------------------------------------------------------------
-# Unified @L1PFTrkNanowithGen customise chain (what the autoNANO flavor expands to)
-# ---------------------------------------------------------------------------
 from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2Nano_cff import (
     addPh2L1Objects, addPh2GTObjects, addPh2L1Tracks, addPh2L1PFCandidates,
     addPh2L1TrackTruth, extendPh2L1DisplacedVertices, addGenObjects)
@@ -266,13 +207,6 @@ process = addPh2L1TrackTruth(process)
 process = extendPh2L1DisplacedVertices(process)
 process = addGenObjects(process)
 
-# ---------------------------------------------------------------------------
-# Layer the SmartPixels seedlessRefit tables (WF1 coexist) into the SAME nano output.
-# trackInputMode='reemulateL1TrackFinding': this job re-runs L1TrackTrigger +
-# SimL1Emulator, so the in-process TT truth associators run and the re-emulated
-# tracklet tracks carry a real helixCovMat, which seedlessRefit requires as its
-# starting covariance.
-# ---------------------------------------------------------------------------
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import smartPixelsCoexist
 
 process = smartPixelsCoexist(
@@ -285,21 +219,15 @@ process = smartPixelsCoexist(
     },
 )
 
-# coexist(trackInputMode='reemulateL1TrackFinding') relies on the in-process
-# cluster associator; repoint it at the file's simSiPixelDigis:Tracker simlinks in
-# case the sequence (re)created the module after the first pass above.
+# repeated in case the customisation recreated the module
 for _m in ["TTClusterAssociatorFromPixelDigis"]:
   if hasattr(process, _m):
     getattr(process, _m).digiSimLinks = cms.InputTag("simSiPixelDigis", "Tracker")
 
-# withGen on a GEN-SIM-DIGI-RAW input: make the MINIAOD gen products the stock gen
-# tables read (prunedGenParticles, packedGenParticles, slimmedGenJets, ...) in-job.
-# hasMiniAOD=False is the operator's statement about the dataset: CRAB replaces
-# fileNames after this pset is loaded, so the input cannot be inspected here.
+# CRAB replaces fileNames after this file is loaded, so hasMiniAOD states whether the input carries the MINIAOD gen products
 if not options.hasMiniAOD:
   from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import produceMiniAODGenInputs
   process = produceMiniAODGenInputs(process)
 
-# Add early deletion of temporary data products to reduce peak memory need
 from Configuration.StandardSequences.earlyDeleteSettings_cff import customiseEarlyDelete
 process = customiseEarlyDelete(process)
