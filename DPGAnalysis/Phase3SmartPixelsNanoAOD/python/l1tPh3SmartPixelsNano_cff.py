@@ -1,6 +1,5 @@
 import FWCore.ParameterSet.Config as cms
 
-# Phase-3 SmartPixels L1 track nano tables
 from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import l1tTracksTable
 
 l1tPh3SmartPixelsTracksTable = l1tTracksTable.clone(
@@ -15,7 +14,6 @@ l1tPh3ExtSmartPixelsTracksTable = l1tTracksTable.clone(
     doc = cms.string("L1T Phase-3 SmartPixels Extended Tracks"),
 )
 
-# Index of the OT track each SmartPixels track was built from
 l1tPh3SmartPixelsOTTrackLinkTable = cms.EDProducer(
     "L1SmartPixelsOTTrackLinkTableProducer",
     src = cms.InputTag("l1tSmartPixelsTrackProducer", "Level1TTTracks"),
@@ -65,7 +63,6 @@ def addPh3L1SmartPixelsTracks(process,
     return process
 
 
-# Refit sidecar tables: the per-crossing table and the track-table extension
 l1tPh3SmartPixelsRefitTable = cms.EDProducer(
     "L1SmartPixelsRefitTableProducer",
     tracks = cms.InputTag("l1tSmartPixelsTrackProducer", "Level1TTTracks"),
@@ -78,7 +75,6 @@ l1tPh3SmartPixelsRefitTable = cms.EDProducer(
 )
 
 
-# Track-quality BDT outputs (extension table)
 l1tSmartPixelsTrackHeadsTable = cms.EDProducer(
     "L1SmartPixelsTrackHeadsTableProducer",
     collection = cms.string("SmartPixels"),
@@ -125,7 +121,6 @@ def addPh3L1SmartPixelsRefitTables(process,
     return process
 
 
-# Track -> OT stub link tables; the stub itself is read from L1TOTStub
 l1tPh3TrackStubLinkTable = cms.EDProducer(
     "L1SmartPixelsTrackStubLinkTableProducer",
     tracks = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"),
@@ -135,7 +130,6 @@ l1tPh3TrackStubLinkTable = cms.EDProducer(
     stubTableName = cms.string("L1TOTStub"),
 )
 
-# SmartPixels track -> IT cluster link table, from the refit sidecar
 l1tPh3SmartPixelsTrackClusterLinkTable = cms.EDProducer(
     "L1SmartPixelsTrackClusterLinkTableProducer",
     tracks = cms.InputTag("l1tSmartPixelsTrackProducer", "Level1TTTracks"),
@@ -239,7 +233,6 @@ def produceMiniAODGenInputs(process):
                  "ak4GenJetFlavourInfos": ak4GenJetFlavourInfos,
                  "slimmedGenJetsFlavourInfos": slimmedGenJetsFlavourInfos,
                  "slimmedAddPileupInfo": slimmedAddPileupInfo}
-    # products whose presence in the job marks PAT in the job, beyond the ones made here
     miniAODMarkers = set(producers) | {"slimmedMETs", "offlineSlimmedPrimaryVertices"}
 
     if not hasattr(process, "genNanoTask"):
@@ -300,7 +293,6 @@ def customiseSpring24Inputs(process):
     tp = getattr(process, "l1tTrackingParticleTable", None)
     if tp is not None and tp.doGen.value():
         rebuildGenPruningMaps(process)
-    # the regular nano reads these from the input when the job does not make them itself (no PAT in the job)
     if hasattr(process, "boostedTauTask") and not hasattr(process, "slimmedTausBoosted"):
         from PhysicsTools.NanoAOD.nano_cff import nanoAOD_addBoostedTauIds
         nanoAOD_addBoostedTauIds(process, ["boostedDeepTauRunIIv2p0"])
@@ -318,7 +310,6 @@ def customiseSpring24Inputs(process):
     return process
 
 
-# Untruncated IT cluster table: all TBPX clusters, then the disc clusters in discScope
 l1tPh3SmartPixelsClusterTable = cms.EDProducer(
     "L1SmartPixelsClusterTableProducer",
     smartPixelsRecHits = cms.InputTag("spixSmartPixelsRecHits"),
@@ -329,7 +320,6 @@ l1tPh3SmartPixelsClusterTable = cms.EDProducer(
 )
 
 
-# The complete OT stub collection
 l1tPh3SmartPixelsAllStubTable = cms.EDProducer(
     "L1SmartPixelsAllStubTableProducer",
     stubs = cms.InputTag("TTStubsFromPhase2TrackerDigis", "StubAccepted"),

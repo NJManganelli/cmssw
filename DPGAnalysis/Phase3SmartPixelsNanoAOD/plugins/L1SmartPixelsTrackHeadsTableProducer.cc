@@ -47,7 +47,6 @@ namespace {
         const int c = t->columnIndex(name);
         if (c < 0)
           continue;
-        // a model input must never be a truth column
         if (t->columnDoc(c).find("TRUTH") != std::string::npos)
           throw cms::Exception("L1SmartPixelsTrackHeads")
               << "column " << t->name() << "_" << name << " is titled as truth; a head input must not be";
@@ -124,8 +123,6 @@ namespace {
       return path;
     return edm::FileInPath(path).fullPath();
   }
-  // Start-radius model: P(particle produced beyond R) at fixed radii and at the track's crossing radii of the
-  // active surfaces, read at three quantiles in ln R.
   struct StartRadius {
     std::unique_ptr<conifer::BDT<float, float>> bdt;
     std::vector<double> fixed, quantiles, rBarrel, zDisc;
@@ -161,7 +158,6 @@ namespace {
         active[k] = mask.at(k) == 'A';
       bdt = std::make_unique<conifer::BDT<float, float>>(file);
     }
-    // crossing radii of the active surfaces, ascending, NaN-padded to nSlots
     std::vector<double> crossings(double tanl, double z0) const {
       std::vector<double> r;
       for (int k = 0; k < 4; ++k) {
@@ -234,7 +230,7 @@ public:
   struct Head {
     std::string name;
     bool probability = false;
-    std::map<std::string, std::unique_ptr<BDT>> models;  // window -> model
+    std::map<std::string, std::unique_ptr<BDT>> models;
   };
 
   explicit L1SmartPixelsTrackHeadsTableProducer(const edm::ParameterSet& cfg)

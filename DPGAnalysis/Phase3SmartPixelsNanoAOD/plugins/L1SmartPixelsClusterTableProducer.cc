@@ -38,7 +38,7 @@
 #include <vector>
 
 namespace {
-  constexpr double kClosureMaxAbsCot = 12.;  // the refit's measAngleMaxAbs
+  constexpr double kClosureMaxAbsCot = 12.;
 }
 
 class L1SmartPixelsClusterTableProducer : public edm::stream::EDProducer<> {
