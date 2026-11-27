@@ -776,12 +776,7 @@ namespace smartpixels::v3 {
       if (f == 0 || !uses(consumer, i, S, step))
         continue;
       const double inside = f < 0 ? pred[i] - range[i][0] : range[i][1] - pred[i];
-      double c = inside > 0. ? (inside / sg[i]) * (inside / sg[i]) : 0.;
-      if (std::isnan(c))
-        c = 0.;
-      else if (std::isinf(c))
-        c = std::numeric_limits<double>::max();
-      cost += c;
+      cost += inside > 0. ? (inside / sg[i]) * (inside / sg[i]) : 0.;
       ++n;
     }
     return {cost, n};
