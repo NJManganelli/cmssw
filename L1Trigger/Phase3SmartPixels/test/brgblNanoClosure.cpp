@@ -1,7 +1,3 @@
-// Runs the BR-GBL core on the OT tracks and clusters of a nano file and writes every stage per track, for the
-// comparison with the Python reference's per-stage dump.
-//   brgblNanoClosure <nano.root> <payload manifest> <out.root> [events]
-
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsSurface.h"
 
@@ -222,8 +218,8 @@ int main(int argc, char** argv) {
       prB.clear();
       prScore.clear();
       for (const auto& row : outer.pairs) {
-        prA.push_back(row.members[0] >= 0 ? w1[6].slots[row.members[0]].c->index : row.members[0]);
-        prB.push_back(row.members[1] >= 0 ? w1[7].slots[row.members[1]].c->index : row.members[1]);
+        prA.push_back(row.members[0] >= 0 ? w1[kID3].slots[row.members[0]].c->index : row.members[0]);
+        prB.push_back(row.members[1] >= 0 ? w1[kID4].slots[row.members[1]].c->index : row.members[1]);
         prScore.push_back(row.score);
       }
       if (mvas) {

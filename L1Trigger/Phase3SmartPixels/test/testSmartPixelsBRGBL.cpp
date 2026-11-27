@@ -96,8 +96,8 @@ TEST_CASE("brgbl coefficient model against the Python sets", "[brgbl]") {
     const bool withCov = std::string(kind) == "final";
     double worst = 0;
     for (const auto& r : ref.at(kind)) {
-      const SetKey key{r.at("eta_bin").get<int>(), r.at("code").get<int>(), r.at("pt_bin").get<int>(),
-                       r.at("pattern").get<int>()};
+      const SetKey key = SetKey::fromCode(
+          r.at("eta_bin").get<int>(), r.at("code").get<int>(), r.at("pt_bin").get<int>(), r.at("pattern").get<int>());
       const int m = r.at("m").get<int>();
       const CoefSet got = pl.model->make(key, withCov);
       const auto k = r.at("K").get<std::vector<double>>();
@@ -121,14 +121,16 @@ TEST_CASE("brgbl coefficient model against the Python sets", "[brgbl]") {
 TEST_CASE("brgbl coefficient table: a key outside the reachable list is made and counted", "[brgbl]") {
   const Payload& pl = payload();
   const auto before = pl.finalTable->misses();
-  const SetKey odd{25, 15 + 16 * 8, 3, 0xff};
+  const SetKey odd{25, 15, 7, 3, 0xff};
+  CHECK(odd.code() == 15 + 16 * 8);
+  CHECK(SetKey::fromCode(25, 15 + 16 * 8, 3, 0xff).packed() == odd.packed());
   std::shared_ptr<const CoefSet> s;
   REQUIRE_NOTHROW(s = pl.finalTable->get(odd));
-  CHECK(s->number == -1);
+  CHECK(!s->number);
   CHECK(s->K.cols() == 16);
   CHECK(pl.finalTable->misses() == before + 1);
-  const SetKey known{0, 0, 0, 1};
-  CHECK(pl.finalTable->get(known)->number >= 0);
+  const SetKey known{0, 0, std::nullopt, 0, 1};
+  CHECK(pl.finalTable->get(known)->number.has_value());
   CHECK(pl.finalTable->misses() == before + 1);
 }
 
@@ -293,7 +295,6 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
 }
 
 namespace {
-  // Four clusters on a disc at the helix crossing, 1 um apart in r dphi.
   void addDiscClusters(ClusterStore& store, int surface, double z, const Params& p, int first) {
     const double r = rAtZ(z, p), phi = phiAtR(r, p);
     for (int k = 0; k < 4; ++k)
