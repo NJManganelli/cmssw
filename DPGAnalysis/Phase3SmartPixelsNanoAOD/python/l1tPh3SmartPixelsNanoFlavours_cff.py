@@ -307,24 +307,18 @@ def quantHeadModelFile(modelDir, coll, side, mask, scenario, window, head, flat=
     return f"{modelDir}/{'_'.join(parts)}" if flat else f"{modelDir}/{'/'.join(parts)}"
 
 
-def quantHeadsModule(process, label, side, mask, scenario, tableName, spTables, hitTable, headsDir, flat=False,
+def quantHeadsModule(process, label, side, mask, scenario, tableName, spTracks, headsDir, flat=False,
                      writeFeatures=False, startRadius=False):
-    """The heads table of one quantization scenario's track set, with the models of quantHeadModelFile under headsDir; returns the label."""
+    """The heads table of one quantization scenario's track set (spTracks: the refit tracks, whose producer also writes
+    the sidecar), with the models of quantHeadModelFile under headsDir; returns the label."""
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import l1tSmartPixelsTrackHeadsTable
-    sched = _scheduled(process)
-    ot, otTruth = (("l1tTracksTable", "l1tTracksTruthTable") if side == "prompt"
-                   else ("l1tExtTracksTable", "l1tExtTracksTruthTable"))
-    for t in (ot, otTruth):
-        if t not in sched:
-            raise RuntimeError(f"the quantization-scenario heads read {t}, which this job does not schedule")
 
     def key(w, h):
         return quantHeadModelFile("", "SmartPixels", side, mask, scenario, w, h, False)[1:]
     return _put(process, label, l1tSmartPixelsTrackHeadsTable.clone(
         collection="SmartPixels", tableName=tableName, columnPrefix="head_",
-        otTables=cms.VInputTag(cms.InputTag(ot), cms.InputTag(otTruth)),
-        spTables=cms.VInputTag(*spTables), aggregates="trackColumns" if hitTable is None else "hitTable",
-        hitTable=hitTable if hitTable is not None else cms.InputTag(""), inputDefinition="hitsum",
+        otTracks=getattr(process, spTracks.getModuleLabel()).L1TrackInputTag, spTracks=spTracks, sidecar=spTracks,
+        inputDefinition="hitsum",
         writeFeatures=writeFeatures,
         startRadius=cms.PSet(
             file=cms.string(quantHeadModelFile(headsDir, "SmartPixels", side, mask, scenario, "", "start_radius", flat)
@@ -397,21 +391,23 @@ def addSmartPixelsTrackHeads(process, modelDir, heads=TRACK_HEADS, columnPrefix=
             *[cms.PSet(window=cms.string(w), file=cms.string(trackHeadModelFile(modelDir, coll, mask, w, h, flat)))
               for w in windows])) for h, out in heads]
 
-    otTables = cms.VInputTag(cms.InputTag("l1tExtTracksTable"), cms.InputTag("l1tExtTracksTruthTable"))
     added = []
     if "l1tExtTracksTable" in sched:
         setattr(process, "l1tExtTracksHeadsTable", l1tSmartPixelsTrackHeadsTable.clone(
-            collection="OT", tableName="L1TExtTrack", columnPrefix=columnPrefix, otTables=otTables,
+            collection="OT", tableName="L1TExtTrack", columnPrefix=columnPrefix,
+            otTracks=process.l1tExtTracksTable.src,
             heads=cms.VPSet(*models("OT", "IIII", ("all",))), writeFeatures=writeFeatures))
         added.append("l1tExtTracksHeadsTable")
     variant = _wiredVariant(st)
     table, refit = "l1tPh3ExtSmartPixelsTracksTable", "l1tPh3ExtSmartPixelsRefitTable"
     if variant is not None and variant[0] in _MODE_TAGS.values() and table in sched and refit in sched:
         mask = variant[1].replace("1", "A").replace("0", "I")
+        spTracks = getattr(process, table).src
         setattr(process, "l1tPh3ExtSmartPixelsHeadsTable", l1tSmartPixelsTrackHeadsTable.clone(
             collection="SmartPixels", tableName="L1TSmartPixelsExtTrack", columnPrefix=columnPrefix,
-            otTables=otTables, spTables=cms.VInputTag(cms.InputTag(table), cms.InputTag(refit, "trk")),
-            hitTable=cms.InputTag(refit, "hit"), heads=cms.VPSet(*models("SmartPixels", mask, ("prompt", "displaced"))),
+            otTracks=getattr(process, spTracks.getModuleLabel()).L1TrackInputTag, spTracks=spTracks,
+            sidecar=getattr(process, refit).sidecar,
+            heads=cms.VPSet(*models("SmartPixels", mask, ("prompt", "displaced"))),
             writeFeatures=writeFeatures))
         added.append("l1tPh3ExtSmartPixelsHeadsTable")
     _addToNano(process, "p3L1SmartPixelsHeadsTask", added)
@@ -756,7 +752,7 @@ def _configureQuantTrackSets(process, st, variant, sched):
 
     pending = []
 
-    def heads(side, scenario, label, tableName, spTables, hitTable):
+    def heads(side, scenario, label, tableName, spTracks):
         if f"{side}:{mask}:{scenario}" in absent:
             if hasattr(process, label):
                 raise RuntimeError(f"headsAbsent names {side}:{mask}:{scenario}, whose heads table {label} exists: "
@@ -765,7 +761,7 @@ def _configureQuantTrackSets(process, st, variant, sched):
         if not headsDir:
             pending.append(f"{side}:{mask}:{scenario}")
             return None
-        return quantHeadsModule(process, label, side, mask, scenario, tableName, spTables, hitTable, headsDir, flat,
+        return quantHeadsModule(process, label, side, mask, scenario, tableName, spTracks, headsDir, flat,
                                 writeFeatures=st.quantTestOutputs.value(), startRadius=st.quantStartRadius.value())
 
     for side in set(QUANT_COLLECTIONS) - set(st.quantCollections):
@@ -791,7 +787,7 @@ def _configureQuantTrackSets(process, st, variant, sched):
             raise RuntimeError(f"the quantization scenarios need the canonical {side} tables ({spLabel}, {refitLabel}, "
                                f"{_OT_TABLES[side][0]}) in the job")
         h = heads(side, "notruncfloat", f"l1tPh3{ext}SmartPixelsHeadsNotruncfloatTable", spName,
-                  [cms.InputTag(spLabel), cms.InputTag(refitLabel, "trk")], cms.InputTag(refitLabel, "hit"))
+                  cms.InputTag(canonical, "Level1TTTracks"))
         if h is not None:
             added.append(h)
         for q in QUANT_TRUNC_SCENARIOS:
@@ -828,8 +824,7 @@ def _configureQuantTrackSets(process, st, variant, sched):
                 _put(process, slabel, l1tPh3TrackStubLinkTable.clone(
                     tracks=tracks, linkTableName=f"{tname}Stub", trackTableName=tname))
                 labels.append(slabel)
-            h = heads(side, q, f"l1tPh3{ext}SmartPixelsHeads{Q}Table", tname,
-                      [cms.InputTag(tlabel), cms.InputTag(rlabel, "trk")], None if slim else cms.InputTag(rlabel, "hit"))
+            h = heads(side, q, f"l1tPh3{ext}SmartPixelsHeads{Q}Table", tname, tracks)
             if h is not None:
                 labels.append(h)
             added += labels
