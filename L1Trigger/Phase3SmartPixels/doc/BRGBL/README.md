@@ -89,9 +89,11 @@ installed into the area's external data area.
 ## Tests
 
 - `test/testSmartPixelsBRGBL.cpp` (catch2): helix functions, removal by subtraction, the coefficient model against
-  the reference sets, the table's handling of an unknown key, crossings and the z0 class, the window across +-pi, the
-  disc side, the pair ranker's rows, a track without clusters, the manifest refusals, the encoders, the fixed-point
-  layer and the output word.
-- `test/testBRGBLConfig.py`: the configuration checks and refusals (run by hand).
+  the reference sets, a set made once per track for an unknown key, the invalid-set rule, crossings and the z0 class,
+  the window across +-pi, the disc side, the read width and keep-nearest ties, the pair ranker's rows, the chord
+  clamp, the mirror for eta < 0, a track without clusters, the manifest refusals, the forests' splitting convention
+  and split values, the encoders, the fixed-point layer and its rounding, and the output word. The cases that need
+  the payload skip when it is not installed.
+- `test/testBRGBLConfig.py`: the configuration checks and refusals (`scram b runtests`).
 - `test/brgblNanoClosure.cpp`: runs the core on the OT tracks and clusters of a nano file and writes every stage per
-  track, for a stage-by-stage comparison with the reference.
+  track, for a stage-by-stage comparison with the reference (not run by `scram b runtests`).
