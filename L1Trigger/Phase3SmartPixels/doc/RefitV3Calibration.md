@@ -18,8 +18,7 @@ implementation is ngtagger-train `eval_refitq/replay/`.
 5. **Export:** the replay agent exports the specification (`replay/export_v3.py`), then
    ```
    python eval_refitq/v3cmssw/export_cmssw.py --spec <spec> --set-id v<N> --physics-checks <ids> \
-       --out L1Trigger/Phase3SmartPixels/data/refit_v3/v<N> \
-       --unit-ref L1Trigger/Phase3SmartPixels/test/refit_v3_unit_reference.json
+       --out L1Trigger/Phase3SmartPixels/data/refit_v3/v<N>
    ```
    The converter tabulates every lookup through the replay's own code at every index along each axis
    and checks the written correctionlib files against itself before writing the manifest.
