@@ -50,7 +50,7 @@ PixelAV angle sets, the smear set) are not in the repository. Install the SmartP
 (`data/README.md`):
 
 ```bash
-python3 L1Trigger/Phase3SmartPixels/test/installSmartPixelsPayloads.py <payload set folder>
+python3 L1Trigger/Phase3SmartPixels/test/installSmartPixelsPayloads.py <payload set folder>   # after the first scram b
 ```
 
 CRAB ships the external folder with `config.JobType.sendExternalFolder = True`, which the generators in `test/` set.
