@@ -77,6 +77,7 @@ def build_config(args):
         "config.JobType.numCores = %d" % args.numCores,
         "config.JobType.maxMemoryMB = %d" % args.maxMemoryMB,
         "config.JobType.allowUndistributedCMSSW = True",
+        "config.JobType.sendExternalFolder = True",
         "config.JobType.pyCfgParams = %r" % (pyparams,),
         "config.JobType.inputFiles = %r" % (input_files,),
         "",
