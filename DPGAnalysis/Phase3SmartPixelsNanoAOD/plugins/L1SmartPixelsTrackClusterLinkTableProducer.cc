@@ -1,10 +1,5 @@
-// SmartPixels track -> IT cluster LINK table: one row per (track, cluster) pair,
-//   trackIdx   -> row of the track in trackTableName
-//   clusterIdx -> row of the cluster in clusterTableName (L1TSmartPixelsCluster)
-// The clusters of a track are the IT hits its variant used: for seedlessRefit the hits
-// accepted into the Kalman refit, read from the refit sidecar. A variant that uses no IT
-// hits (passthrough) has no sidecar: leave `sidecar` empty and the table has no rows, so
-// the schema does not depend on the variant.
+// Link table with one entry per (SmartPixels track, IT cluster) pair, for the hits accepted into the refit.
+// With an empty sidecar tag the table is produced empty, so the schema does not depend on the variant.
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"

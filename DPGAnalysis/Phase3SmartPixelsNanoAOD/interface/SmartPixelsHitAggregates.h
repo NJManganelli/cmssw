@@ -1,11 +1,7 @@
 #ifndef DPGAnalysis_Phase3SmartPixelsNanoAOD_SmartPixelsHitAggregates_h
 #define DPGAnalysis_Phase3SmartPixelsNanoAOD_SmartPixelsHitAggregates_h
 
-// The track-quality heads' per-track aggregates of the accepted refit hits (head inputs 32-38, ngtagger
-// trackmva.hit_aggregates) and the chi2-increment totals of the "hitsum" definition (inputs 25-27 of the
-// per-quantization-scenario models): computed from the refit's records exactly as from the stored refit-hit table,
-// i.e. with every per-hit increment rounded as the nano stores it (12 mantissa bits), the totals their float sum left
-// to right in visit order. Used by the slim refit tables, which store them as track columns.
+// Per-track aggregates of the accepted refit hits, from chi2 increments rounded as the refit-hit table stores them.
 
 #include "DataFormats/Math/interface/libminifloat.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitSidecar.h"
@@ -17,7 +13,7 @@
 
 namespace smartpixels::heads {
 
-  constexpr int kStoredChi2Bits = 12;  // L1SmartPixelsRefitTableProducer's chi2Inc* columns
+  constexpr int kStoredChi2Bits = 12;  // mantissa bits of the chi2Inc columns of L1SmartPixelsRefitTableProducer
 
   struct HitAggregates {
     double nangle = 0., chi2AnglePerCl = 0., chi2PosPerHit = 0., meanWindowMult = 0., maxAnglePull = 0.,

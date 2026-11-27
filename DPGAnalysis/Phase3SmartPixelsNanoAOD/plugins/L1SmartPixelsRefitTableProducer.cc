@@ -1,29 +1,5 @@
-// Nano adapter for the SmartPixels refit sidecar (spec §4.4;
-// L1Trigger/Phase3SmartPixels/doc/RefitSidecarSpec.md §4). Consumes a refit
-// TTTrack collection and its 1:1 row-synced smartpixels::SmartPixelsRefitSidecar
-// (same module, same instance label) and emits two nanoaod::FlatTables:
-//
-//   "hit"  : per-crossing LINK table (one row per layer-crossing record across
-//            ALL tracks), carrying trackIdx (index of the owning track in the
-//            variant track table -- the L1SC4NGJetCands link-table pattern) plus
-//            the per-hit sidecar fields. Residuals and pulls stay at full float
-//            precision; convenience angles/chi2 are reduced precision.
-//   "trk"  : EXTENSION table on the variant track table (extension=true, SAME
-//            name and length as that table) carrying the per-track trackInfo
-//            summary + the materialized compact word (packCompactWord).
-//
-// Links are written only when their target table is in the nano: an empty
-// trackTableName drops the "trk" extension and the hit trackIdx column, an empty
-// clusterTableName drops selClusterIdx. With clusterTable (the cluster table product itself), the hit
-// table also carries selTpIdx, the selected cluster's tpIdx copied from that table, so the "wrong IT hit"
-// truth needs no cluster table in the file.
-//
-// Row-count invariants (asserted, throw SmartPixelsSyncBroken):
-//   sidecar.trackInfo.size() == sidecar.hitInfo.size() == tracks.size()
-//   sum_i sidecar.hitInfo[i].size() == nHitRows
-// Truth (withGen tiers): no work here -- the reference-track truth table rows
-// align 1:1 with every variant's rows by the output-sync invariant (spec §1),
-// so analysis reuses trackIdx against the reference truth table.
+// Tables of the SmartPixels refit sidecar: "hit", one entry per layer crossing over all tracks, and "trk",
+// an extension of the track table with the per-track refit summary.
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
@@ -84,8 +60,7 @@ public:
   void produce(edm::Event& iEvent, const edm::EventSetup&) override {
     const auto& tracks = iEvent.get(tracksToken_);
     const auto& sidecar = iEvent.get(sidecarToken_);
-    // The sidecar holds a bare key into the refit's TrackingParticle input, the same
-    // mix:MergedTrackTruth the row map covers.
+    // The sidecar stores a bare key into the TrackingParticle collection the map covers.
     const auto tpRowMapHandle = iEvent.getHandle(tpRowMapToken_);
     const edm::ValueMap<int>* tpRowMap = tpRowMapHandle.isValid() ? tpRowMapHandle.product() : nullptr;
     const edm::ProductID tpId = tpRowMap ? l1tnano::tpProductOf(*tpRowMap) : edm::ProductID();
@@ -98,7 +73,6 @@ public:
           << " (spec RefitSidecarSpec.md §1 output-sync invariant).";
     }
 
-    // ---- EXTENSION table on the variant track table (extension=true, same name/length) ----
     std::vector<uint8_t> status, nCrossings, nAcceptedHits, nKFUpdates, layerHitMask, maxWindowMult, nOTClustersOwnedByMatchedTp,
         nITClustersOwnedByMatchedTp;
     std::vector<bool> refitPerformed, otCovOK, anyWindowTruncated;
@@ -127,7 +101,6 @@ public:
     logDetRatio.reserve(nTracks);
     compactWord.reserve(nTracks);
 
-    // ---- per-hit LINK table (one row per crossing across all tracks) ----
     std::vector<int32_t> hitTrackIdx;
     std::vector<uint8_t> hitLayer;
     std::vector<uint32_t> hitDetId;
@@ -258,7 +231,6 @@ public:
     const size_t nHitRows = hitTrackIdx.size();
     if (!slim_) {
 
-    // per-hit LINK table (standalone, not an extension)
     auto hitTable = std::make_unique<nanoaod::FlatTable>(nHitRows, hitTableName_, false, false);
     if (!trackTableName_.empty())
       hitTable->addColumn<int32_t>(
@@ -367,7 +339,6 @@ public:
     if (trackTableName_.empty())
       return;
 
-    // EXTENSION table on the variant track table (extension=true -> merged by name)
     auto trkTable = std::make_unique<nanoaod::FlatTable>(nTracks, trackTableName_, false, true);
     trkTable->addColumn<uint8_t>("spixStatus", status, "packed refit status (bit0 refitPerformed, bit1 otCovOK, bit2 RETIRED, bit3 anyWindowTruncated)");
     trkTable->addColumn<bool>("spixRefitPerformed", refitPerformed, "refit performed (else passthrough copy of input track)");
@@ -449,11 +420,10 @@ public:
     desc.add<edm::InputTag>("clusterTable", edm::InputTag(""))
         ->setComment("the clusterTableName table product (its tpIdx gives selTpIdx); empty = no selTpIdx column");
     desc.add<bool>("closurePrecision", false)
-        ->setComment("TEST ONLY (refit v3 closure): every column at full float precision");
+        ->setComment("store every column at full float precision (test only)");
     desc.add<std::string>("form", "full")
-        ->setComment("full | slim: a quantization scenario's slim track set has no hit table, no TRUTH-ONLY "
-                     "cluster-majority match, and the ten hit aggregates as track columns");
-    desc.add<bool>("rangeFlagColumns", false)->setComment("full form of a quantized scenario: the range-flag columns");
+        ->setComment("full or slim: the slim form has no hit table and no truth match, and stores the hit aggregates as track columns");
+    desc.add<bool>("rangeFlagColumns", false)->setComment("add the range-flag columns to the hit table");
     descriptions.addWithDefaultLabel(desc);
   }
 

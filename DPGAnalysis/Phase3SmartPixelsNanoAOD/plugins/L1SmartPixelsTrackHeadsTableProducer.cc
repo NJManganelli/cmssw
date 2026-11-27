@@ -1,26 +1,6 @@
-// Per-track track-quality heads (conifer BDTs) as an extension table on a track table: N named heads, each
-// with one single-output model per window, read from JSON files named in the configuration (joint-head models
-// swap in by configuration). The features are computed from the nano tables' STORED values (mantissa reduction
-// included), so they equal the ones the models were trained on, bit for bit in float32
-// (the tagger's heads specification, SPEC.md of the heads export):
-//
-//   collection "OT"           features 1-13 from the OT track table (otTables), one window "all"
-//   collection "SmartPixels"  features 1-38: 1-13 from the OT track the refit started from (row aligned), 14-31
-//                             from the SmartPixels track table (spTables), 32-38 aggregated over the track's
-//                             accepted rows of the refit hit table (hitTable); windows "prompt" (|d0| <= dPromptMax,
-//                             d0 the SmartPixels track's) and "displaced"
-//
-// A feature that is missing or not finite is -999 (the models' missing value); a refit column <= -998 too.
-//
-// Inputs 25-27 (the chi2-increment totals) have two definitions (inputDefinition): "stored", the refit's own totals
-// (spixChi2Inc*Tot, the CMSSW-trained reference models); "hitsum", the float sum left to right in visit order of the
-// per-hit increments as the refit-hit table stores them, with input 28 (spixChi2ITAtOT) -999 (the per-quantization-
-// scenario models, trained on the Python replay with that definition). Inputs 32-38 and the hitsum totals come from
-// the refit-hit table (aggregates "hitTable") or from the ten columns a slim track set stores ("trackColumns",
-// SmartPixelsHitAggregates.h, the same values). modelManifest (the models' MANIFEST.json) is checked: each model's
-// md5 and its input definition.
-// Output, per head: the margin (init_predict + the trees' leaf values), or 1 / (1 + exp(-margin)) for a head
-// whose output is "probability" (clean).
+// Extension table with the outputs of the track-quality BDTs (conifer), one column per configured head.
+// The model inputs are computed from the stored values of the track and refit-hit tables;
+// a missing or non-finite input is -999.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/Framework/interface/global/EDProducer.h"
@@ -53,7 +33,6 @@ namespace {
   constexpr float kMissing = -999.f;
   constexpr unsigned kOTFeatures = 13, kSPFeatures = 38;
 
-  // the columns of one logical table, spread over its main table and its extensions
   class TableView {
   public:
     void add(const nanoaod::FlatTable& t) {
@@ -63,13 +42,12 @@ namespace {
       tables_.push_back(&t);
     }
     size_t rows() const { return tables_.empty() ? 0 : tables_.front()->nRows(); }
-    // a column as doubles (the stored value, converted exactly)
     std::vector<double> column(const std::string& name) const {
       for (const auto* t : tables_) {
         const int c = t->columnIndex(name);
         if (c < 0)
           continue;
-        // the allowlist guard: a head reads only the inputs it names, and never a truth column
+        // a model input must never be a truth column
         if (t->columnDoc(c).find("TRUTH") != std::string::npos)
           throw cms::Exception("L1SmartPixelsTrackHeads")
               << "column " << t->name() << "_" << name << " is titled as truth; a head input must not be";
@@ -123,7 +101,7 @@ namespace {
   float refitColumn(double x) { return (std::isfinite(x) && x > -998.) ? static_cast<float>(x) : kMissing; }
   double inv(double x) { return 1.0 / std::max(x, 1e-3); }
 
-  // zero bits strictly between the lowest and the highest set bit of the lowest 7 bits (trkquality.nlaymiss_interior)
+  // zero bits strictly between the lowest and the highest set bit of the lowest 7 bits
   int nmissInterior(int64_t hitPattern) {
     if (hitPattern <= 0)
       return 0;
@@ -133,7 +111,7 @@ namespace {
       ++first;
     while (last >= 0 && !((hitPattern >> last) & 1))
       --last;
-    if (first == width)  // no bit set among the lowest 7: the reference's argmax gives the full range
+    if (first == width)  // no bit set among the lowest 7: counted as all missing
       return width;
     int n = 0;
     for (int b = first; b <= last; ++b)
@@ -146,9 +124,8 @@ namespace {
       return path;
     return edm::FileInPath(path).fullPath();
   }
-  // The reduced cumulative start-radius head (eval_refitq/spixbits/start_radius_q.py, displacement.threshold_inputs and
-  // start_quantiles): P(the track's particle was produced beyond R) at the fixed thresholds and at the track's own
-  // crossing radii of the active surfaces, read at its 16 / 50 / 84 % points in ln R.
+  // Start-radius model: P(particle produced beyond R) at fixed radii and at the track's crossing radii of the
+  // active surfaces, read at three quantiles in ln R.
   struct StartRadius {
     std::unique_ptr<conifer::BDT<float, float>> bdt;
     std::vector<double> fixed, quantiles, rBarrel, zDisc;
@@ -184,7 +161,7 @@ namespace {
         active[k] = mask.at(k) == 'A';
       bdt = std::make_unique<conifer::BDT<float, float>>(file);
     }
-    // displacement.crossings: the crossing radii of the active surfaces, ascending, NaN-padded to nSlots
+    // crossing radii of the active surfaces, ascending, NaN-padded to nSlots
     std::vector<double> crossings(double tanl, double z0) const {
       std::vector<double> r;
       for (int k = 0; k < 4; ++k) {
@@ -219,13 +196,13 @@ namespace {
         }
         x[46] = static_cast<float>(std::log(R[t]));
         x[47] = static_cast<float>(inside);
-        x[48] = static_cast<float>(inside);  // no per-surface inputs: no accepted hit is known
+        x[48] = static_cast<float>(inside);
         x[49] = 0.f;
         x[50] = 0.f;
         const double m = bdt->decision_function(x).at(0);
         S[t] = 1. / (1. + std::exp(-m));
       }
-      // start_quantiles: the curve made to fall (running minimum), ending at 0 at R_MAX, read linearly in ln R
+      // the curve is made monotonic (running minimum), ends at 0 at rMax and is read linearly in ln R
       const size_t T = R.size();
       std::vector<double> lnR(T + 1), F(T + 1);
       double run = std::numeric_limits<double>::infinity();
@@ -373,7 +350,6 @@ public:
     const size_t n = ot.rows();
     std::vector<std::vector<float>> X(n);
 
-    // 1-13: the OT track
     {
       const auto pt = ot.column("pt"), tanL = ot.column("tanL"), eta = ot.column("eta"), nStubs = ot.column("nStubs"),
                  hp = ot.column("hitPattern"), cxy = ot.column("chi2XYRed"), cz = ot.column("chi2ZRed"),
@@ -414,7 +390,6 @@ public:
       for (const auto* c : kRefit)
         refit.push_back(sp.column(c));
       const bool hitsum = definition_ == "hitsum";
-      // the slim set's ten columns: the hitsum totals and the seven aggregates
       std::vector<std::vector<double>> agg(10);
       if (aggregates_ == "trackColumns") {
         static const char* const kAgg[] = {"spixChi2IncXTotHitSum", "spixChi2IncYTotHitSum", "spixChi2IncAlphaTotHitSum",
@@ -434,7 +409,7 @@ public:
         for (const auto& c : refit)
           x.push_back(refitColumn(c[i]));
         if (hitsum)
-          x[27] = kMissing;  // the replay-trained models never saw spixChi2ITAtOT (the decision of 2026-11-20)
+          x[27] = kMissing;  // these models were trained without spixChi2ITAtOT
         window[i] = std::abs(rd0[i]) <= dPromptMax_ ? "prompt" : "displaced";
       }
       if (aggregates_ == "trackColumns") {
@@ -445,7 +420,6 @@ public:
             X[i].push_back(featureValue(agg[k][i]));
         }
       } else {
-        // 32-38: the track's accepted refit hits
         TableView hits;
         hits.add(iEvent.get(hitToken_));
         const auto trk = hits.column("trackIdx"), acc = hits.column("hitAccepted"), hasA = hits.column("hasAlpha"),
@@ -471,7 +445,7 @@ public:
           sumPos[t] += c2x[h] + c2y[h];
           sumWm[t] += wm[h];
           const double a = hasA[h] > 0 ? std::abs(pa[h]) : 0.;
-          // the largest and the largest after removing ONE occurrence of the maximum
+          // the largest, and the largest after removing one occurrence of the maximum
           if (nPull[t] == 0 || a > max1[t]) {
             max2[t] = nPull[t] == 0 ? 0. : max1[t];
             max1[t] = a;
@@ -571,12 +545,11 @@ public:
     desc.add<edm::InputTag>("hitTable", edm::InputTag(""))->setComment("the refit hit table (SmartPixels only)");
     desc.add<double>("dPromptMax", 0.02)->setComment("|d0| [cm] up to which a SmartPixels track is prompt");
     desc.addVPSet("heads", head, {});
-    desc.add<bool>("writeFeatures", false)->setComment("TEST ONLY: also write the model inputs (parity checks)");
+    desc.add<bool>("writeFeatures", false)->setComment("also write the model inputs (test only)");
     desc.add<std::string>("aggregates", "hitTable")
         ->setComment("hitTable (inputs 32-38 from the refit-hit table) | trackColumns (a slim track set's columns)");
     desc.add<std::string>("inputDefinition", "stored")
-        ->setComment("stored (inputs 25-27 the refit's totals) | hitsum (their sum of the stored per-hit increments, "
-                     "input 28 -999: the per-quantization-scenario models)");
+        ->setComment("stored (the refit's chi2 totals) | hitsum (the sums of the stored per-hit increments)");
     edm::ParameterSetDescription sr;
     sr.add<std::string>("file", "")->setComment("the reduced start-radius model (conifer JSON); empty: none");
     sr.add<std::string>("manifestKey", "");

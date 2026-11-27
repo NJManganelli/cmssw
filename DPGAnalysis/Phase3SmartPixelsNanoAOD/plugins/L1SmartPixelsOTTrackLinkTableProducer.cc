@@ -1,21 +1,5 @@
-// Extension table on a SmartPixels track table: l1TrackIdx, the row of the OT
-// track (in otTrackTableName, whose source collection is `otTracks`) each
-// SmartPixels track was built from. Read from the per-track OT-track links the
-// L1SmartPixelsTrackProducer puts next to its tracks (same InputTag, type
-// std::vector<TTTrackRef>), so the link is explicit rather than inferred from
-// the producer's current 1:1 ordering.
-//
-//   >= 0  row in otTrackTableName
-//     -1  the track was not built from an OT track (e.g. a future joint IT+OT seeding producer)
-//     -2  the otTracks product is unavailable in this event
-//
-// A link into any other collection than otTracks is a configuration error
-// (the OT track table would not describe those tracks) and throws.
-//
-// With otTruthTable (the OT track table's truth extension, L1TrackTruthTableProducer), the OT track's
-// matched-TP truth is copied onto the SmartPixels track ("otlink": the SmartPixels track takes its OT
-// track's TP), column by column and bit for bit: ot<Column> (otTp_pt, otTpIdx, otGenuine, ...). A track
-// without an OT link gets the OT table's unmatched defaults.
+// Extension of a SmartPixels track table: the index of the OT track each track was built from
+// (-1: not built from an OT track, -2: OT track product unavailable) and, optionally, that OT track's truth columns.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/Framework/interface/global/EDProducer.h"
@@ -34,7 +18,7 @@
 #include <vector>
 
 namespace {
-  // the OT truth columns copied onto the SmartPixels track, with the OT producer's unmatched default
+  // OT truth columns copied onto the SmartPixels track, with the unmatched defaults of L1TrackTruthTableProducer
   struct TruthColumn {
     const char* name;
     nanoaod::FlatTable::ColumnType type;
@@ -110,8 +94,6 @@ public:
     iEvent.put(std::move(table));
   }
 
-  // The OT truth columns at each SmartPixels track's OT row, copied without conversion (the stored values,
-  // mantissa reduction included).
   void addOTTruth(nanoaod::FlatTable& table, const nanoaod::FlatTable& ot, const std::vector<int32_t>& idx) const {
     if (ot.name() != otTrackTableName_)
       throw cms::Exception("SmartPixelsOTTruthTable")
