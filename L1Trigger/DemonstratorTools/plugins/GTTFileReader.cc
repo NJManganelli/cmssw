@@ -133,9 +133,7 @@ void GTTFileReader::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
       for (auto& trackword : iTracks) {
         if (!trackword.getValidWord())
           continue;
-        // LOCAL WORKAROUND for cms-sw/cmssw#51503: the word-based TTTrack ctor was
-        // removed upstream without updating this demonstrator reader; the track word
-        // is copied wholesale below, so a default-constructed track is equivalent here.
+        // The track word is copied wholesale below, so a default-constructed track is sufficient.
         L1Track track;
         //retrieve the eta (first) and phi (second) sectors for GTT, encoded in an std::pair
         auto sectors = (l1t::demo::codecs::sectorsEtaPhiFromGTTLinkID(i));
