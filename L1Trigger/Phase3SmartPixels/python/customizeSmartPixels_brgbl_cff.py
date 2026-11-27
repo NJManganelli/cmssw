@@ -39,7 +39,7 @@ def brgblSets(process):
 
 
 def brgblHasPayload(detector, quant, angleScenario="both-angles", payloadManifests=None):
-    return (detector, quant, angleScenario) in BRGBL_PAYLOADS or (detector, quant) in (payloadManifests or {})
+    return (detector, quant, angleScenario) in BRGBL_PAYLOADS or f"{detector}:{quant}" in (payloadManifests or {})
 
 
 def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=("notruncfloat",),
@@ -47,7 +47,7 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=("n
                         mvaAbsent=(), expectedOTFitParameters=5, testPayloads=False):
     """Adds the BR-GBL producers of every (detector, quantization) scenario pair; idempotent per pair.
 
-    payloadManifests: {(detector, quant): manifest} overriding BRGBL_PAYLOADS. A trunc scenario without its own payload
+    payloadManifests: {"<det>:<quant>": manifest} overriding BRGBL_PAYLOADS. A trunc scenario without its own payload
     runs on the notruncfloat payload only with testPayloads=True. mvaAbsent: "<det>:<quant>" entries whose MVA producer
     writes empty records (no model for that track set)."""
     if angleScenario not in BRGBL_ANGLE_SCENARIOS:
@@ -62,7 +62,10 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=("n
         raise ValueError(f"BR-GBL: the prompt OT tracks are fitted with Hnpar={tracklet.Hnpar.value()}, "
                          f"{expectedOTFitParameters} expected")
     payloads = dict(BRGBL_PAYLOADS)
-    payloads.update({(d, q, angleScenario): m for (d, q), m in (payloadManifests or {}).items()})
+    for key, manifest in (payloadManifests or {}).items():
+        if not isinstance(key, str) or key.count(":") != 1:
+            raise ValueError(f"BR-GBL: payloadManifests key {key!r} is not '<det>:<quant>'")
+        payloads[tuple(key.split(":")) + (angleScenario,)] = manifest
     unknown = [e for e in mvaAbsent if tuple(e.split(":")) not in
                {(d, q) for d in detectorScenarios for q in quantScenarios}]
     if unknown:
