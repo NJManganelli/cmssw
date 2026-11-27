@@ -23,4 +23,21 @@
     <version ClassVersion="4" checksum="591261244"/>
   </class>
   <class name="edm::Wrapper<smartpixels::SmartPixelsRefitSidecar>"/>
+  <class name="smartpixels::BRGBLSurfaceInfo" ClassVersion="3">
+    <version ClassVersion="3" checksum="516614566"/>
+  </class>
+  <class name="smartpixels::BRGBLTrackInfo" ClassVersion="3">
+    <version ClassVersion="3" checksum="792522562"/>
+  </class>
+  <class name="std::vector<smartpixels::BRGBLSurfaceInfo>"/>
+  <class name="std::vector<smartpixels::BRGBLTrackInfo>"/>
+  <class name="smartpixels::BRGBLSidecar" ClassVersion="3">
+    <version ClassVersion="3" checksum="3328350986"/>
+  </class>
+  <class name="edm::Wrapper<smartpixels::BRGBLSidecar>"/>
+  <class name="smartpixels::BRGBLTrackMVA" ClassVersion="3">
+    <version ClassVersion="3" checksum="2684378493"/>
+  </class>
+  <class name="std::vector<smartpixels::BRGBLTrackMVA>"/>
+  <class name="edm::Wrapper<std::vector<smartpixels::BRGBLTrackMVA>>"/>
 </lcgdict>
