@@ -1,23 +1,19 @@
 import FWCore.ParameterSet.Config as cms
 
-# SmartPixels rec hits: IT pixel rec hits + the sensor angle estimate, produced
-# ONCE so the refit and every nano table read the same object. See the plugin
-# header for why the angle is helix-propagated rather than taken at the parent
-# production vertex.
+# Inner-tracker pixel rec hits with the SmartPixels sensor angle estimate.
 smartPixelsRecHits = cms.EDProducer(
     "SmartPixelsRecHitProducer",
     pixelRecHits=cms.InputTag("spixPixelRecHits"),
     pixelDigiSimLink=cms.InputTag("simSiPixelDigis", "Pixel"),
     trackingParticles=cms.InputTag("mix", "MergedTrackTruth"),
     maxLayer=cms.uint32(4),
-    discScope=cms.string("sp"),  # disc clusters: none | sp (ID1-ID4) | tfpx | all; payload gives them no angle
+    discScope=cms.string("sp"),  # disc clusters given rec hits: none, sp (ID1-ID4), tfpx or all
     clusterMergeFrac=cms.double(0.1),
-    angleSet=cms.string(""),   # REQUIRED: PixelAV angle-response payload
-    noiseSet=cms.string(""),   # noise-angle inverse CDF; empty = unlinked clusters get NO
-                               # angle, which makes "has an angle" a truth proxy
-    angleSource=cms.string("payload"),  # "emu": SmartPixels-output emulator (see the plugin header)
+    angleSet=cms.string(""),   # required: angle-response payload file
+    noiseSet=cms.string(""),   # noise-angle inverse CDF; if empty, clusters without a truth link get no angle
+    angleSource=cms.string("payload"),  # "payload" or "emu" (the SmartPixels-output emulator)
     pixelDigis=cms.InputTag("simSiPixelDigis", "Pixel"),
-    # emu only (customizeSmartPixels_cff.SPIX_EMU_ANGLE_SOURCE fills the files)
+    # the emu* parameters are used only when angleSource is "emu"
     emuBarrelModel=cms.string(""),
     emuDiscModel=cms.string(""),
     emuBarrelA1=cms.string(""),

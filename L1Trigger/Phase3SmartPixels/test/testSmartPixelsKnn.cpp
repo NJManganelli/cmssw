@@ -1,5 +1,4 @@
-// Exactness of smartpixels::KnnTree: same neighbours, same (d2, index) order as brute force,
-// including exact ties (duplicated points) and a low-dimensional lattice.
+// KnnTree returns the same neighbours in the same order as a brute-force search, including exact ties.
 #include "catch2/catch_all.hpp"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsKnn.h"
 

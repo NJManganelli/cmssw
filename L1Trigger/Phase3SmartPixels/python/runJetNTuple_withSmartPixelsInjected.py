@@ -8,33 +8,32 @@ import glob
 
 options = VarParsing.VarParsing('analysis')
 options.register ('emulatorMode',
-                  'correctionlibRegression', # default value
+                  'correctionlibRegression',
                   VarParsing.VarParsing.multiplicity.singleton,
                   VarParsing.VarParsing.varType.string,
                   "SmartPixels mode: (passthrough, passthroughFloat, passthroughHW, trackingParticleTruth, correctionlibRegression)")
 options.register ('activeSP',
-                  '0000', # default value
+                  '0000',
                   VarParsing.VarParsing.multiplicity.singleton,
                   VarParsing.VarParsing.varType.string,
                   "Active layers as 4 digit code from innermost to outermost layer: '0000', ..., '0101', ..., '1111'")
 options.register ('noGTT',
-                  False, # default value
+                  False,
                   VarParsing.VarParsing.multiplicity.singleton,
                   VarParsing.VarParsing.varType.bool,
                   "Disable passing SmartPixels tracks to Global Track Trigger")
 options.register ('noGMT',
-                  False, # default value
+                  False,
                   VarParsing.VarParsing.multiplicity.singleton,
                   VarParsing.VarParsing.varType.bool,
                   "Disable passing SmartPixels tracks to Global Muon Trigger")
 options.register ('noCLX',
-                  False, # default value
+                  False,
                   VarParsing.VarParsing.multiplicity.singleton,
                   VarParsing.VarParsing.varType.bool,
                   "Disable passing SmartPixels tracks to Correlator Layer 1 and 2")
 options.parseArguments()
 
-# Smart Pixels configurations
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import smartPixelsVariantLabels, PASSTHROUGH_MODES
 if options.emulatorMode.lower() == "correctionlibtptoysmear":
     raise NotImplementedError("correctionlibTPToySmear not yet supported in this configuration, is it available in the l1tSmartPixelsTrackProducer?")
@@ -88,7 +87,7 @@ from RecoMET.METProducers.pfMet_cfi import pfMet
 from Configuration.AlCa.GlobalTag import GlobalTag
 process.GlobalTag = GlobalTag(process.GlobalTag, '141X_mcRun4_realistic_v3', '')
 
-# NOTE: we need this to avoid saving the stubs
+# avoids saving the stubs
 process.l1tTrackSelectionProducer.processSimulatedTracks = False
 
 from L1Trigger.L1CaloTrigger.l1tPhase2L1CaloEGammaEmulator_cfi import l1tPhase2L1CaloEGammaEmulator
@@ -106,7 +105,6 @@ process.extraPFStuff = cms.Task(
 
 
 def addJetNTuple(trktype = "extended", nparam = 5, tagged = True):
-    # create new jet tupler
     jetColl = "l1tSC4PFL1PuppiExtendedEmulator"
     jetCollCorr = "l1tSC4PFL1PuppiExtendedEmulator"
     if trktype == "baseline":
@@ -135,12 +133,10 @@ def addJetNTuple(trktype = "extended", nparam = 5, tagged = True):
     outName = "jetTuple_v2p1_"+trktype+"_"+str(nparam)+"_"+spixpostfix + ".root"
     process.TFileService = cms.Service("TFileService", fileName = cms.string(outName))
 
-# to check available tags:
 process.p = cms.Path()
 process.p.associate(process.extraPFStuff)
 process.p.associate(process.L1TPFJetsExtendedTask)
 process.p.associate(process.L1TBJetsTask)
-#process.p.associate(process.l1tSC4NGJetTask)
 process.TFileService = cms.Service("TFileService", fileName = cms.string("jetTuple.root"))
 
 def addNNPuppiTaus():
@@ -164,13 +160,12 @@ def addMultitagging(trktype = "extended"):
     process.l1tSC4NGJetProducer.l1tSC4NGJetModelPath = cms.string(l1tSC4NGJetModelPath_so.replace(".so", ""))
     process.extraPFStuff.add(process.l1tSC4NGJetProducer)
 
-def addBtagging(jetColl): #extended TRK
+def addBtagging(jetColl):
     process.load("L1Trigger.Phase2L1ParticleFlow.L1BJetProducer_cff")
     process.l1tBJetProducerPuppiCorrectedEmulator.jets = cms.InputTag(jetColl)
     process.l1tBJetProducerPuppiCorrectedEmulator.maxJets = cms.int32(500)
     process.l1tBJetProducerPuppiCorrectedEmulator.useRawPt = cms.bool(True)
     process.extraPFStuff.add(process.L1TBJetsTask)
-    #process.l1pfjetTable.jets.scPuppiBJet = cms.InputTag('l1tBJetProducerPuppiCorrectedEmulator')  
 
 def addGenJetFlavourTable():
     process.load("PhysicsTools.JetMCAlgos.AK4PFJetsMCFlavourInfos_cfi")
@@ -198,11 +193,9 @@ if True:
     if False:
         open("debug_dump_runJetNTuple.py", "w").write(process.dumpPython())
 
-# from FastPUPPI.NtupleProducer.SmartPixelsCustomize_cff import referenceSmartPixelsTrackProducer
-# process = referenceSmartPixelsTrackProducer(process)
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import injectSmartPixelsTrackProducer
 process = injectSmartPixelsTrackProducer(process,
-                                         # Only matters if addAssociation is on, which creates new SmartPixels producers; we only reference embedded collections here
+                                         # unused when addAssociation is False
                                          smartPixelsEmulatorMode=None,
                                          addAssociation=False,
                                          l1tSmartPixelsTrackProducerLabel=spixfourparam,

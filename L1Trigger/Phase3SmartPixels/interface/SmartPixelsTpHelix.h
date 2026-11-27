@@ -1,15 +1,8 @@
 #ifndef L1Trigger_Phase3SmartPixels_SmartPixelsTpHelix_h
 #define L1Trigger_Phase3SmartPixels_SmartPixelsTpHelix_h
 
-// Pure helix of a TrackingParticle from its production state in a uniform field along
-// z (bz at the origin, as SmartPixelsRecHitProducer's truth angle), and its crossing
-// with a module mid-plane.
-//
-// helixPlaneCrossing is the "hx" truth of the cluster ntuple (hxDist, hxLocalX/Y, ...),
-// and hxDist < 1 cm is what makes a TP-linked cluster's truth angle trustworthy for the
-// emulator's class T: delta rays that Geant4 did not save inherit their parent's
-// trackId, and a looper's second pass keeps the TP of the first, so their helix misses
-// the hit by centimetres and its direction there is not the cluster's.
+// Helix of a TrackingParticle from its production state in a uniform field along z,
+// and its crossing with a module mid-plane.
 
 #include "DataFormats/GeometrySurface/interface/Plane.h"
 #include "DataFormats/GeometryVector/interface/GlobalPoint.h"
@@ -22,7 +15,7 @@
 
 namespace smartpixels {
 
-  // s = TRANSVERSE arc length from the production vertex [cm]
+  // s is the transverse arc length from the production vertex [cm]
   struct TpHelix {
     bool curved = false;
     double R = 0, sgn = 0, cx = 0, cy = 0, th0 = 0;
@@ -65,10 +58,9 @@ namespace smartpixels {
     double dist = std::numeric_limits<double>::infinity();  // |crossing - hit| [cm]
   };
 
-  // Crossings of the helix with the module mid-plane over s in [0, min(2 turns, 300 cm)],
-  // found by a scan in steps of `step` plus bisection; returns the one nearest `hit`.
-  // stopBelow > 0 returns at the first crossing closer than it (enough to decide
-  // dist < stopBelow; nRoots and dist are then those of the scan so far).
+  // Crossings over s in [0, min(2 turns, 300 cm)] by a scan in steps of `step` plus bisection;
+  // returns the one nearest `hit`. stopBelow > 0 returns at the first crossing closer than it;
+  // nRoots and dist are then those of the scan so far.
   inline HelixCrossing helixPlaneCrossing(
       const TpHelix& hx, const Plane& surf, const GlobalPoint& hit, double step, double stopBelow = -1.) {
     const GlobalPoint mc = surf.position();

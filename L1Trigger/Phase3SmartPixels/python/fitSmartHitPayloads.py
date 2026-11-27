@@ -1,51 +1,6 @@
-"""Offline fit: SmartPixelsPayloadAnalyzer ntuple -> smarthit_true/_fake correctionlib JSONs.
+"""Fit the smarthit_true and smarthit_fake correctionlib payloads from the SmartPixelsPayloadAnalyzer ntuple.
 
-Reads the per-crossing ntuple written by SmartPixelsPayloadAnalyzer and derives,
-per (TBPX layer, |eta| bin), the v0 "smarthit_true" and
-"smarthit_fake" payloads used by the Tier-2 seedlessRefit producer
-(Phase 2).
-
-"smarthit_true" (per layer, |eta|):
-  - eff            : true-hit efficiency = P(>=1 class-0 digi in window | TP-matched crossing)
-  - res_x_sigma    : robust position residual width in local x [cm] (class-0 digis)
-  - res_y_sigma    : robust position residual width in local y [cm] (class-0 digis)
-  - ang_alpha_sigma: robust width of (parent cotAlpha - track cotAlpha) [class-0]
-  - ang_beta_sigma : robust width of (parent cotBeta  - track cotBeta ) [class-0]
-
-"smarthit_fake" (per layer, |eta|):
-  - mult_otherTP   : mean number of class-1 (other-TP) digis per window
-  - mult_noise     : mean number of class-2 (noise) digis per window
-  - ang_alpha_width: robust width of the inclusive class-1/2 cotAlpha distribution
-  - ang_beta_width : robust width of the inclusive class-1/2 cotBeta distribution
-  - noise_cotAlpha : per-layer inverse CDF (layer, quantile) of the inclusive
-  - noise_cotBeta    wrong-hit cotAlpha/cotBeta population, consumed by the
-                     seedlessRefit producer to draw angles for no-link (noise)
-                     digis: cot = F^-1(layer, u), u ~ U(0,1)
-
-True noise digis carry no simlink and hence no measurable parent angle, so the
-noise inverse CDFs use the inclusive in-window wrong-hit population (class-1,
-plus any class-2 with a valid parent) as the stand-in: a noise cluster's
-reconstructed angle should look like "some random in-detector cluster's angle".
-The producer draws alpha and beta with independent uniforms (correlation
-neglected, v1). Layers with too few entries fall back to the pooled all-layer
-distribution; if the pool itself is empty the noise corrections are NOT written
-and the producer falls back to position-only noise digis (its designed default).
-
-Robust sigma = (q84 - q16)/2 (v0). Double-Gaussian core+tail is the documented
-upgrade path. Angle residuals use the parent's ORIGIN-momentum local angle
-(origin-momentum approximation, matching the analyzer).
-
-Provenance (input file, tree, crossings/events, git rev, timestamp, optional
---sample/--provenance free text) is recorded in the CorrectionSet description
-and every correction description, per the payload-provenance requirement in
-doc/PixelAVAngleResponseSpec.md.
-
-Run (cmsenv):
-  python3 L1Trigger/Phase3SmartPixels/python/fitSmartHitPayloads.py \
-      --in_file payload_ntuple.root \
-      --out_true smarthit_true_v0.json \
-      --out_fake smarthit_fake_v0.json \
-      --sample RelValTTbar_D121_noPU --version 1
+Usage: python3 fitSmartHitPayloads.py --in_file payload_ntuple.root --out_true smarthit_true_v0.json --out_fake smarthit_fake_v0.json
 """
 import argparse
 import datetime
@@ -56,7 +11,7 @@ import uproot
 import correctionlib
 import correctionlib.schemav2 as cs
 
-# |eta| binning shared by both stacks (barrel coverage; clamp at the ends).
+# |eta| binning shared by both payloads
 ABS_ETA_EDGES = [0.0, 0.3, 0.6, 0.9, 1.2, 1.6, 2.4]
 
 
@@ -89,13 +44,7 @@ def _git_rev():
 
 
 def _inverse_cdf_binning(values, n_quantile_bins, name="quantile"):
-    """Step-function inverse CDF as a Binning over the uniform quantile u in [0,1].
-
-    content[i] = empirical quantile of `values` at the i-th bin midpoint, so
-    evaluate(u ~ U(0,1)) reproduces the empirical distribution to a resolution
-    of 1/n_quantile_bins. Content is non-decreasing by construction; clamp flow
-    covers u == 0 and u == 1 exactly.
-    """
+    """Step-function inverse CDF as a Binning over the uniform quantile u in [0, 1]."""
     v = np.asarray(values, dtype=float)
     v = v[np.isfinite(v)]
     edges = np.linspace(0.0, 1.0, n_quantile_bins + 1)
@@ -153,9 +102,6 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
     eta_hi = np.array(ABS_ETA_EDGES[1:])
     nbins = len(eta_lo)
 
-    # ---- provenance: recorded in the CorrectionSet description and every
-    # correction description (payload-provenance requirement, see
-    # doc/PixelAVAngleResponseSpec.md section 6) ----
     n_events = int(np.unique(arr["event"]).size)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     provenance = (
@@ -172,13 +118,10 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
     def _desc(desc):
         return f"{desc} | {provenance}"
 
-    # per-(layer, eta-bin) accumulators
     A = {l: {"eff": [0.0] * nbins, "rx": [0.0] * nbins, "ry": [0.0] * nbins,
              "aa": [0.0] * nbins, "ab": [0.0] * nbins} for l in layers}
     B = {l: {"mo": [0.0] * nbins, "mn": [0.0] * nbins,
              "aa": [0.0] * nbins, "ab": [0.0] * nbins} for l in layers}
-    # per-layer inclusive wrong-hit angle pools (eta-inclusive) for the
-    # smarthit_noise_* inverse CDFs
     noise_a = {l: [] for l in layers}
     noise_b = {l: [] for l in layers}
 
@@ -199,7 +142,6 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
                 trkA = arr["trk_cotAlpha"][i]
                 trkB = arr["trk_cotBeta"][i]
                 matched = arr["trk_tpMatched"][i] == 1
-                # smarthit_true: efficiency + true-hit residuals (class-0)
                 m0 = cls == 0
                 if matched:
                     n_matched += 1
@@ -212,7 +154,6 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
                         good = pA > -900
                         ang_a_true.extend((pA[good] - trkA).tolist())
                         ang_b_true.extend((pB[good] - trkB).tolist())
-                # smarthit_fake: window multiplicity + inclusive fake-angle spread
                 m1 = cls == 1
                 m2 = cls == 2
                 mult_o.append(int(np.count_nonzero(m1)))
@@ -241,7 +182,6 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
                  round(eff, 3), round(A[l]["rx"][b], 5), round(B[l]["mo"][b], 2),
                  round(B[l]["mn"][b], 2)))
 
-    # ---- smarthit_true correctionlib set ----
     def stackA_corr(key, desc, per_layer_key):
         return cs.Correction(
             name=key, version=version, description=_desc(desc),
@@ -279,10 +219,6 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
         stackB_corr("smarthit_fake_ang_beta_width", "inclusive fake cotBeta robust width", "ab"),
     ]
 
-    # ---- smarthit_noise_* inverse CDFs (consumed by the seedlessRefit producer
-    # for no-link digis: cot = F^-1(layer, u), u ~ U(0,1), independent draws
-    # for alpha and beta). Stand-in population: inclusive in-window wrong-hit
-    # parent angles (see module docstring). ----
     kMinNoiseEntries = 10
     pooled_a = [x for l in layers for x in noise_a[l]]
     pooled_b = [x for l in layers for x in noise_b[l]]
@@ -331,7 +267,6 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
         fo.write(cset_fake.model_dump_json(exclude_unset=True))
     print(f"Wrote {out_true} and {out_fake}")
 
-    # ---- validation: reload via correctionlib and evaluate a few points ----
     tset = correctionlib.CorrectionSet.from_file(out_true)
     fset = correctionlib.CorrectionSet.from_file(out_fake)
     test_layer = layers[0]
@@ -345,8 +280,7 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
             na = fset["smarthit_noise_cotAlpha"].evaluate(test_layer, u)
             nb = fset["smarthit_noise_cotBeta"].evaluate(test_layer, u)
             print(f"  noise draw layer={test_layer} u={u}: cotAlpha={na:.3f} cotBeta={nb:.3f}")
-        # an inverse CDF must be non-decreasing in u, for every layer and the default
-        probe_layers = layers + [max(layers) + 1]  # +1 exercises the Category default
+        probe_layers = layers + [max(layers) + 1]  # one unknown layer exercises the Category default
         for nm in ("smarthit_noise_cotAlpha", "smarthit_noise_cotBeta"):
             for l in probe_layers:
                 vals = [fset[nm].evaluate(int(l), float(u)) for u in np.linspace(0.0, 1.0, 101)]
@@ -354,7 +288,6 @@ def build_payloads(in_file, out_true, out_fake, tree="smartPixelsPayloadAnalyzer
                     raise RuntimeError(f"{nm} layer {l}: inverse CDF not monotone")
         print("  noise inverse-CDF monotonicity (all layers + default): OK")
 
-    # ---- summary table ----
     print("\nSummary (layer, |eta|, nCross, nMatched, eff, res_x_sigma[cm], mult_otherTP, mult_noise):")
     print(f"  {'lay':>3} {'|eta|':>9} {'nCr':>6} {'nMat':>6} {'eff':>6} {'resx':>8} {'multO':>6} {'multN':>6}")
     for r in summary_rows:

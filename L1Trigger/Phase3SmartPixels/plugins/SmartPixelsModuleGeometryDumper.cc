@@ -1,19 +1,5 @@
-// Writes the inner-tracker pixel module geometry to JSON, once, so offline
-// studies can project a track onto ANY module's plane -- including the
-// neighbours of the one a helix nominally crosses -- in that module's own local
-// frame, with the same transform the CMSSW producers use.
-//
-// FRAME CONVENTION, stated so no consumer has to guess one: each module stores
-// its origin and its three local unit axes AS GLOBAL VECTORS, obtained from
-// GeomDet::toGlobal itself, so for a local point (lx, ly, lz)
-//     global = origin + lx*ex + ly*ey + lz*ez
-// and a global direction d has local components (d.ex, d.ey, d.ez). That is
-// exactly GeomDet::toLocal, which is what both the helix projector
-// (Crossing::cotAlpha = lmom.x/lmom.z) and SmartPixelsRecHitProducer
-// (cotAlpha = plv.x/plv.z) apply -- so angles built from this file are
-// directly comparable to the nano's projected and cluster angles, tilted or
-// flipped modules included. No rotation-matrix row/column convention is
-// involved. ez is the plane normal. halfWidth is along ex, halfLength along ey.
+// Writes the inner-tracker pixel module geometry (origin and local unit axes as global vectors, bounds,
+// pitch, material) to JSON.
 #include "DataFormats/DetId/interface/DetId.h"
 #include "DataFormats/GeometrySurface/interface/Bounds.h"
 #include "DataFormats/GeometrySurface/interface/MediumProperties.h"
@@ -86,7 +72,7 @@ public:
       const GlobalVector ex = det->toGlobal(LocalVector(1., 0., 0.));
       const GlobalVector ey = det->toGlobal(LocalVector(0., 1., 0.));
       const GlobalVector ez = det->toGlobal(LocalVector(0., 0., 1.));
-      // a right-handed orthonormal frame is assumed downstream; check, do not trust
+      // the consumers assume a right-handed orthonormal frame
       worstOrtho = std::max({worstOrtho,
                              std::abs(static_cast<double>(ex.dot(ey))),
                              std::abs(static_cast<double>(ex.dot(ez))),
@@ -114,7 +100,6 @@ public:
       out << ", \"halfWidth\": " << 0.5 * b.width() << ", \"halfLength\": " << 0.5 * b.length()
           << ", \"thickness\": " << b.thickness() << ", \"pitchX\": " << pitch.first << ", \"pitchY\": " << pitch.second
           << ", \"nrows\": " << t.nrows() << ", \"ncolumns\": " << t.ncolumns();
-      // reconstruction material (x/X0 and xi at normal incidence), -1 when the geometry sets none
       const MediumProperties& mp = det->surface().mediumProperties();
       out << ", \"radLen\": " << (mp.isValid() ? mp.radLen() : -1.f) << ", \"xi\": " << (mp.isValid() ? mp.xi() : -1.f)
           << "}";

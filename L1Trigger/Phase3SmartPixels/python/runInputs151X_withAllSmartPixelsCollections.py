@@ -28,15 +28,10 @@ process.load('L1Trigger.L1THGCal.hgcalTriggerPrimitives_cff')
 
 process.source = cms.Source("PoolSource",
     fileNames = cms.untracked.vstring(inoptions.inputFiles
-        # 'file:/data/cerminar/Phase2Spring23DIGIRECOMiniAOD/DoubleElectron_FlatPt-1To100-gun/GEN-SIM-DIGI-RAW-MINIAOD/PU200_Trk1GeV_131X_mcRun4_realistic_v5-v1/c699a773-9875-40c9-83b7-5a3c27f90bfd.root',
-        # '/store/mc/Phase2Spring24DIGIRECOMiniAOD/TTToSemileptonic_TuneCP5_14TeV-powheg-pythia8/GEN-SIM-DIGI-RAW-MINIAOD/PU200_Trk1GeV_140X_mcRun4_realistic_v4-v2/120000/81899fbc-5012-47f0-b9eb-4665e13394c9.root',
 ),
 
     inputCommands = cms.untracked.vstring(
         'keep *',
-        # 'drop l1tPFJets_*_*_*',
-        # 'drop l1tPFTaus_*_*_*',
-        # 'drop l1tTrackerMuons_*_*_*',
         'drop *_hlt*_*_HLT',
         'drop triggerTriggerFilterObjectWithRefs_*_*_HLT'
     ),
@@ -45,16 +40,13 @@ process.maxEvents = cms.untracked.PSet( input = cms.untracked.int32(-1))
 process.options = cms.untracked.PSet(
         wantSummary = cms.untracked.bool(True),
         numberOfThreads = cms.untracked.uint32(4),
-        #numberOfStreams = cms.untracked.uint32(4),
 )
 
-######## Smart Pixels customization and rerun MCTruth to get TP-L1Track matching, needed for non-passthrough SmartPixels tracks
 process.load('L1Trigger.TrackTrigger.TrackTrigger_cff')
 process.load("SimTracker.TrackTriggerAssociation.TrackTriggerAssociator_cff")
 process.load('L1Trigger.TrackerDTC.ProducerED_cff')
 
 process.load("L1Trigger.TrackFindingTracklet.L1HybridEmulationTracks_cff")
-# process.load('L1Trigger.TrackFindingTracklet.l1tSmartPixelsTrackProducer_cfi') #don't load, just use injector instead
 from L1Trigger.TrackTrigger.TTStubAlgorithmRegister_cfi import *
 from SimTracker.TrackTriggerAssociation.TTClusterAssociation_cfi import *
 TTClusterAssociatorFromPixelDigis.digiSimLinks = cms.InputTag("simSiPixelDigis","Tracker")
@@ -65,17 +57,15 @@ process.PFInputsTask = cms.Task(
     process.TTClustersFromPhase2TrackerDigis,
     process.TTStubsFromPhase2TrackerDigis,
     process.TrackerDTCProducer,
-    #process.offlineBeamSpot,
     process.l1tTTTracksFromTrackletEmulation,
     process.l1tTTTracksFromExtendedTrackletEmulation,
     process.TTTrackAssociatorFromPixelDigis,
     process.TTTrackAssociatorFromPixelDigisExtended,
     process.SimL1EmulatorTask,
-#    process.l1tTkStubsGmt,
 )
 process.p = cms.Path(
-        process.TrackTriggerClustersStubs + process.TrackTriggerAssociatorClustersStubs +  # add in MC Truth prerequisites
-        process.L1TPromptExtendedHybridTracks + process.L1TPromptExtendedHybridTracksWithAssociators +  # add in MC Truth prerequisites
+        process.TrackTriggerClustersStubs + process.TrackTriggerAssociatorClustersStubs +
+        process.L1TPromptExtendedHybridTracks + process.L1TPromptExtendedHybridTracksWithAssociators +
         process.l1tLayer1 +
         process.l1tLayer2Deregionizer +
         process.l1tLayer2EG
@@ -87,7 +77,7 @@ from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import addSmartPixelsT
 process, spixnames = addSmartPixelsTrackProducerVariants(process)
 for mod in spixnames:
     process.p.insert(-2, getattr(process, mod))
-# Patch the tagger path since this one isn't in cms-externals for this version of CMSSW, but we built it manually following https://codimd.web.cern.ch/pB3K4fFiSrmblUHFAMYoxA#
+# the tagger model is not in cms-externals for this release; unpack the locally built one
 l1tSC4NGJetModelPath_so = "L1TSC4NGJetModel/L1TSC4NGJetModel_v0/L1TSC4NGJetModel_v0.so"
 if not os.path.isfile(l1tSC4NGJetModelPath_so):
     os.system('tar -xzf L1TSC4NGJetModels.tar.gz')
@@ -142,7 +132,6 @@ process.out = cms.OutputModule("PoolOutputModule",
             "keep *_dtTriggerPhase2PrimitiveDigis_*_*",
             # --- HGCal TPs
             "keep l1tHGCalTriggerCellBXVector_l1tHGCalVFEProducer_*_*",
-            #"keep l1tHGCalTriggerCellBXVector_l1tHGCalConcentratorProducer_*_*",
             "keep l1tHGCalMulticlusterBXVector_l1tHGCalBackEndLayer2Producer_*_*",
             "keep l1tHGCalTowerBXVector_l1tHGCalTowerProducer_*_*",
             # --- GCT reconstruction
@@ -150,8 +139,6 @@ process.out = cms.OutputModule("PoolOutputModule",
             "keep *_l1tTowerCalibration_*_*",
             "keep *_l1tCaloJet_*_*",
             "keep *_l1tCaloJetHTT_*_*",
-            # "keep *_l1tPhase2L1CaloEGammaEmulator_*_*",
-            # "keep *_l1tPhase2CaloPFClusterEmulator_*_*",
             # --- GTT reconstruction
             "keep *_l1tVertexFinder_*_*",
             "keep *_l1tVertexFinderEmulator_*_*",

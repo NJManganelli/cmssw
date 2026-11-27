@@ -1,13 +1,8 @@
-// Development closure of the refit v3 engine against the replay on IDENTICAL inputs: the engine is fed the
-// nano's OT tracks and SmartPixels clusters (the values the replay reads), the replay's geometry JSON and
-// its chunk-median kpt, and compared track by track with the replay's reference output (spec/reference).
+// Compares the refit engine, run on a nano file's outer-tracker tracks and SmartPixels clusters, track by track
+// with a reference output.
 //   refitV3NanoClosure <nano.root> <reference.jsonl> <geometry.json> <manifest.json> <mask AAAA|AAAI|...>
 //                      [nEvents=10] [knownBad=""] [dump.jsonl] [angleUse all|none|rank]
-// dump.jsonl: the engine's per-track records in the closure dump's names (every step's choice, scores and margins;
-// per accepted step aPre / CPred / aPost / CPost in double), for eval_refitq/v3cmssw/closure_compare.py select /
-// forced and knownbad_effects.py. angleUse: none = no angles, rank = angles in the ranking only (the identities).
-// The per-path counts are printed as PATH lines.
-// Exit code 0 when every compared quantity agrees within the development tolerances.
+// Exit code 0 when every compared quantity agrees within the tolerances.
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitV3.h"
 
 #include <nlohmann/json.hpp>
@@ -92,7 +87,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<std::ofstream> dump;
   if (argc > 8 && std::string(argv[8]).size())
     dump = std::make_unique<std::ofstream>(argv[8]);
-  std::map<std::string, long> paths;  // the rare paths taken (the closure's per-path counts)
+  std::map<std::string, long> paths;
   auto num = [](double x) {
     std::ostringstream o;
     if (std::isfinite(x))
@@ -162,7 +157,7 @@ int main(int argc, char** argv) {
   TTreeReaderArray<UChar_t> cha(r, "L1TSmartPixelsCluster_hasAlpha"), chb(r, "L1TSmartPixelsCluster_hasBeta"),
       csizx(r, "L1TSmartPixelsCluster_sizeX"), csizy(r, "L1TSmartPixelsCluster_sizeY");
 
-  // kpt: the chunk median of pT |rInv| over the chunk's OT tracks (ORP.pt_constant)
+  // kpt: the median of pT |rInv| over the tracks read
   std::vector<double> ks;
   for (int e = 0; e < nEvents && r.Next(); ++e)
     for (size_t t = 0; t < tpt.GetSize(); ++t) {

@@ -1,29 +1,7 @@
 #!/usr/bin/env python3
-"""Pure-python (no cmsRun) checks of the SmartPixels refit-mode config surface.
+"""Pure-python (no cmsRun) checks of the SmartPixels customisation functions.
 
-Exercises Phase-0 of the tier-2 refit plan in
-L1Trigger/Phase3SmartPixels/python/customizeSmartPixels_cff.py:
-
- (a) suffix/label generation for seedlessRefit variants works and labels still end
-     so that derived nano tables end in 'Table' (keep-pattern gotcha);
- (b) a seedlessRefit variant wires the producer (Phase 2): params land on the module
-     and no RandomNumberGeneratorService is required (the producer seeds a local
-     per-event RNG from hash(label,run,lumi,event)); two identical builds produce
-     identical configs; an empty pixelavAngleSet raises ValueError;
- (c) mode 'refit' (Tier 3) raises the RESERVED NotImplementedError;
- (d) invalid seedlessRefitConfig keys / enum values raise ValueError;
- (e) existing modes (passthrough, correctionlibRegression) still normalize and
-     suffix EXACTLY as before (byte-identical regression guard);
- (i) one cluster table for barrel + discs: discScope validated, rec hits and
-     table agree in either customise order, no separate disc table; stub tables
-     carry the OT stub collection for otStubIdx; L1TTP cuts on |p|; a cut on a
-     row-aligned track table is refused;
- (k) coexist variants get their track -> stub / cluster link tables in either order.
-
-Run inside the container:
-  source /cvmfs/cms.cern.ch/cmsset_default.sh
-  cd $CMSSW_BASE/src && eval $(scramv1 runtime -sh)
-  python3 L1Trigger/Phase3SmartPixels/test/testRefitModesConfig.py
+Run: python3 L1Trigger/Phase3SmartPixels/test/testRefitModesConfig.py
 """
 import sys
 
@@ -79,7 +57,6 @@ def expect_raises(exc_type, fn, msg, contains=None):
         _failures.append(msg)
 
 
-# --- (a) seedlessRefit suffix / label generation -------------------------------
 print("[a] seedlessRefit suffix/label generation")
 check("seedlessRefit" in ACTIVE_LAYER_MODES, "seedlessRefit is an active-layer mode")
 check("seedlessRefit" in TRUTH_REQUIRED_MODES, "seedlessRefit is truth-required")
@@ -96,8 +73,6 @@ check(prompt == "l1tSmartPixelsTrackProducerWseedlessRefitAAII",
       f"prompt label (got {prompt!r})")
 check(extended == "l1tSmartPixelsTrackProducerExtendedWseedlessRefitAAII",
       f"extended label (got {extended!r})")
-# keep-pattern gotcha: nano table labels are formed as <src>+suffix+'Table';
-# emulate that the derived table label ends in 'Table'.
 table_label = "l1tPh3SmartPixelsTracks" + suffix + "Table"
 check(table_label.endswith("Table"),
       f"derived nano table label ends in 'Table' (got {table_label!r})")
@@ -105,7 +80,6 @@ check(table_label.endswith("Table"),
 expect_raises(ValueError, lambda: smartPixelsVariantSuffix("seedlessRefit", None),
               "seedlessRefit without activeSP raises ValueError")
 
-# --- (b) seedlessRefit variant wires the producer (Phase 2) ----------------------
 print("[b] seedlessRefit -> wired producer variants (Phase 2)")
 _DR_CFG = {"pixelavAngleSet": "dummy/pixelav_angle_example.json"}
 
@@ -124,13 +98,10 @@ check(hasattr(p_dr, "spixSmartPixelsRecHits"),
       "the upstream SmartPixelsRecHitProducer is scheduled")
 check(p_dr.spixSmartPixelsRecHits.angleSet.value() == _DR_CFG["pixelavAngleSet"],
       "pixelavAngleSet configures the RECHIT producer (single source of the angle)")
-# KF numerical guards (spec §6b) default onto the module and take the
-# investigation-chosen values.
 check(_m.seedlessRefitJacobianMaxAbs.value() == SEEDLESSREFIT_DEFAULTS["jacobianMaxAbs"] == 1.0e4,
       "jacobianMaxAbs default (1e4) carried onto the module")
 check(_m.seedlessRefitChi2UpdateGate.value() == SEEDLESSREFIT_DEFAULTS["chi2UpdateGate"] == 2.0e6,
       "chi2UpdateGate default (2e6) carried onto the module")
-# and overrides flow through
 _m_ovr = getattr(
     addSmartPixelsTrackProducerVariants(
         cms.Process("TEST"), variants=[("seedlessRefit", "1100")],
@@ -140,7 +111,6 @@ _m_ovr = getattr(
 check(_m_ovr.seedlessRefitJacobianMaxAbs.value() == 5.0e5
       and _m_ovr.seedlessRefitChi2UpdateGate.value() == 3.0e6,
       "jacobianMaxAbs / chi2UpdateGate overrides flow onto the module")
-# Grazing-angle clamps (spec §6b): defaults 12.0 carried, overrides flow.
 check(_m.seedlessRefitMeasAngleMaxAbs.value() == SEEDLESSREFIT_DEFAULTS["measAngleMaxAbs"] == 12.0,
       "measAngleMaxAbs default (12.0) carried onto the module")
 check(_m.seedlessRefitPredAngleMaxAbs.value() == SEEDLESSREFIT_DEFAULTS["predAngleMaxAbs"] == 12.0,
@@ -154,9 +124,6 @@ _m_clamp = getattr(
 check(_m_clamp.seedlessRefitMeasAngleMaxAbs.value() == 8.0
       and _m_clamp.seedlessRefitPredAngleMaxAbs.value() == 15.0,
       "measAngleMaxAbs / predAngleMaxAbs overrides flow onto the module")
-# Kalman layer visit order: the DEFAULT is outsideIn (L4->L1), because the
-# projection to a layer carries the unmodelled scattering between that layer and
-# the OT, which grows inward. insideOut remains selectable for the comparison.
 check(_m.seedlessRefitLayerOrder.value() == SEEDLESSREFIT_DEFAULTS["layerOrder"] == "outsideIn",
       "layerOrder default (outsideIn) carried onto the module")
 _m_order = getattr(
@@ -173,7 +140,6 @@ try:
   check(False, "bad layerOrder must raise")
 except ValueError:
   check(True, "bad layerOrder raises ValueError at config time")
-# Refit-quality BDT model (spec §6a): default empty (no scoring), override flows.
 check(_m.seedlessRefitBdtModel.value() == SEEDLESSREFIT_DEFAULTS["bdtModel"] == "",
       "bdtModel default is empty (no BDT scoring) and carried onto the module")
 _m_bdt = getattr(
@@ -184,7 +150,6 @@ _m_bdt = getattr(
     _dr_prompt)
 check(_m_bdt.seedlessRefitBdtModel.value() == "L1Trigger/Phase3SmartPixels/data/refitq_model.json",
       "bdtModel override flows onto the module")
-# disc surfaces: per-disc windows and the disc scope reach the module, bad windows raise
 check(tuple(_m.seedlessRefitWindowDiscRPhi) == SEEDLESSREFIT_DEFAULTS["windowDiscRPhi"]
       and tuple(_m.seedlessRefitWindowDiscR) == SEEDLESSREFIT_DEFAULTS["windowDiscR"]
       and _m.seedlessRefitDiscScope.value() == SEEDLESSREFIT_DEFAULTS["discScope"] == "sp",
@@ -194,29 +159,19 @@ expect_raises(ValueError, lambda: _resolveSeedlessRefitConfig({"windowDiscR": (0
               "a disc window with the wrong length raises ValueError", contains="windowDiscR")
 check(_resolveSeedlessRefitConfig({"windowDiscRPhi": 0.1})["windowDiscRPhi"] == (0.1,) * 4,
       "a scalar disc window is broadcast to ID1-ID4")
-# smarthitTrueSet is RESERVED: NOT consumed by Tier-2 but kept as a
-# validated key for a future ASIC-efficiency model. Shipped/default recipes must
-# pass NO real path (empty), and setting one must still validate + wire cleanly
-# (the producer will warn at construction -- cmsRun-gated, DEFERRED).
 check("smarthitTrueSet" in SEEDLESSREFIT_DEFAULTS and SEEDLESSREFIT_DEFAULTS["smarthitTrueSet"] == "",
       "smarthitTrueSet is a RESERVED key defaulting to empty (no shipped path)")
 check(not hasattr(_m, "seedlessRefitSmarthitTrueSet"),
       "smarthitTrueSet no longer reaches the refit module: the payload surface moved upstream "
       "to SmartPixelsRecHitProducer with the angle synthesis")
-# No RandomNumberGeneratorService: the refit is now engine-free entirely (its old
-# local engine existed only for the noise-angle draw, which moved upstream with
-# the synthesis).
 check(not hasattr(p_dr, "RandomNumberGeneratorService"),
       "no RandomNumberGeneratorService is added (RNG is per-event, producer-side)")
-# Determinism at config level: two identical builds produce identical module
-# configs (the dump strings match byte-for-byte).
 p_dr2 = cms.Process("TEST")
 p_dr2, _ = addSmartPixelsTrackProducerVariants(p_dr2, variants=[("seedlessRefit", "1100")],
                                                seedlessRefitConfig=_DR_CFG)
 check(getattr(p_dr2, _dr_prompt).dumpPython() == _m.dumpPython(),
       "two identical seedlessRefit builds produce identical module configs")
 
-# a seedlessRefit variant WITHOUT a payload must fail loudly at config time
 def _build_seedlessrefit_nopayload():
     p = cms.Process("TEST")
     addSmartPixelsTrackProducerVariants(p, variants=[("seedlessRefit", "1100")])
@@ -224,7 +179,6 @@ expect_raises(ValueError, _build_seedlessrefit_nopayload,
               "seedlessRefit without pixelavAngleSet raises ValueError",
               contains="pixelavAngleSet")
 
-# --- (c) mode 'refit' raises the RESERVED error -----------------------------
 print("[c] refit (Tier 3) -> reserved NotImplementedError")
 expect_raises(NotImplementedError, lambda: smartPixelsVariantSuffix("refit"),
               "smartPixelsVariantSuffix('refit') raises reserved NotImplementedError",
@@ -236,7 +190,6 @@ expect_raises(NotImplementedError, _coexist_refit,
               "smartPixelsCoexist(refit) raises reserved NotImplementedError",
               contains="Tier 3")
 
-# --- (d) invalid seedlessRefitConfig -------------------------------------------
 print("[d] seedlessRefitConfig validation")
 expect_raises(ValueError,
               lambda: _resolveSeedlessRefitConfig({"notAKey": 1}),
@@ -254,7 +207,6 @@ expect_raises(ValueError,
               lambda: _resolveSeedlessRefitConfig(["not", "a", "dict"]),
               "non-dict seedlessRefitConfig raises ValueError",
               contains="must be a dict")
-# KF numerical guards must be positive doubles (spec §6b).
 expect_raises(ValueError,
               lambda: _resolveSeedlessRefitConfig({"jacobianMaxAbs": -1.0}),
               "non-positive jacobianMaxAbs raises ValueError",
@@ -267,7 +219,6 @@ expect_raises(ValueError,
               lambda: _resolveSeedlessRefitConfig({"chi2UpdateGate": "big"}),
               "non-numeric chi2UpdateGate raises ValueError",
               contains="chi2UpdateGate")
-# Grazing-angle clamps must be positive doubles (spec §6b).
 expect_raises(ValueError,
               lambda: _resolveSeedlessRefitConfig({"measAngleMaxAbs": -1.0}),
               "non-positive measAngleMaxAbs raises ValueError",
@@ -276,13 +227,11 @@ expect_raises(ValueError,
               lambda: _resolveSeedlessRefitConfig({"predAngleMaxAbs": 0}),
               "zero predAngleMaxAbs raises ValueError",
               contains="predAngleMaxAbs")
-# Refit-quality BDT model must be a string path (spec §6a).
 expect_raises(ValueError,
               lambda: _resolveSeedlessRefitConfig({"bdtModel": 17}),
               "non-string bdtModel raises ValueError",
               contains="bdtModel")
 
-# valid config merges over defaults and does NOT mutate the defaults
 merged = _resolveSeedlessRefitConfig({"minHits": 3, "useAngles": "alpha"})
 check(merged["minHits"] == 3 and merged["useAngles"] == "alpha",
       "valid overrides applied")
@@ -293,8 +242,6 @@ check(SEEDLESSREFIT_DEFAULTS["minHits"] != 3,
 check(set(merged) == set(SEEDLESSREFIT_DEFAULTS) | {"v3"},
       "merged config has exactly the default key set (+ the v3 element switches)")
 
-# an invalid seedlessRefitConfig must fail loudly even before the seedlessRefit
-# variant hits its (Phase-0) NotImplementedError
 def _coexist_bad_cfg():
     p = cms.Process("TEST")
     smartPixelsCoexist(p, variants=[("seedlessRefit", "1100")],
@@ -303,7 +250,6 @@ expect_raises(ValueError, _coexist_bad_cfg,
               "invalid seedlessRefitConfig raises ValueError via coexist (before NotImplemented)",
               contains="unknown key")
 
-# --- (e) existing modes unchanged (byte-identical regression guard) ---------
 print("[e] existing modes normalize/suffix exactly as before")
 check(smartPixelsVariantSuffix("passthrough") == "passthrough",
       "passthrough suffix unchanged")
@@ -322,11 +268,9 @@ check(lbl == ("l1tSmartPixelsTrackProducerWcorrectionlibRegressionAAII",
 check(_normalizeVariants(["passthrough", ("correctionlibRegression", "1100")])
       == [("passthrough", None), ("correctionlibRegression", "1100")],
       "_normalizeVariants unchanged for existing inputs")
-# unknown mode still rejected
 expect_raises(ValueError, lambda: smartPixelsVariantSuffix("totallyBogusMode"),
               "unknown mode raises ValueError", contains="unknown SmartPixels mode")
 
-# --- (f) trackInputMode="rebuildTracksFromStubs" wiring ---------------------
 print("[f] trackInputMode='rebuildTracksFromStubs' wiring")
 check("rebuildTracksFromStubs" in TRACKINPUTMODE_CHOICES,
       "rebuildTracksFromStubs is in the trackInputMode vocabulary")
@@ -339,14 +283,13 @@ def _build_fromfilestubs(extendedTracks):
     """Full coexist build with trackInputMode=rebuildTracksFromStubs on a process
     carrying a dummy Path (so the stub-rebuild Task has somewhere to associate)."""
     p = cms.Process("TEST")
-    p.pdummy = cms.Path()  # somewhere for the stub-rebuild Task to associate
+    p.pdummy = cms.Path()
     return smartPixelsCoexist(
         p, variants=[("seedlessRefit", "1100")], addNanoTables=False,
         trackInputMode="rebuildTracksFromStubs", extendedTracks=extendedTracks,
         seedlessRefitConfig={"pixelavAngleSet": "dummy/x.json"})
 
 
-# extended ON (default): full prompt+extended stub-rebuild chain present
 p_ffs = _build_fromfilestubs(extendedTracks=True)
 _PROMPT_CHAIN = ["ProducerDTC", "l1tTTTracksFromTrackletEmulation",
                  "TTTrackAssociatorFromPixelDigis"]
@@ -356,35 +299,27 @@ for m in _PROMPT_CHAIN:
     check(hasattr(p_ffs, m), f"stub-rebuild chain module '{m}' present (default labels)")
 for m in _EXT_CHAIN:
     check(hasattr(p_ffs, m), f"stub-rebuild extended chain module '{m}' present (extendedTracks=True)")
-# the re-run track associator points at the NEW tracklet tracks (default label)
 check(list(p_ffs.TTTrackAssociatorFromPixelDigis.TTTracks)[0]
       == cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"),
       "prompt TTTrackAssociatorFromPixelDigis re-run against the new tracklet tracks")
 check(list(p_ffs.TTTrackAssociatorFromPixelDigisExtended.TTTracks)[0]
       == cms.InputTag("l1tTTTracksFromExtendedTrackletEmulation", "Level1TTTracks"),
       "extended associator re-run against the new extended tracklet tracks")
-# the cluster/stub map tags carry NO process name -> resolve to the file's HLT maps
 check(p_ffs.TTTrackAssociatorFromPixelDigis.TTClusterTruth.getProcessName() == "",
       "TTClusterTruth has no process name (resolves to file HLT maps)")
 check(p_ffs.TTTrackAssociatorFromPixelDigis.TTStubTruth.getProcessName() == "",
       "TTStubTruth has no process name (resolves to file HLT maps)")
-# DIGI-tier + cluster/stub associators are ABSENT (never scheduled in-process)
 for m in ("TTClusterAssociatorFromPixelDigis", "TTStubAssociatorFromPixelDigis",
           "simSiPixelDigis", "mix", "offlineBeamSpot"):
     check(not hasattr(p_ffs, m),
           f"DIGI-tier/cluster-stub module '{m}' NOT scheduled in-process (rebuildTracksFromStubs)")
-# the stub-rebuild Task exists and contains exactly the chain modules
 check(hasattr(p_ffs, "l1tSmartPixelsStubRebuildTask"),
       "stub-rebuild Task l1tSmartPixelsStubRebuildTask exists")
 _task_names = {mod.label_() for mod in p_ffs.l1tSmartPixelsStubRebuildTask._collection}
 check(_task_names == set(_PROMPT_CHAIN + _EXT_CHAIN),
       f"stub-rebuild Task holds exactly prompt+extended chain (got {sorted(_task_names)})")
 
-# extended OFF: prompt chain only. NOTE: the extended EMULATOR module
-# (l1tTTTracksFromExtendedTrackletEmulation) is still defined on the process --
-# the l1tTTTracksFromTrackletEmulation_cfi import brings both prompt and extended
-# emulator objects regardless -- but it is NOT on the stub-rebuild Task and its
-# associator is not cloned. The knob's load-bearing effect is Task membership.
+# the tracklet cfi still defines the extended emulator module; only its task membership and its associator depend on extendedTracks
 p_ffs_p = _build_fromfilestubs(extendedTracks=False)
 for m in _PROMPT_CHAIN:
     check(hasattr(p_ffs_p, m), f"prompt-only build still has '{m}'")
@@ -395,22 +330,16 @@ check(_task_names_p == set(_PROMPT_CHAIN),
       f"prompt-only stub-rebuild Task holds exactly the prompt chain (got {sorted(_task_names_p)})")
 check("l1tTTTracksFromExtendedTrackletEmulation" not in _task_names_p,
       "extendedTracks=False -> extended emulator NOT on the stub-rebuild Task")
-# extended ON vs OFF changes the scheduled module set (knob is live)
 _task_names_on = {mod.label_() for mod in p_ffs.l1tSmartPixelsStubRebuildTask._collection}
 check(_task_names_on != _task_names_p and _EXT_CHAIN[0] in _task_names_on,
       "extendedTracks on/off changes the scheduled stub-rebuild module set")
 
-# unknown trackInputMode still raises loudly
 def _bad_trackinputmode():
     p = cms.Process("TEST")
     _applyTrackInputMode(p, "bogusMode", [("passthrough", None)])
 expect_raises(ValueError, _bad_trackinputmode,
               "unknown trackInputMode raises ValueError", contains="trackInputMode must be one of")
 
-# RETIRED pre-rename spellings now RAISE, and the error names the replacement.
-# They were accepted with a warning for a transition cycle in which nothing
-# migrated (106 of 222 archived configs used truthSource=, zero used
-# trackInputMode=), so the alias was a second vocabulary rather than a path.
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import _resolveTrackInputMode
 for _old, _new in (("inJob", "reemulateL1TrackFinding"),
                    ("redigitizePVignorePU", "reemulateL1TrackFinding"),
@@ -422,7 +351,6 @@ for _old, _new in (("inJob", "reemulateL1TrackFinding"),
     expect_raises(ValueError, lambda o=_old: _resolveTrackInputMode(o),
                   f"the error for {_old!r} names {_new!r} as the replacement",
                   contains=_new)
-# the truthSource= keyword is gone from the signatures entirely -> TypeError
 expect_raises(TypeError,
               lambda: smartPixelsCoexist(cms.Process("TEST"), truthSource="fromFile"),
               "retired truthSource= keyword is a TypeError on smartPixelsCoexist",
@@ -432,8 +360,6 @@ expect_raises(TypeError,
               "retired truthSource= keyword is a TypeError on smartPixelsCoopt",
               contains="truthSource")
 
-# PU-safety guard: reemulateL1TrackFinding + a scheduled digitisation step is
-# refused (signal-only re-digitization would destroy pileup and its truth).
 def _reemulate_with_digi_step():
     p = cms.Process("TEST")
     p.digitisation_step = cms.Path()
@@ -442,14 +368,12 @@ expect_raises(RuntimeError, _reemulate_with_digi_step,
               "reemulateL1TrackFinding + digitisation step raises (PU guard)",
               contains="DESTROYS pileup")
 
-# attachStubRebuildChain returns the chain module list (prompt-only when off)
 p_direct = cms.Process("TEST")
 p_direct.pdummy = cms.Path()
 _p, _chain = attachStubRebuildChain(p_direct, extendedTracks=False)
 check(_chain == _PROMPT_CHAIN,
       f"attachStubRebuildChain(extendedTracks=False) returns prompt chain (got {_chain})")
 
-# --- (g) promptHnpar (PRIME target: 5-par prompt OT track) ------------------
 print("[g] promptHnpar wiring (5-par prompt OT track -> real 5x5 seedlessRefit starting cov)")
 check(set(PROMPT_HNPAR_CHOICES) == {4, 5},
       "promptHnpar vocabulary is exactly {4, 5}")
@@ -465,8 +389,6 @@ def _build_ffs_hnpar(promptHnpar):
         seedlessRefitConfig={"pixelavAngleSet": "dummy/x.json"})
 
 
-# promptHnpar=5 -> PRIME target: prompt tracklet producer set to Hnpar=5, extended
-# stays 5, and the prompt seedlessRefit variant uses otNPar=5.
 p_h5 = _build_ffs_hnpar(5)
 check(p_h5.l1tTTTracksFromTrackletEmulation.Hnpar.value() == 5,
       "promptHnpar=5 sets prompt l1tTTTracksFromTrackletEmulation.Hnpar = 5")
@@ -478,13 +400,11 @@ _dr5 = getattr(p_h5, "l1tSmartPixelsTrackProducerWseedlessRefitAAII")
 check(_dr5.seedlessRefitOTNPar.value() == 5,
       "prompt seedlessRefit variant uses otNPar=5 (prime target)")
 
-# promptHnpar=4 (ablation only, still selectable) -> prompt Hnpar=4, d0 pinned.
 p_h4 = _build_ffs_hnpar(4)
 check(p_h4.l1tTTTracksFromTrackletEmulation.Hnpar.value() == 4,
       "promptHnpar=4 (ablation) leaves prompt Hnpar = 4 (d0 pinned; weak-d0-prior refit fallback)")
 check(p_h4.l1tTTTracksFromExtendedTrackletEmulation.Hnpar.value() == 5,
       "promptHnpar=4 still has extended chain at Hnpar = 5")
-# 5-par-only framing: default coexist (no promptHnpar passed) == promptHnpar=5.
 p_hdef = smartPixelsCoexist(
     (lambda: (lambda pp: (setattr(pp, "pdummy", cms.Path()) or pp))(cms.Process("TEST")))(),
     variants=[("seedlessRefit", "1100")], addNanoTables=False, trackInputMode="rebuildTracksFromStubs",
@@ -492,12 +412,10 @@ p_hdef = smartPixelsCoexist(
 check(p_hdef.l1tTTTracksFromTrackletEmulation.Hnpar.value() == 5,
       "default promptHnpar (unspecified) == 5 (5-par-only framing: real prompt d0 + 5x5 cov)")
 
-# out-of-vocabulary promptHnpar raises loudly
 expect_raises(ValueError, lambda: attachStubRebuildChain(
     (lambda pp: (setattr(pp, "pdummy", cms.Path()) or pp))(cms.Process("TEST")), promptHnpar=6),
     "promptHnpar=6 raises ValueError", contains="promptHnpar must be one of")
 
-# --- (h) OT track -> stub link tables ---------------------------------------
 print("[h] OT track -> stub link tables")
 from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import (
     addPh3L1SmartPixelsStubTables, addPh3L1SmartPixelsTracks)
@@ -509,7 +427,6 @@ def _proc_with_nanotask():
     return p
 
 
-# prompt + extended link tables, keyed to the REFERENCE collections (not variants)
 p_stub = _proc_with_nanotask()
 addPh3L1SmartPixelsStubTables(p_stub, doExtended=True)
 check(hasattr(p_stub, "l1tPh3TrackStubLinkTable") and hasattr(p_stub, "l1tPh3ExtTrackStubLinkTable"),
@@ -538,7 +455,6 @@ addPh3L1SmartPixelsStubTables(p_stub_p, doExtended=False)
 check(hasattr(p_stub_p, "l1tPh3TrackStubLinkTable") and not hasattr(p_stub_p, "l1tPh3ExtTrackStubLinkTable"),
       "doExtended=False adds the prompt link table only")
 
-# coexist(addNanoTables=True) wires the link tables alongside the track tables
 p_cox = cms.Process("TEST")
 p_cox.pdummy = cms.Path()
 p_cox.l1tPh2NanoTask = cms.Task()
@@ -554,7 +470,6 @@ check("L1TSmartPixelsTrackPassthrough" in _cox_tables
 check(not hasattr(p_cox, "l1tPh3SmartPixelsOTTrackLinkTable"),
       "smartPixelsCoexist adds no unsuffixed OT-track link table")
 
-# coexist with the canonical SmartPixels tables (@SPTrk) raises
 p_coxtier = cms.Process("TEST")
 p_coxtier.pdummy = cms.Path()
 p_coxtier.l1tPh2NanoTask = cms.Task()
@@ -563,7 +478,6 @@ expect_raises(RuntimeError, lambda: smartPixelsCoexist(p_coxtier, variants=[("pa
               "smartPixelsCoexist refuses a job with the canonical SmartPixels tables",
               contains="canonical SmartPixels track tables")
 
-# --- (i) unified cluster table, disc scope, stub index, TP table, cut guard ---
 print("[i] unified cluster table / discScope / otStubIdx / L1TTP / track-table cut guard")
 from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import (
     addPh3L1SmartPixelsClusters, assertTrackTablesUncut)
@@ -644,7 +558,6 @@ p_ok.l1tTracksTable = l1tTracksTable.clone()
 assertTrackTablesUncut(p_ok)
 check(True, "an uncut L1TTrack table passes the guard")
 
-# --- (j) nano add-on flavours: registry and the @PHYS input guard -----------
 print("[j] nano add-on flavours")
 from PhysicsTools.NanoAOD.autoNANO import autoNANO
 import DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff as _flav
@@ -694,7 +607,6 @@ check(True, "@PHYS without RECO+PAT on an input stated WITH MINIAOD passes the g
 _flav._validateComposition(_phys_state(True))
 check(True, "@PHYS with RECO+PAT in the job passes the guard")
 
-# coexist variants get the canonical tables' links, whichever of coexist and the tables comes first
 print("[k] coexist variant track -> stub / cluster links, either order")
 
 
@@ -758,7 +670,6 @@ check(list(_m3.seedlessRefitV3.angleUse.value()) == list(SEEDLESSREFIT_V3_DEFAUL
       and _m3.seedlessRefitV3.knownBad.value() == "" and _m3.seedlessRefitV3.closureDumpFile.value() == "",
       "the v3 PSet carries the defaults, no known-bad, no dump")
 
-# --- summary ---------------------------------------------------------------
 print()
 if _failures:
     print(f"RESULT: FAILED ({len(_failures)} failing check(s))")

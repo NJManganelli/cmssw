@@ -1,35 +1,7 @@
 #!/usr/bin/env python3
-"""Generate a CRAB config for the unified SmartPixels NanoAOD production.
+"""Generate a CRAB config that runs runUnifiedNano_cfg.py (the L1 nano tier with the SmartPixels seedlessRefit tables) for one activeSP.
 
-Produces one CRAB `config` script that runs the L1 NanoAOD tier
-(@L1PFTrkNanowithGen -- the fullest nano flavor: L1 tracks + matched-TP truth,
-PF/Puppi candidates + jet-constituent links, the NG jet-tagger tier, GenJet
-flavor labels, and vertices) with the SmartPixels seedlessRefit tables for a chosen
-SmartPixels config (activeSP, e.g. 1100) layered on top via smartPixelsCoexist.
-
-The emitted CRAB config points at the production pset
-  L1Trigger/Phase3SmartPixels/python/runUnifiedNano_cfg.py
-and passes it, via pyCfgParams, the parameter CONTRACT below. The pset must
-accept these VarParsing('analysis') options:
-  activeSP        (string)  SmartPixels active-layer config, e.g. "1100"
-  tier            (string)  autoNANO flavor, default "L1PFTrkNanowithGen"
-  pixelavAngleSet (string)  PixelAV angle-response payload (basename in the CRAB
-                            job cwd when shipped via JobType.inputFiles)
-CRAB overrides process.source.fileNames from config.Data.inputDataset, so the
-pset only needs a valid (placeholder) PoolSource.
-
-DATASET: there is deliberately NO default. Input must be POST-cms-sw/cmssw#51503
-(that PR rewrote the persisted L1 track-trigger DataFormats), which rules out the
-CMSSW_14/15-era samples the CMSSW_17_0 version of this tooling targeted. The D121
-RelVals used for local validation are DBS datasets, but their dataset paths are
-not recorded here -- look them up before submitting. Run without --inputDataset
-to emit a config with the dataset left blank and a TODO marker.
-
-Example:
-  python3 makeCrabUnifiedNano.py --activeSP 1100            # dataset left blank
-  python3 makeCrabUnifiedNano.py --activeSP 1100 \
-      --inputDataset '/PRIMARY/PROCESSED/GEN-SIM-DIGI-RAW-MINIAOD'
-Writes crab_fullnano_<tag>_SP1100_<primary>.py by default.
+  python3 makeCrabUnifiedNano.py --activeSP 1100 --inputDataset /PRIMARY/PROCESSED/TIER
 """
 import argparse
 import os
@@ -46,10 +18,7 @@ DATASET_UNSET = "DATASET_TODO"
 
 
 def primary_name(dataset):
-    """Primary dataset name = first field of /PRIMARY/PROCESSED/TIER.
-
-    An empty dataset is allowed (no post-#51503 dataset exists yet); it yields a
-    placeholder primary so the request name is still well-formed."""
+    """Primary dataset name: the first field of /PRIMARY/PROCESSED/TIER, or a placeholder for an empty dataset."""
     if not dataset:
         return DATASET_UNSET
     parts = [p for p in dataset.split("/") if p]
@@ -61,7 +30,7 @@ def primary_name(dataset):
 
 def build_config(args):
     primary = primary_name(args.inputDataset)
-    version_tag = args.outLFNDirBase.rstrip("/").split("/")[-1]  # e.g. "v2p5"
+    version_tag = args.outLFNDirBase.rstrip("/").split("/")[-1]
 
     request = args.requestName or "fullnano_%s_SP%s_%s" % (
         version_tag, args.activeSP, primary)
@@ -75,8 +44,7 @@ def build_config(args):
     ]
     input_files = []
     if args.payload:
-        # ship the PixelAV payload into the CRAB sandbox; the pset resolves it by
-        # basename in the job cwd.
+        # ship the payload in the CRAB sandbox; the configuration finds it by base name in the job directory
         input_files.append(args.payload)
         pyparams.append("pixelavAngleSet=%s" % os.path.basename(args.payload))
     input_files += list(args.extraInputFiles or [])

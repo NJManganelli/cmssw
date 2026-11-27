@@ -1,8 +1,5 @@
-// The SmartPixels output emulation (SmartPixelsOutputEmulator) against the Python's own numbers: the unit references
-// written by ngtagger-train-spixbits eval_refitq/spixbits/export_cmssw_q.py with the payload it exported
-// (doc-archive/four-variant-embedding/PLAN.md, section 4). Neither the references nor the payload are in the
-// repository: the payload is found through the CMSSW search path (an external data area), the references in the folder
-// SMARTPIXELS_Q_UNITREF names; without either, every test case is skipped with a message.
+// SmartPixels output emulation against stored reference values. The payload is found through the CMSSW search
+// path and the references in the folder SMARTPIXELS_Q_UNITREF names; without either, every test case is skipped.
 #include "catch2/catch_all.hpp"
 #include "FWCore/ParameterSet/interface/FileInPath.h"
 #include "DataFormats/Math/interface/libminifloat.h"
@@ -63,7 +60,6 @@ namespace {
     }();
     return p;
   }
-  // one tree of the large reference as named double / int64 columns
   struct Columns {
     std::map<std::string, std::vector<double>> d;
     std::map<std::string, std::vector<long long>> i;
@@ -147,7 +143,6 @@ TEST_CASE("position and angle quantizers at their boundaries", "[outputs]") {
     INFO("x " << c.at("x").get<double>() << " x0 " << c.at("x0").get<double>() << " step " << step << " phase "
               << c.at("phase").get<double>() << " q " << q.q << " want " << want);
     REQUIRE(std::abs(q.q - want) <= 1e-12 * std::max(1.0, std::abs(want)));
-    // the code index the Python's decoded value implies
     const double k =
         std::floor((c.at("x").get<double>() - c.at("x0").get<double>()) / step - c.at("phase").get<double>());
     REQUIRE(q.index == static_cast<int64_t>(k));
@@ -181,7 +176,6 @@ TEST_CASE("the Python's 12-bit rounding is NanoAOD's (heads.round_mantissa)", "[
 }
 
 TEST_CASE("head inputs 25-27 (hitsum) on replay tracks", "[outputs]") {
-  // heads.replay_columns: the per-hit increments rounded as the nano stores them, summed left to right in visit order
   for (const char* q : {"notruncfloat", "truncfloat", "trunc4744", "trunc4444"}) {
     const auto c = readTree(std::string("sum_") + q);
     for (size_t t = 0; t < c.n; ++t) {
@@ -254,7 +248,6 @@ TEST_CASE("emulator settings equal the shipped arms.json", "[outputs]") {
 }
 
 namespace {
-  // two modules of the payload, one barrel, one disc
   std::pair<const ModuleInfo*, const ModuleInfo*> twoModules() {
     const ModuleInfo *b = nullptr, *d = nullptr;
     for (const auto& [id, m] : payload().modules()) {
@@ -289,8 +282,8 @@ TEST_CASE("the cap: three per sub-area by pT, ties by the hash, no bending angle
   const auto [b, d] = twoModules();
   const Emulator emu(payload());
   std::vector<ClusterIn> in;
-  // one sub-area: six clusters; two without a bending angle; two at the same stored position (equal hashes) on the
-  // rank boundary, where the earlier one is sent (np.lexsort is stable)
+  // six clusters in one sub-area: two without a bending angle, and two at the same position (equal hashes) on
+  // the rank boundary, where the earlier one is sent
   in.push_back(cluster(*b, 0.01f, 0.01f, 0.05f));
   in.push_back(cluster(*b, 0.02f, 0.02f, 0.07f));
   in.push_back(cluster(*b, 0.03f, 0.03f, std::nanf("")));
@@ -313,7 +306,6 @@ TEST_CASE("the cap: three per sub-area by pT, ties by the hash, no bending angle
   REQUIRE(!base[5].sent);
   REQUIRE(!base[2].sent);
   REQUIRE(!base[3].sent);
-  // a fourth cluster in another sub-area is sent
   in.push_back(cluster(*b, 0.30f, 0.01f, 0.5f));
   emu.base(1, 1, 1, in, base);
   REQUIRE(base[6].sent);
@@ -324,7 +316,7 @@ TEST_CASE("the range group comes from the cluster's own z side", "[outputs]") {
   const auto [b, d] = twoModules();
   const Emulator emu(payload());
   std::vector<ClusterIn> in{cluster(*b, 0.01f, 0.0002f, 0.1f), cluster(*b, 0.01f, -0.0002f, 0.1f)};
-  in[0].globalZ = 0.0075f;  // 75 um on the +z side
+  in[0].globalZ = 0.0075f;
   in[1].globalZ = -0.0075f;
   std::vector<ClusterBase> base;
   emu.base(1, 1, 1, in, base);
@@ -350,7 +342,6 @@ TEST_CASE("link lookups and the quantization variance", "[outputs]") {
     const auto c = readTree(std::string("lookup_") + q);
     for (size_t t = 0; t < c.n; ++t) {
       const int pool = static_cast<int>(c.i.at("pool")[t]);
-      // the replay's order: column 0 = SmartPixels beta (table "B") at cot_a_pred, column 1 = alpha ("A") at cot_b_pred
       double mB, wB, mA, wA;
       p.tableAt(pool, 1, c.d.at("cot_a_pred")[t], mB, wB);
       p.tableAt(pool, 0, c.d.at("cot_b_pred")[t], mA, wA);
@@ -365,8 +356,6 @@ TEST_CASE("link lookups and the quantization variance", "[outputs]") {
 }
 
 TEST_CASE("the one-sided cost of a range code (arms.flag_cost)", "[outputs]") {
-  // the engine's formula (SmartPixelsRefitV3.cc, Engine::flagCost) on the payload pieces, against the replay's
-  // flag_cost for the rank and update consumers (every angle used on barrel and discs in these scenarios)
   const auto& p = payload();
   for (const char* q : {"trunc4744", "trunc4444"}) {
     const auto c = readTree(std::string("lookup_") + q);
