@@ -32,11 +32,9 @@ namespace smartpixels::brgbl::mva {
     return (p - 1) + (2 * m - 1);
   }
 
-  float Encoder::encode(double x) const {
-    if (rawF32)
-      x = static_cast<float>(x);
+  double Encoder::encode(double x) const {
     if (x <= -1e8)
-      return 0.f;
+      return 0.;
     double r;
     switch (kind) {
       case kLin:
@@ -55,7 +53,7 @@ namespace smartpixels::brgbl::mva {
         r = (x > 0 ? 1. : (x < 0 ? -1. : 0.)) * log2Mitchell(1 + std::abs(x) / eps);
     }
     const double lim = std::ldexp(1., I - 1);
-    return static_cast<float>(std::clamp(std::ldexp(r - c, k), -lim, lim));
+    return std::clamp(std::ldexp(r - c, k), -lim, lim);
   }
 
   std::vector<Encoder> encoders(const nlohmann::json& list) {
@@ -78,7 +76,6 @@ namespace smartpixels::brgbl::mva {
       x.I = e.at("I").get<int>();
       x.valid = e.value("valid", -1);
       x.frac = e.at("frac").get<int>();
-      x.rawF32 = e.value("raw_f32", false);
       out.push_back(x);
     }
     return out;
@@ -396,7 +393,7 @@ namespace smartpixels::brgbl::mva {
     Fixed dq;
     const int64_t lo = -(int64_t(1) << (six_->q() - 1)), hi = (int64_t(1) << (six_->q() - 1)) - 1;
     for (int i = 0; i < 2; ++i) {
-      dq.code.push_back(std::clamp(roundHalfEven(std::ldexp(double(lateD0_[i].encode(d0[i])), lateD0_[i].frac)), lo, hi));
+      dq.code.push_back(std::clamp(roundHalfEven(std::ldexp(lateD0_[i].encode(d0[i]), lateD0_[i].frac)), lo, hi));
       dq.frac.push_back(lateD0_[i].frac);
     }
     const auto a = six_->linear("start2", six_->activate("start1", concat(h1, dq)));
@@ -411,7 +408,7 @@ namespace smartpixels::brgbl::mva {
       const int n = knotsLn_.size();
       int k = std::upper_bound(knotsLn_.begin(), knotsLn_.end(), x) - knotsLn_.begin() - 1;
       k = std::clamp(k, 0, n - 2);
-      const double f = static_cast<float>(std::clamp((x - knotsLn_[k]) / (knotsLn_[k + 1] - knotsLn_[k]), 0., 1.));
+      const double f = std::clamp((x - knotsLn_[k]) / (knotsLn_[k + 1] - knotsLn_[k]), 0., 1.);
       return L[k] + f * (L[k + 1] - L[k]);
     };
     out.start[0] = read(0.01);
