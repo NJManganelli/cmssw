@@ -75,9 +75,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
-#include <iomanip>
 #include <optional>
-#include <sstream>
 
 #include "ap_fixed.h"
 #include "conifer.h"
@@ -124,8 +122,6 @@ public:
   void beginStream(edm::StreamID) override;
   void endStream() override;
   void configureV3(const edm::ParameterSet& iConfig);
-  static void writeV3Dump(std::ostream& out, const edm::Event& iEvent, int track, const smartpixels::v3::Vec5& aOT,
-                          const smartpixels::v3::TrackResult& res);
   void produce(edm::Event&, const edm::EventSetup&) override;
 
   static std::unique_ptr< std::map< std::string, std::map< int, double > > > initializeGlobalCache(edm::ParameterSet const& iPSet) {
@@ -308,8 +304,6 @@ private:
   edm::EDGetTokenT<std::vector<uint16_t>> rangeGroupToken_;
   smartpixels::v3::Geometry v3Geo_;
   const TrackerGeometry* v3GeoTag_ = nullptr;
-  std::string v3DumpPath_;
-  std::unique_ptr<std::ofstream> v3Dump_;
   edm::EDGetTokenT<std::vector<double>> angleKnobToken_;
 
   edm::InputTag L1TrackInputTag;
@@ -612,8 +606,6 @@ void L1SmartPixelsTrackProducer::configureV3(const edm::ParameterSet& iConfig) {
   c.jacobianMaxAbs = seedlessRefitJacobianMaxAbs_;
   c.predAngleMaxAbs = seedlessRefitPredAngleMaxAbs_;
   c.outsideIn = seedlessRefitLayerOrder_ == "outsideIn";
-  c.knownBad = p.getParameter<std::string>("knownBad");
-  v3DumpPath_ = p.getParameter<std::string>("closureDumpFile");
   v3Payloads_ = std::make_unique<smartpixels::v3::Payloads>();
   v3Payloads_->load(edm::FileInPath(p.getParameter<std::string>("payloadManifest")).fullPath());
   const std::string quant = p.getParameter<std::string>("quantScenario");
@@ -643,68 +635,6 @@ void L1SmartPixelsTrackProducer::configureV3(const edm::ParameterSet& iConfig) {
   } else if (!p.getParameter<edm::InputTag>("rangeGroupInputTag").label().empty()) {
     throw cms::Exception("Configuration") << "seedlessRefitV3.rangeGroupInputTag without a quantScenario";
   }
-}
-
-void L1SmartPixelsTrackProducer::writeV3Dump(std::ostream& out, const edm::Event& iEvent, int track,
-                                              const smartpixels::v3::Vec5& aOT,
-                                              const smartpixels::v3::TrackResult& res) {
-  auto num = [](double x) {
-    std::ostringstream o;
-    if (std::isfinite(x))
-      o << std::setprecision(17) << x;
-    else
-      o << "null";
-    return o.str();
-  };
-  auto vec = [&num](const auto& v) {
-    std::string s = "[";
-    for (size_t i = 0; i < v.size(); ++i)
-      s += (i ? ", " : "") + num(v[i]);
-    return s + "]";
-  };
-  auto scoreMargin = [](const std::array<double, 3>& sc) {
-    std::array<double, 3> v = sc;
-    std::sort(v.begin(), v.end(), [](double x, double y) { return (std::isfinite(x) ? x : 1e308) < (std::isfinite(y) ? y : 1e308); });
-    return std::isfinite(v[0]) && std::isfinite(v[1]) ? v[1] - v[0] : std::numeric_limits<double>::infinity();
-  };
-  auto mat = [&vec](const smartpixels::v3::Mat5& m) {
-    std::string s = "[";
-    for (size_t i = 0; i < 5; ++i)
-      s += (i ? ", " : "") + vec(m[i]);
-    return s + "]";
-  };
-  const char* names[5] = {"rInv", "phi0", "tanL", "z0", "d0"};
-  auto helix = [&](const smartpixels::v3::Vec5& a) {
-    std::string s = "{";
-    for (int i = 0; i < 5; ++i)
-      s += std::string(i ? ", " : "") + "\"" + names[i] + "\": " + num(a[i]);
-    return s + "}";
-  };
-  out << "{\"run\": " << iEvent.id().run() << ", \"lumi\": " << iEvent.id().luminosityBlock()
-      << ", \"event\": " << iEvent.id().event() << ", \"track\": " << track << ", \"refit\": "
-      << (res.refit ? "true" : "false") << ", \"nacc\": " << res.nacc << ", \"disc_going\": "
-      << (res.discGoing ? "true" : "false") << ", \"seedClipped\": " << (res.seedClipped ? "true" : "false")
-      << ", \"endCommit\": " << (res.endCommit ? "true" : "false") << ", \"ot\": " << helix(aOT)
-      << ", \"seed_C\": " << mat(res.seedC)
-      << ", \"steps\": [";
-  for (size_t j = 0; j < res.steps.size(); ++j) {
-    const auto& st = res.steps[j];
-    out << (j ? ", " : "") << "{\"step\": " << j << ", \"surface\": " << st.surface << ", \"visited\": "
-        << (st.visited ? "true" : "false") << ", \"accepted\": " << (st.accepted ? "true" : "false")
-        << ", \"detId\": " << st.detId << ", \"cluster\": " << st.cluster << ", \"ncand\": " << st.ncand
-        << ", \"chi2\": " << vec(st.chi2) << ", \"kchoice\": " << st.kchoice << ", \"scores\": " << vec(st.scores)
-        << ", \"skipPrice\": " << num(st.skipPrice) << ", \"rankChi2\": " << num(st.rankChi2)
-        << ", \"rankMargin\": " << num(st.selMargin) << ", \"selMargin\": " << num(scoreMargin(st.scores))
-        << ", \"fallback\": " << (st.fallback ? "true" : "false") << ", \"predGuard\": " << (st.predGuard ? "true" : "false")
-        << ", \"jacZeroed\": " << st.jacZeroed << ", \"angleMode\": [" << st.angleMode[0] << ", " << st.angleMode[1]
-        << "], \"skipLevel\": " << st.skipLevel
-        << ", \"h0\": " << vec(st.h0) << ", \"meas\": " << vec(st.meas) << ", \"sig\": " << vec(st.sig);
-    if (st.accepted)
-      out << ", \"aPre\": " << vec(st.aPre) << ", \"CPred\": " << mat(st.CPred) << ", \"aPost\": " << vec(st.aPost)
-          << ", \"CPost\": " << mat(st.CPost);
-    out << "}";
-  }
-  out << "], \"final\": " << helix(res.a) << ", \"final_C\": " << mat(res.C) << "}\n";
 }
 
 void L1SmartPixelsTrackProducer::endStream() {
@@ -852,10 +782,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
       if (knob.size() != 3 || knob[0] != 1. || knob[1] != 1.)
         throw cms::Exception("SmartPixelsRefitV3") << "the angle knob k != 1 is not ported to the refit's sigma scaling";
       v3Engine.emplace(v3Config_, *v3Payloads_, v3Geo_, v3QuantPayload_.get());
-      if (!v3DumpPath_.empty() && !v3Dump_) {
-        const auto sid = iEvent.streamID().value();
-        v3Dump_ = std::make_unique<std::ofstream>(sid ? v3DumpPath_ + "." + std::to_string(sid) : v3DumpPath_);
-      }
     }
   }
 
@@ -1589,8 +1515,6 @@ void L1SmartPixelsTrackProducer::produce(edm::Event& iEvent, const edm::EventSet
               v3C[i][j] = tc(i, j);
         }
         const smartpixels::v3::TrackResult res = v3Engine->run(v3a, v3C, v3Kpt, drActiveSurface, v3Clusters);
-        if (v3Dump_)
-          writeV3Dump(*v3Dump_, iEvent, this_l1track - 1, v3a, res);
         for (const auto& st : res.steps) {
           if (!st.visited)
             continue;
@@ -2356,8 +2280,6 @@ void L1SmartPixelsTrackProducer::fillDescriptions(edm::ConfigurationDescriptions
                                    "update:alpha:barrel", "update:alpha:disc", "update:beta:barrel", "update:beta:disc"})
         ->setComment("consumer:angle:region entries that use the measured angle (consumers rank, update)");
     v3.add<std::string>("angleSteps", "all")->setComment("all | first | later: the visit steps whose consumers use angles");
-    v3.add<std::string>("knownBad", "")->setComment("TEST ONLY: a planted defect for the closure's known-bads");
-    v3.add<std::string>("closureDumpFile", "")->setComment("TEST ONLY: per-track JSON lines in double precision");
     v3.add<std::string>("quantScenario", "")
         ->setComment("name of a quantization scenario in the output payload; empty = none");
     v3.add<std::string>("quantPayloadManifest", "")

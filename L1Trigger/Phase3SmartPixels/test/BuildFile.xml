@@ -7,11 +7,6 @@
   <use name="FWCore/ParameterSet"/>
   <use name="L1Trigger/Phase3SmartPixels"/>
 </bin>
-<bin file="refitV3NanoClosure.cpp" name="refitV3NanoClosure">
-  <use name="rootgraphics"/>
-  <use name="json"/>
-  <use name="L1Trigger/Phase3SmartPixels"/>
-</bin>
 <test name="testConfigHygiene" command="python3 ${CMSSW_BASE}/src/L1Trigger/Phase3SmartPixels/test/testConfigHygiene.py"/>
 <test name="testCrabDatasetCampaign" command="python3 ${CMSSW_BASE}/src/L1Trigger/Phase3SmartPixels/test/testCrabDatasetCampaign.py"/>
 <bin file="testSmartPixelsOutputEmulator.cpp" name="testSmartPixelsOutputEmulator">
