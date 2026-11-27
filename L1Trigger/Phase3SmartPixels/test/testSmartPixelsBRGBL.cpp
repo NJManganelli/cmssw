@@ -216,11 +216,11 @@ TEST_CASE("brgbl track MVAs: Mitchell's log2 and the encoders", "[brgbl]") {
       R"([{"name":"a","kind":"lin","eps":1,"c":0.5,"k":1,"I":3,"frac":5},
           {"name":"b","kind":"log1p","eps":2,"c":0,"k":0,"I":4,"frac":4},
           {"name":"c","kind":"slog1p","eps":1,"c":0,"k":0,"I":4,"frac":4}])"));
-  CHECK(e[0].encode(1.5) == 2.f);
-  CHECK(e[0].encode(100.) == 4.f);
-  CHECK(e[0].encode(-1e9) == 0.f);
-  CHECK(e[1].encode(6.) == 2.f);
-  CHECK(e[2].encode(-3.) == -2.f);
+  CHECK(e[0].encode(1.5) == 2.);
+  CHECK(e[0].encode(100.) == 4.);
+  CHECK(e[0].encode(-1e9) == 0.);
+  CHECK(e[1].encode(6.) == 2.);
+  CHECK(e[2].encode(-3.) == -2.);
 }
 
 TEST_CASE("brgbl track MVAs: the fixed-point layer rounds half to even and saturates", "[brgbl]") {
