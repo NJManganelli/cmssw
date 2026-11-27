@@ -44,8 +44,17 @@ scram b -j 8
 scram b runtests          # includes testConfigHygiene, testCrabDatasetCampaign, testRefitModesConfig
 ```
 
-Every data file the jobs read is in the branch (the refit v3 payloads, the SmartPixels emulator models, the smear set),
-in cms-data or in the release. The one exception is the optional track heads' models (next section).
+The payload files of this package (the refit v3 payloads, the SmartPixels emulator models, the output payload, the
+PixelAV angle sets, the smear set) are not in the repository. Install the SmartPixels payload set, a folder with a
+`manifest.json`, into the area's external data folder, where `edm::FileInPath` finds each file under its usual name
+(`data/README.md`):
+
+```bash
+python3 L1Trigger/Phase3SmartPixels/test/installSmartPixelsPayloads.py <payload set folder>
+```
+
+CRAB ships the external folder with `config.JobType.sendExternalFolder = True`, which the generators in `test/` set.
+Every other data file is in cms-data or in the release, except the optional track heads' models (next section).
 
 ## Version
 

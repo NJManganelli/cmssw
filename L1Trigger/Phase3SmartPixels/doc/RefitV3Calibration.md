@@ -18,9 +18,10 @@ implementation is ngtagger-train `eval_refitq/replay/`.
 5. **Export:** the replay agent exports the specification (`replay/export_v3.py`), then
    ```
    python eval_refitq/v3cmssw/export_cmssw.py --spec <spec> --set-id v<N> --physics-checks <ids> \
-       --out L1Trigger/Phase3SmartPixels/data/refit_v3/v<N>
+       --out <payload set>/refit_v3/v<N>
    ```
    The converter tabulates every lookup through the replay's own code at every index along each axis
-   and checks the written correctionlib files against itself before writing the manifest.
+   and checks the written correctionlib files against itself before writing the manifest. The new files join the
+   payload set's `manifest.json`, and the set is installed as `data/README.md` describes; they are not committed.
 6. **Checks:** `testSmartPixelsRefitV3` (unit) must pass; any comparison with the replay is made outside
    CMSSW. Then point `seedlessRefitV3.payloadManifest` at the new set.
