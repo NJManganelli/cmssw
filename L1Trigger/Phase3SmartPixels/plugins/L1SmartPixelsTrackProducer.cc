@@ -379,6 +379,17 @@ L1SmartPixelsTrackProducer::L1SmartPixelsTrackProducer(edm::ParameterSet const& 
   L1Tk_minNStub = iConfig.getParameter<int>("L1Tk_minNStub");
   outputCollectionName_ = iConfig.getParameter<std::string>("outputCollectionName");
   smartPixelsEmulatorMode_ = iConfig.getParameter<std::string>("smartPixelsEmulatorMode");
+  const std::set<std::string> implementedModes{"passthrough",
+                                               "passthroughFloat",
+                                               "passthroughHW",
+                                               "trackingParticleTruth",
+                                               "correctionlibRegression",
+                                               "seedlessRefit"};
+  if (!implementedModes.count(smartPixelsEmulatorMode_))
+    throw cms::Exception("Configuration")
+        << "smartPixelsEmulatorMode '" << smartPixelsEmulatorMode_
+        << "' is not implemented; use passthrough, passthroughFloat, passthroughHW, trackingParticleTruth, "
+           "correctionlibRegression or seedlessRefit.";
   smartPixelsActiveLayers_ = iConfig.getParameter<std::string>("smartPixelsActiveLayers");
   smartPixelsCorrectionSet_ = iConfig.getParameter<edm::FileInPath>("smartPixelsCorrectionSet").fullPath();
 
@@ -535,19 +546,6 @@ L1SmartPixelsTrackProducer::L1SmartPixelsTrackProducer(edm::ParameterSet const& 
     std::string cmap_phi_name = "phi_relative_smear_compound_" + smartPixelsActiveLayers_;
     std::string cmap_z0_name = "z0_relative_smear_compound_" + smartPixelsActiveLayers_;
     std::string cmap_d0_name = "d0_relative_smear_compound_" + smartPixelsActiveLayers_;
-    cMap_pt = cSet->compound().at(cmap_pt_name);
-    cMap_eta = cSet->compound().at(cmap_eta_name);
-    cMap_phi = cSet->compound().at(cmap_phi_name);
-    cMap_z0 = cSet->compound().at(cmap_z0_name);
-    cMap_d0 = cSet->compound().at(cmap_d0_name);
-  }
-  else if( smartPixelsEmulatorMode_ == "correctionlibTPToySmear") {
-    auto cSet = correction::CorrectionSet::from_file(smartPixelsCorrectionSet_);
-    std::string cmap_pt_name = "pt_smear_compound_" + smartPixelsActiveLayers_;
-    std::string cmap_eta_name = "eta_smear_compound_" + smartPixelsActiveLayers_;
-    std::string cmap_phi_name = "phi_smear_compound_" + smartPixelsActiveLayers_;
-    std::string cmap_z0_name = "z0_smear_compound_" + smartPixelsActiveLayers_;
-    std::string cmap_d0_name = "d0_smear_compound_" + smartPixelsActiveLayers_;
     cMap_pt = cSet->compound().at(cmap_pt_name);
     cMap_eta = cSet->compound().at(cmap_eta_name);
     cMap_phi = cSet->compound().at(cmap_phi_name);
@@ -2205,9 +2203,9 @@ void L1SmartPixelsTrackProducer::fillDescriptions(edm::ConfigurationDescriptions
   desc.add<edm::InputTag>("MCTruthStubInputTag", edm::InputTag("TTStubAssociatorFromPixelDigis", "StubAccepted"));
   desc.add<edm::InputTag>("TrackingParticleInputTag", edm::InputTag("mix", "MergedTrackTruth"));
   desc.add<std::string>("outputCollectionName", "Level1TTTracksEmulation");
-  desc.add<std::string>("smartPixelsEmulatorMode", "passthrough")->setComment("passthrough, passthroughFloat, passthroughHW, trackingParticleTruth, correctionlibRegression, correctionlibTPToySmear");
+  desc.add<std::string>("smartPixelsEmulatorMode", "passthrough")->setComment("passthrough, passthroughFloat, passthroughHW, trackingParticleTruth, correctionlibRegression, seedlessRefit");
   desc.add<std::string>("smartPixelsActiveLayers", "0000")->setComment("Active SmartPixels surfaces: character k switches barrel layer k and disc k, e.g. '0110' activates layers and discs 2 and 3");
-  desc.add<edm::FileInPath>("smartPixelsCorrectionSet")->setComment("Name of json file containing the correctionlib set used for smartPixelsEmulatorMode (correctionlibRegression | correctionlibTPToySmear )");
+  desc.add<edm::FileInPath>("smartPixelsCorrectionSet")->setComment("Name of json file containing the correctionlib set used for smartPixelsEmulatorMode correctionlibRegression");
   desc.add<std::vector<double>>("seedlessRefitWindowRPhi", std::vector<double>{0.05, 0.17, 0.5, 0.9})
       ->setComment("per-layer r-phi search-window half-widths [cm]");
   desc.add<std::vector<double>>("seedlessRefitWindowZ", std::vector<double>{0.45, 0.35, 0.25, 0.2})
