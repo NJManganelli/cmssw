@@ -48,7 +48,6 @@ def _resolvePixelavAngleSet(payload):
   cwd_candidate = os.path.join(os.getcwd(), os.path.basename(payload))
   if os.path.exists(cwd_candidate):
     return cwd_candidate
-  # fall through with the base name; the producer fails if it cannot be read
   return os.path.basename(payload)
 
 

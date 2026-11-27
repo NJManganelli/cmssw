@@ -46,7 +46,6 @@ TEST_CASE("refit v3 R tables", "[refitV3]") {
   for (const auto& e : reference().at("rtables")) {
     const double size = e.at("size").get<double>(), cot = std::abs(e.at("cotPred").get<double>());
     const bool u = e.at("table").get<std::string>() == "u";
-    // the producer passes integer cluster sizes; the reference also probes half-integers and 0
     const double got = u ? payloads().rU(static_cast<int>(size), cot) : payloads().rV(static_cast<int>(size), cot);
     if (size == std::floor(size))
       REQUIRE(same(got, e.at("width").get<double>()));

@@ -1,6 +1,5 @@
 import FWCore.ParameterSet.Config as cms
 
-# Emulated SmartPixels sensor outputs for the truncated quantization scenarios.
 spixSmartPixelsOutputs = cms.EDProducer(
     "SmartPixelsOutputEmulator",
     smartPixelsRecHits=cms.InputTag("spixSmartPixelsRecHits"),

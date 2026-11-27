@@ -72,7 +72,6 @@ public:
       const GlobalVector ex = det->toGlobal(LocalVector(1., 0., 0.));
       const GlobalVector ey = det->toGlobal(LocalVector(0., 1., 0.));
       const GlobalVector ez = det->toGlobal(LocalVector(0., 0., 1.));
-      // the consumers assume a right-handed orthonormal frame
       worstOrtho = std::max({worstOrtho,
                              std::abs(static_cast<double>(ex.dot(ey))),
                              std::abs(static_cast<double>(ex.dot(ez))),

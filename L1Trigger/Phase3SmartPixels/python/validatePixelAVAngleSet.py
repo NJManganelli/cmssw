@@ -25,9 +25,7 @@ PRNG_CORRECTIONS = {
     "spix_angle_prng_beta": ("stdnormal", ["cotBeta", "bLocalY", "layer", "cotAlpha"]),
     "spix_angle_valid_flat": ("stdflat", ["bLocalY", "cotBeta", "cotAlpha", "layer"]),
 }
-# Terminal corrections of the fused shift, with five inputs (the four plain inputs and prngAcc).
 FINAL_CORRECTIONS = ["spix_angle_alpha_final", "spix_angle_beta_final"]
-# Two-piece smear compounds: name -> stack, combined with output_op "*".
 COMPOUNDS = {
     "spix_angle_alpha_smear": ["spix_angle_alpha_sigma", "spix_angle_prng"],
     "spix_angle_beta_smear": ["spix_angle_beta_sigma", "spix_angle_prng_beta"],

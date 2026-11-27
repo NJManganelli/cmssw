@@ -86,21 +86,17 @@ process.l1tSC4NGJetProducer.l1tSC4NGJetModelPath = cms.string(l1tSC4NGJetModelPa
 process.out = cms.OutputModule("PoolOutputModule",
         fileName = cms.untracked.string(inoptions.outputFile),
         outputCommands = cms.untracked.vstring("drop *",
-            # --- GEN
             "keep *_genParticles_*_*",
             "keep *_ak4GenJetsNoNu_*_*",
             "keep *_genMetTrue_*_*",
-            # --- Track TPs
             "keep *_l1tTTTracksFromTrackletEmulation_*_*",
             "keep *_l1tTTTracksFromExtendedTrackletEmulation_*_*",
             "keep *_TTTrackAssociatorFromPixelDigis_*_*",
             "keep *_TTTrackAssociatorFromPixelDigisExtended_*_*",
-            # --- Calo TPs
             "keep *_simEcalEBTriggerPrimitiveDigis_*_*",
             "keep *_simHcalTriggerPrimitiveDigis_*_*",
             "keep *_simCaloStage2Layer1Digis_*_*",
             "keep *_simCaloStage2Digis_*_*",
-            # --- Muon TPs
             "keep *_simMuonRPCDigis_*_*",
             "keep *_simMuonGEMPadDigis_*_*",
             "keep *_simMuonGEMPadDigiClusters_*_*",
@@ -130,16 +126,13 @@ process.out = cms.OutputModule("PoolOutputModule",
             "keep *_simGtStage2Digis_*_*",
             "keep *_CalibratedDigis_*_*",
             "keep *_dtTriggerPhase2PrimitiveDigis_*_*",
-            # --- HGCal TPs
             "keep l1tHGCalTriggerCellBXVector_l1tHGCalVFEProducer_*_*",
             "keep l1tHGCalMulticlusterBXVector_l1tHGCalBackEndLayer2Producer_*_*",
             "keep l1tHGCalTowerBXVector_l1tHGCalTowerProducer_*_*",
-            # --- GCT reconstruction
             "keep *_l1tEGammaClusterEmuProducer_*_*",
             "keep *_l1tTowerCalibration_*_*",
             "keep *_l1tCaloJet_*_*",
             "keep *_l1tCaloJetHTT_*_*",
-            # --- GTT reconstruction
             "keep *_l1tVertexFinder_*_*",
             "keep *_l1tVertexFinderEmulator_*_*",
             "keep *_l1tTrackJets_*_*",
@@ -152,12 +145,10 @@ process.out = cms.OutputModule("PoolOutputModule",
             "keep *_l1tTrackerEmuEtMiss_*_*",
             "keep *_l1tTrackerEmuHTMiss_*_*",
             "keep *_l1tTrackerEmuHTMissExtended_*_*",
-            # --- GMT reconstruction
             "keep *_l1tStubsGmt_*_*",
             "keep *_l1tKMTFMuonsGmt_*_*",
             "keep *_l1tFwdMuonsGmt_*_*",
             "keep *_l1tSAMuonsGmt_*_*",
-            # --- SmartPixels
             "keep *_l1tSmartPixelsTrackProducerW*_*_*",
             "keep *_l1tSmartPixelsTrackProducerExtendedW*_*_*",
         ),

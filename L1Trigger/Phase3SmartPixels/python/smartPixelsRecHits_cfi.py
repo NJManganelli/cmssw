@@ -1,6 +1,5 @@
 import FWCore.ParameterSet.Config as cms
 
-# Inner-tracker pixel rec hits with the SmartPixels sensor angle estimate.
 smartPixelsRecHits = cms.EDProducer(
     "SmartPixelsRecHitProducer",
     pixelRecHits=cms.InputTag("spixPixelRecHits"),
