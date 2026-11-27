@@ -1,18 +1,7 @@
 #!/usr/bin/env python3
-"""SmartPixelsTruthDumper TTrees -> three parquet tables (crossings, particles, sensors) + sizes.json.
+"""Convert the SmartPixelsTruthDumper TTrees to three parquet tables (crossings, particles, sensors), with module-frame quantities in the PixelAV convention (CONVENTION below).
 
   python3 truthDumpToParquet.py OUTDIR truthdump.root [more.root ...] [--events-per-group 4] [--module truthDump]
-
-Needs uproot, pyarrow, numpy (e.g. the pixi env in ~/smartpixels/doc-archive/seedless-refit-slides/).
-- events in (run, lumi, event) order over all input files (e.g. one job split with skipEvents); crossings within
-  an event by detId (the analyzer's order), particles by key;
-- the sensor geometry and field are copied onto every crossing (dictionary encoding keeps them cheap);
-- the analyzer's not-applicable markers (NaN, process_type -1, hit_pdgId 0 off sim hits) become parquet nulls;
-- every module-frame quantity (positions, directions, angles, field components, module axes, pitches and sizes) is
-  written in the PixelAV convention and named pixelav_*; the TTree is in the CMSSW module frame. The relation
-  (CONVENTION below, also stored in the parquet metadata): cms_x = -pixelav_y, cms_y = -pixelav_x,
-  cms_z = -pixelav_z; cms_cot_alpha = +pixelav_cot_beta, cms_cot_beta = +pixelav_cot_alpha;
-- zstd, one row group per --events-per-group events. Column definitions: the schema note README.md.
 """
 import argparse
 import json
@@ -27,7 +16,6 @@ SOURCE_NAMES = ["sim hit", "helix", "charge only"]
 KIN_NAMES = ["SimTrack", "TrackingParticle", "none"]
 END_NAMES = ["none", "TrackingParticle decay vertex", "SimVertex"]
 
-# copied from sensors onto each crossing, joined on detId
 DENORM = (["surface", "part", "subdet", "layer", "disc", "side", "ring"]
           + [f"centre_{c}" for c in "xyz"]
           + [f"pixelav_{a}_axis_{c}" for a in "xyz" for c in "xyz"]
@@ -141,7 +129,7 @@ def sensors_table(f):
     for k, v in s.items():
         if k not in cms_frame:
             cols[k] = arrow_col(v)
-    for g in "xyz":      # the three axes as global vectors, and the field components
+    for g in "xyz":
         for c, v in to_pixelav(lambda a: s[f"local_{a}_axis_{g}"]).items():
             cols[f"pixelav_{c}_axis_{g}"] = arrow_col(v)
     for c, v in to_pixelav(lambda a: s[f"b_local_{a}"]).items():
@@ -196,7 +184,6 @@ def crossings_table(x, sensors):
     out["helix_pixelav_y"] = arrow_col(-x["helix_local_x"])
     out["helix_pixelav_cot_alpha"] = arrow_col(x["helix_cot_beta"])
     out["helix_pixelav_cot_beta"] = arrow_col(x["helix_cot_alpha"])
-    # denormalised sensor geometry and field
     sdet = sensors.column("detId").to_numpy()
     idx = np.searchsorted(sdet, x["detId"])
     if np.any(idx >= len(sdet)) or np.any(sdet[np.minimum(idx, len(sdet) - 1)] != x["detId"]):
