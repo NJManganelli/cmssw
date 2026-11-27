@@ -1,20 +1,16 @@
 """Truth dump of every particle crossing an inner-tracker pixel module (SmartPixelsTruthDumper) to flat TTrees, on a geometry built without alignment.
 
-  cmsRun runTruthDump_cfg.py sample=relval maxEvents=2 outputFile=truthdump.root
+  cmsRun runTruthDump_cfg.py sample=relval inputFiles=file:<input file> maxEvents=2 outputFile=truthdump.root
 """
 import FWCore.ParameterSet.Config as cms
 from FWCore.ParameterSet.VarParsing import VarParsing
 
 SAMPLES = {
     "relval": dict(
-        files=["file:/host_volumes/NJM256GBSD/smartpixels-cmssw-testfiles/"
-               "RelValTTbar_14TeV_PU_150X_mcRun4_realistic_v1_STD_D121_RegeneratedGS_PU-v1_file1.root"],
         geometry="Configuration.Geometry.GeometryExtendedRun4D121Reco_cff",
         era=("Configuration.Eras.Era_Phase2C22I13M9_cff", "Phase2C22I13M9"),
     ),
     "spring24": dict(
-        files=["file:/host_volumes/WDMac/smartpixels_scratch/inputs_140X/"
-               "TT_TuneCP5_14TeV-powheg-pythia8_PU200_Trk1GeV_140X_mcRun4_realistic_v4-v2_file1_100evts_numEvent100.root"],
         geometry="Configuration.Geometry.GeometryExtendedRun4D110Reco_cff",
         era=("Configuration.Eras.Era_Phase2C17I13M9_cff", "Phase2C17I13M9"),
     ),
@@ -22,15 +18,17 @@ SAMPLES = {
 
 o = VarParsing("analysis")
 o.register("sample", "relval", VarParsing.multiplicity.singleton, VarParsing.varType.string,
-           "relval | spring24 (sets input file, geometry and era)")
+           "relval | spring24 (sets geometry and era)")
 o.register("skip", 0, VarParsing.multiplicity.singleton, VarParsing.varType.int, "skipEvents")
 o.register("chargeOnly", True, VarParsing.multiplicity.singleton, VarParsing.varType.bool,
            "also write linked (particle, module) pairs that have neither a sim hit nor a charged TrackingParticle")
 o.setDefault("maxEvents", 2)
-o.setDefault("outputFile", "/work/truth_dump/truthdump.root")
+o.setDefault("outputFile", "truthdump.root")
 o.parseArguments()
 if o.sample not in SAMPLES:
     raise ValueError(f"sample must be one of {sorted(SAMPLES)}, got {o.sample!r}")
+if not o.inputFiles:
+    raise ValueError("inputFiles is required")
 S = SAMPLES[o.sample]
 
 _era = __import__(S["era"][0], fromlist=[S["era"][1]])
@@ -48,7 +46,7 @@ process.trackerGeometry.applyAlignment = False
 process.maxEvents = cms.untracked.PSet(input=cms.untracked.int32(o.maxEvents))
 process.source = cms.Source(
     "PoolSource",
-    fileNames=cms.untracked.vstring(*(o.inputFiles or S["files"])),
+    fileNames=cms.untracked.vstring(*o.inputFiles),
     skipEvents=cms.untracked.uint32(o.skip),
     # read the truth products only; TrackingParticles descend from the (dropped) HepMC product, so keep descendants
     inputCommands=cms.untracked.vstring(
