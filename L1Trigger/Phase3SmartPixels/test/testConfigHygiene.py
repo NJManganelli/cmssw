@@ -14,7 +14,7 @@ import re
 import sys
 
 PACKAGES = ("L1Trigger/Phase3SmartPixels", "DPGAnalysis/Phase3SmartPixelsNanoAOD", "DPGAnalysis/Phase2L1TNanoAOD",
-            "DataFormats/Phase3SmartPixels", "SmartPixelsStudies/ClusterAdcNtuple")
+            "DataFormats/Phase3SmartPixels", "SmartPixelsStudies/ClusterAdcNtuple", "SmartPixelsStudies/TruthDump")
 LOCAL_PATHS = re.compile(r"/host_volumes|/Volumes/|/Users/|NJM256GBSD|WDMac|(?<![\w.])/work/")
 FILE_ACCESS = re.compile(r"^\s*(import|from)\s+uproot\b|\buproot\.\w|TFile\.Open\s*\(|ROOT\.TFile\s*\(|inputEventBranches")
 SELF = os.path.abspath(__file__)
