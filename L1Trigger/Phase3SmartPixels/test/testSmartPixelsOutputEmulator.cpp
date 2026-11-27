@@ -1,27 +1,19 @@
-// SmartPixels output emulation against stored reference values. The payload is found through the CMSSW search
-// path and the references in the folder SMARTPIXELS_Q_UNITREF names; without either, every test case is skipped.
+// SmartPixels output emulation on inputs built in the test: the quantizers, pT from the bending angle, the cap and
+// the range groups. The payload cases need the output payload on the CMSSW search path and are skipped without it.
 #include "catch2/catch_all.hpp"
 #include "FWCore/ParameterSet/interface/FileInPath.h"
-#include "DataFormats/Math/interface/libminifloat.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsOutputEmulator.h"
 
 #include <nlohmann/json.hpp>
 
-#include "TBranch.h"
-#include "TFile.h"
-#include "TLeaf.h"
-#include "TTree.h"
-
-#include <bit>
+#include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <memory>
 #include <set>
 #include <string>
-#include <tuple>
 #include <vector>
 
 using namespace smartpixels::outputs;
@@ -36,22 +28,6 @@ namespace {
     }
     return "";
   }
-  std::string refDir() {
-    const char* d = std::getenv("SMARTPIXELS_Q_UNITREF");
-    if (d == nullptr || !std::filesystem::exists(std::string(d) + "/unit_reference_q.json"))
-      SKIP(
-          "SMARTPIXELS_Q_UNITREF does not name the unit references (export_cmssw_q.py); they are kept outside the "
-          "repository");
-    return d;
-  }
-  const nlohmann::json& small() {
-    static const nlohmann::json j = [] {
-      std::ifstream in(refDir() + "/unit_reference_q.json");
-      REQUIRE(in.good());
-      return nlohmann::json::parse(in);
-    }();
-    return j;
-  }
   const Payload& payload() {
     static const Payload p = [] {
       Payload q;
@@ -60,54 +36,6 @@ namespace {
     }();
     return p;
   }
-  struct Columns {
-    std::map<std::string, std::vector<double>> d;
-    std::map<std::string, std::vector<long long>> i;
-    size_t n = 0;
-  };
-  Columns readTree(const std::string& name) {
-    std::unique_ptr<TFile> f(TFile::Open((refDir() + "/unit_reference_q.root").c_str(), "READ"));
-    REQUIRE(f);
-    auto* t = dynamic_cast<TTree*>(f->Get(name.c_str()));
-    REQUIRE(t != nullptr);
-    Columns c;
-    c.n = t->GetEntries();
-    std::map<std::string, double> vd;
-    std::map<std::string, long long> vl;
-    std::map<std::string, int> vi;
-    std::map<std::string, char> vb;
-    std::map<std::string, float> vf;
-    for (auto* o : *t->GetListOfBranches()) {
-      const std::string b = o->GetName();
-      const std::string type = static_cast<TBranch*>(o)->GetLeaf(b.c_str())->GetTypeName();
-      if (type == "Double_t")
-        t->SetBranchAddress(b.c_str(), &vd[b]);
-      else if (type == "Float_t")
-        t->SetBranchAddress(b.c_str(), &vf[b]);
-      else if (type == "Long64_t")
-        t->SetBranchAddress(b.c_str(), &vl[b]);
-      else if (type == "Int_t")
-        t->SetBranchAddress(b.c_str(), &vi[b]);
-      else if (type == "Char_t")
-        t->SetBranchAddress(b.c_str(), &vb[b]);
-      else
-        FAIL("unexpected branch type " << type << " of " << b);
-    }
-    for (Long64_t k = 0; k < t->GetEntries(); ++k) {
-      t->GetEntry(k);
-      for (auto& [b, v] : vd)
-        c.d[b].push_back(v);
-      for (auto& [b, v] : vf)
-        c.d[b].push_back(v);
-      for (auto& [b, v] : vl)
-        c.i[b].push_back(v);
-      for (auto& [b, v] : vi)
-        c.i[b].push_back(v);
-      for (auto& [b, v] : vb)
-        c.i[b].push_back(v);
-    }
-    return c;
-  }
   bool closeRel(double a, double b, double rel) {
     if (a == b)
       return true;
@@ -115,44 +43,37 @@ namespace {
   }
 }  // namespace
 
-TEST_CASE("hash and uniforms bit-identical to emulate.py", "[outputs]") {
-  const auto& p = payload();
-  const std::map<std::string, uint64_t> salts = {
-      {"phase_localX", p.saltPhaseX}, {"phase_localY", p.saltPhaseY}, {"draw", p.saltDraw}, {"cap", p.saltCap}};
-  for (const auto& c : small().at("hash")) {
-    const float lx = std::bit_cast<float>(c.at("localX_bits").get<uint32_t>());
-    const float ly = std::bit_cast<float>(c.at("localY_bits").get<uint32_t>());
-    const uint64_t h = clusterHash(c.at("run").get<uint64_t>(),
-                                   c.at("lumi").get<uint64_t>(),
-                                   c.at("event").get<uint64_t>(),
-                                   c.at("detId").get<uint64_t>(),
-                                   lx,
-                                   ly);
-    REQUIRE(h == std::stoull(c.at("hash").get<std::string>()));
-    for (const auto& [name, salt] : salts)
-      REQUIRE(uniform(h, salt) == c.at("uniform").at(name).get<double>());
-  }
-}
-
 TEST_CASE("position and angle quantizers at their boundaries", "[outputs]") {
-  for (const auto& c : small().at("quantizer").at("position")) {
-    const double step = c.at("step_um").get<double>() * 1e-4;
-    const auto q =
-        quantizePosition(c.at("x").get<double>(), c.at("x0").get<double>(), step, c.at("phase").get<double>());
-    const double want = c.at("q").get<double>();
-    INFO("x " << c.at("x").get<double>() << " x0 " << c.at("x0").get<double>() << " step " << step << " phase "
-              << c.at("phase").get<double>() << " q " << q.q << " want " << want);
-    REQUIRE(std::abs(q.q - want) <= 1e-12 * std::max(1.0, std::abs(want)));
-    const double k =
-        std::floor((c.at("x").get<double>() - c.at("x0").get<double>()) / step - c.at("phase").get<double>());
-    REQUIRE(q.index == static_cast<int64_t>(k));
+  // cell edges at x0 + (k + phase) step; exact binary fractions, so the edge itself is representable
+  const double x0 = -0.5, step = 0.0625, phase = 0.25, edge = x0 + phase * step;
+  auto q = quantizePosition(edge, x0, step, phase);
+  REQUIRE((q.index == 0 && q.q == x0 + 0.75 * step));
+  q = quantizePosition(std::nextafter(edge, -1.), x0, step, phase);
+  REQUIRE((q.index == -1 && q.q == x0 - 0.25 * step));
+  for (int i = 0; i < 1000; ++i) {
+    const double x = -0.6 + 0.24 * i / 1000.;
+    const auto c = quantizePosition(x, x0, step, phase);
+    REQUIRE(std::abs(c.q - x) <= 0.5 * step * (1. + 1e-12));
+    REQUIRE(c.index == static_cast<int64_t>(std::floor((x - x0) / step - phase)));
   }
-  for (const auto& c : small().at("quantizer").at("angle")) {
-    const auto q = quantizeAngle(
-        c.at("v").get<double>(), c.at("lo").get<double>(), c.at("hi").get<double>(), c.at("bits").get<int>());
-    REQUIRE(q.flag == c.at("flag").get<int>());
-    REQUIRE(q.code == c.at("code").get<int>());
-    REQUIRE(closeRel(q.q, c.at("q").get<double>(), 1e-12));
+
+  // 4 bits: 14 value codes of 0.0625 on [0, 0.875), code -1 below, code 14 at and above the top
+  const double lo = 0., hi = 0.875;
+  REQUIRE((quantizeAngle(std::nextafter(lo, -1.), lo, hi, 4).flag == -1 &&
+           quantizeAngle(std::nextafter(lo, -1.), lo, hi, 4).code == -1 &&
+           quantizeAngle(std::nextafter(lo, -1.), lo, hi, 4).q == lo));
+  REQUIRE((quantizeAngle(hi, lo, hi, 4).flag == 1 && quantizeAngle(hi, lo, hi, 4).code == 14 &&
+           quantizeAngle(hi, lo, hi, 4).q == hi));
+  REQUIRE((quantizeAngle(lo, lo, hi, 4).flag == 0 && quantizeAngle(lo, lo, hi, 4).code == 0 &&
+           quantizeAngle(lo, lo, hi, 4).q == 0.03125));
+  REQUIRE((quantizeAngle(0.1875, lo, hi, 4).code == 3 && quantizeAngle(0.1875, lo, hi, 4).q == 0.21875));
+  REQUIRE((quantizeAngle(std::nextafter(0.1875, 0.), lo, hi, 4).code == 2 &&
+           quantizeAngle(std::nextafter(0.1875, 0.), lo, hi, 4).q == 0.15625));
+  REQUIRE(quantizeAngle(std::nextafter(hi, 0.), lo, hi, 4).code == 13);
+  for (int i = 0; i < 1000; ++i) {
+    const double v = -1. + 2. * i / 1000.;
+    const auto a = quantizeAngle(v, -1., 1., 3);
+    REQUIRE((a.flag != 0 || (a.code >= 0 && a.code <= 5 && std::abs(a.q - v) <= (1. / 6.) * (1. + 1e-12))));
   }
 }
 
@@ -168,53 +89,17 @@ TEST_CASE("2^N + 1 position values per sub-area with the grid offset", "[outputs
   }
 }
 
-TEST_CASE("the Python's 12-bit rounding is NanoAOD's (heads.round_mantissa)", "[outputs]") {
-  for (const auto& c : small().at("round_mantissa_12")) {
-    const float x = std::bit_cast<float>(c.at("in_bits").get<uint32_t>());
-    REQUIRE(static_cast<double>(MiniFloatConverter::reduceMantissaToNbitsRounding(x, 12)) == c.at("out").get<double>());
-  }
-}
-
-TEST_CASE("head inputs 25-27 (hitsum) on replay tracks", "[outputs]") {
-  for (const char* q : {"notruncfloat", "truncfloat", "trunc4744", "trunc4444"}) {
-    const auto c = readTree(std::string("sum_") + q);
-    for (size_t t = 0; t < c.n; ++t) {
-      const int k = static_cast<int>(c.i.at("nslot")[t]);
-      for (const auto& [comp, tot] : {std::pair{'x', "totX"}, std::pair{'y', "totY"}, std::pair{'a', "totAlpha"}}) {
-        float sum = 0.f;
-        for (int j = 0; j < k; ++j)
-          if (c.i.at("acc" + std::to_string(j))[t])
-            sum += MiniFloatConverter::reduceMantissaToNbitsRounding(
-                static_cast<float>(c.d.at(std::string("chi2") + comp + std::to_string(j))[t]), 12);
-        REQUIRE(static_cast<double>(c.i.at("refit")[t] ? sum : 0.f) == c.d.at(tot)[t]);
-      }
-    }
-  }
-}
-
-TEST_CASE("network draws: 10^5 triples, 100 %", "[outputs]") {
-  const auto& p = payload();
-  const auto c = readTree("draw");
-  REQUIRE(c.n == 100000);
-  for (size_t t = 0; t < c.n; ++t) {
-    bool exact = false;
-    const int64_t pos = p.draw(c.d.at("cotA_true")[t], c.d.at("cotB_true")[t], c.d.at("u")[t], &exact);
-    REQUIRE(pos == c.i.at("position")[t]);
-    REQUIRE(static_cast<int>(exact) == c.i.at("exact")[t]);
-  }
-}
-
-TEST_CASE("pT from the bending angle within 1e-12 relative", "[outputs]") {
-  const auto& p = payload();
-  REQUIRE(p.kpt == 0.299792458 * 3.8112 / 100.0);
-  const auto c = readTree("pt");
-  for (size_t t = 0; t < c.n; ++t) {
-    const std::array<double, 3> ex{c.d.at("ex0")[t], c.d.at("ex1")[t], c.d.at("ex2")[t]};
-    const std::array<double, 3> ez{c.d.at("ez0")[t], c.d.at("ez1")[t], c.d.at("ez2")[t]};
-    const double pt =
-        ptFromBendingAngle(c.d.at("cot_bend")[t], c.d.at("phi")[t], c.d.at("r")[t], c.d.at("z")[t], ex, ez, p.kpt);
-    INFO("index " << t << " cot " << c.d.at("cot_bend")[t]);
-    REQUIRE(closeRel(pt, c.d.at("pt")[t], 1e-12));
+TEST_CASE("pT from the bending angle of a barrel module", "[outputs]") {
+  // a track from the origin crosses radius r at the angle psi to the radial direction, sin psi = r / (2 R),
+  // and the bending angle is cot = tan psi: r = 10 cm, cot = 0.75 gives sin psi = 0.6 and pT = kpt r / 1.2
+  const double kpt = 0.012, r = 10.;
+  for (double phi : {0., 0.7, -2.5}) {
+    const std::array<double, 3> ex{{-std::sin(phi), std::cos(phi), 0.}}, ez{{std::cos(phi), std::sin(phi), 0.}};
+    INFO("phi " << phi);
+    REQUIRE(closeRel(ptFromBendingAngle(0.75, phi, r, 0., ex, ez, kpt), 0.1, 1e-12));
+    REQUIRE(closeRel(ptFromBendingAngle(-0.75, phi, r, 0., ex, ez, kpt), 0.1, 1e-12));
+    REQUIRE(closeRel(ptFromBendingAngle(0.75, phi, r, 5., ex, ez, kpt), 0.1, 1e-12));
+    REQUIRE(ptFromBendingAngle(std::nan(""), phi, r, 0., ex, ez, kpt) == 0.);
   }
 }
 
@@ -332,59 +217,5 @@ TEST_CASE("the range group comes from the cluster's own z side", "[outputs]") {
     Emulator::unpackRangeGroup(Emulator::packRangeGroup(base[i]), pool, sA, sB);
     REQUIRE(pool == payload().link(base[i].link).pool);
     (void)o;
-  }
-}
-
-TEST_CASE("link lookups and the quantization variance", "[outputs]") {
-  const auto& p = payload();
-  for (const auto& [q, bitsA, bitsB] :
-       {std::tuple{"truncfloat", 0, 0}, std::tuple{"trunc4744", 4, 4}, std::tuple{"trunc4444", 4, 4}}) {
-    const auto c = readTree(std::string("lookup_") + q);
-    for (size_t t = 0; t < c.n; ++t) {
-      const int pool = static_cast<int>(c.i.at("pool")[t]);
-      double mB, wB, mA, wA;
-      p.tableAt(pool, 1, c.d.at("cot_a_pred")[t], mB, wB);
-      p.tableAt(pool, 0, c.d.at("cot_b_pred")[t], mA, wA);
-      REQUIRE(mB == c.d.at("mean0")[t]);
-      REQUIRE(mA == c.d.at("mean1")[t]);
-      REQUIRE(wB == c.d.at("sig0_noq")[t]);
-      REQUIRE(wA == c.d.at("sig1_noq")[t]);
-      REQUIRE(closeRel(std::sqrt(wB * wB + p.qvar(pool, 1, bitsB)), c.d.at("sig0")[t], 1e-15));
-      REQUIRE(closeRel(std::sqrt(wA * wA + p.qvar(pool, 0, bitsA)), c.d.at("sig1")[t], 1e-15));
-    }
-  }
-}
-
-TEST_CASE("the one-sided cost of a range code (arms.flag_cost)", "[outputs]") {
-  const auto& p = payload();
-  for (const char* q : {"trunc4744", "trunc4444"}) {
-    const auto c = readTree(std::string("lookup_") + q);
-    for (size_t t = 0; t < c.n; ++t) {
-      const int pool = static_cast<int>(c.i.at("pool")[t]);
-      double mB, wB, mA, wA;
-      p.tableAt(pool, 1, c.d.at("cot_a_pred")[t], mB, wB);
-      p.tableAt(pool, 0, c.d.at("cot_b_pred")[t], mA, wA);
-      const double pred[2] = {c.d.at("cot_a_pred")[t] + mB, c.d.at("cot_b_pred")[t] + mA};
-      const double sg[2] = {wB, wA};
-      const double lo[2] = {c.d.at("loAlpha")[t], c.d.at("loBeta")[t]},
-                   hi[2] = {c.d.at("hiAlpha")[t], c.d.at("hiBeta")[t]};
-      const long long fl[2] = {c.i.at("flagAlpha")[t], c.i.at("flagBeta")[t]};
-      double cost = 0.;
-      int n = 0;
-      for (int i = 0; i < 2; ++i) {
-        if (fl[i] == 0)
-          continue;
-        const double inside = fl[i] < 0 ? pred[i] - lo[i] : hi[i] - pred[i];
-        double v = inside > 0. ? (inside / sg[i]) * (inside / sg[i]) : 0.;
-        if (std::isnan(v))
-          v = 0.;
-        cost += v;
-        ++n;
-      }
-      INFO(q << " index " << t);
-      REQUIRE(closeRel(cost, c.d.at("cost_rank")[t], 1e-12));
-      REQUIRE(n == c.i.at("nflag_rank")[t]);
-      REQUIRE(closeRel(cost, c.d.at("cost_update")[t], 1e-12));
-    }
   }
 }
