@@ -1,5 +1,3 @@
-#include "DataFormats/L1TrackTrigger/interface/TTTrack.h"
-#include "DataFormats/L1TrackTrigger/interface/TTTypes.h"
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/EventSetup.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
@@ -10,16 +8,89 @@
 #include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 #include "FWCore/Utilities/interface/Exception.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
+#include "L1Trigger/Phase3SmartPixels/plugins/SmartPixelsBRGBLTTTrack.h"
 #include "MagneticField/Engine/interface/MagneticField.h"
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace {
-  using L1Track = TTTrack<Ref_Phase2TrackerDigi_>;
-  using L1TrackCollection = std::vector<L1Track>;
   namespace bg = smartpixels::brgbl;
+  using bg::L1Track;
+  using bg::L1TrackCollection;
+  using Field = bg::mva::Word::Field;
+
+  enum WordValue {
+    kWValid = 0,
+    kWRInv,
+    kWPhi0,
+    kWTanL,
+    kWZ0,
+    kWD0,
+    kWClean,
+    kWLogSigmaD0,
+    kWLogSigmaZ0,
+    kWLogSigmaTanL,
+    kWLogSigmaRInv,
+    kWLogSigmaPhi0,
+    kWStart0p01,
+    kWStart0p1,
+    kWStartFirst,
+    kWPattern,
+    kWOTChi2RPhi,
+    kWOTChi2RZ,
+    kWOTBendChi2,
+    kWOTHitPattern,
+    kWFitChi2,
+    kWCrossed,
+    kWSkipsByChoice,
+    kNWordValues
+  };
+  const std::array<std::string, kNWordValues> kWordValueName{{"valid",
+                                                              "rInv",
+                                                              "phi0",
+                                                              "tanL",
+                                                              "z0",
+                                                              "d0",
+                                                              "clean",
+                                                              "logsig_d0",
+                                                              "logsig_z0",
+                                                              "logsig_tanL",
+                                                              "logsig_rInv",
+                                                              "logsig_phi0",
+                                                              "start_0p01",
+                                                              "start_0p1",
+                                                              "start_first",
+                                                              "pattern",
+                                                              "otChi2RPhi",
+                                                              "otChi2RZ",
+                                                              "otBendChi2",
+                                                              "otHitPattern",
+                                                              "fitChi2",
+                                                              "crossed",
+                                                              "skipsByChoice"}};
+
+  std::vector<int> wordValues(const bg::mva::Word& word) {
+    std::vector<int> out;
+    for (const auto& f : word.fields()) {
+      if (f.kind == Field::kZero || f.kind == Field::kSetNumber) {
+        out.push_back(-1);
+        continue;
+      }
+      const auto it = std::find(kWordValueName.begin(), kWordValueName.end(), f.name);
+      if (it == kWordValueName.end())
+        throw cms::Exception("Configuration") << "the word layout's field " << f.name << " has no value";
+      out.push_back(it - kWordValueName.begin());
+    }
+    return out;
+  }
 }  // namespace
 
 class L1SmartPixelsBRGBLTrackMVAProducer : public edm::global::EDProducer<> {
@@ -35,8 +106,10 @@ private:
   const edm::EDGetTokenT<smartpixels::BRGBLSidecar> sidecarToken_;
   const edm::ESGetToken<MagneticField, IdealMagneticFieldRecord> fieldToken_;
   const bool mvaAbsent_, corrections_;
+  std::unique_ptr<const bg::Model> model_;
   std::unique_ptr<const bg::mva::TrackMVAs> mvas_;
   std::unique_ptr<const bg::mva::Word> word_;
+  std::vector<int> wordValue_;
   const edm::EDPutTokenT<std::vector<smartpixels::BRGBLTrackMVA>> mvaPut_;
   const edm::EDPutTokenT<L1TrackCollection> correctedPut_;
   mutable std::atomic<unsigned long long> outOfRange_{0};
@@ -54,10 +127,12 @@ L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm
   if (mvaAbsent_)
     return;
   const bg::PayloadFiles files(cfg.getParameter<std::string>("payloadManifest"));
-  mvas_ = std::make_unique<const bg::mva::TrackMVAs>(files, corrections_);
+  model_ = std::make_unique<const bg::Model>(files.json(files.prefix() + "model.json"));
+  mvas_ = std::make_unique<const bg::mva::TrackMVAs>(files, *model_, corrections_);
   word_ = std::make_unique<const bg::mva::Word>(files.json(cfg.getParameter<std::string>("wordLayout")),
-                                                mvas_->sixJson().at("output_ranges"),
+                                                mvas_->outputRanges(),
                                                 cfg.getParameter<int>("setNumberBits"));
+  wordValue_ = wordValues(*word_);
   const int64_t sets = files.manifest().at("sets").at("final").get<int64_t>();
   if (sets > word_->outOfRangeCode())
     edm::LogWarning("SmartPixelsBRGBLTrackMVA")
@@ -86,29 +161,8 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
       continue;
     }
     bg::mva::TrackView t;
-    t.ot = {o.d0(), o.z0(), o.rInv(), o.phi(), o.tanL()};
-    t.fit = {fit.d0(), fit.z0(), fit.rInv(), fit.phi(), fit.tanL()};
-    t.otPt = o.momentum().perp();
-    t.otEta = std::asinh(o.tanL());
-    const auto& cov = o.helixCovMat();
-    t.otInputs = {float(o.rInv()),
-                  float(o.phi()),
-                  float(o.tanL()),
-                  float(o.z0()),
-                  float(o.d0()),
-                  float(cov(0, 0)),
-                  float(cov(1, 1)),
-                  float(cov(2, 2)),
-                  float(cov(3, 3)),
-                  float(cov(4, 4)),
-                  float(o.chi2XYRed()),
-                  float(o.chi2ZRed()),
-                  float(o.chi2BendRed()),
-                  float(o.getStubRefs().size()),
-                  float(o.trkMVA1())};
-    for (int b = 0; b < 7; ++b)
-      t.otInputs[15 + b] = (o.hitPattern() >> b) & 1;
-    t.otHitPattern = o.hitPattern();
+    t.ot = bg::otTrack(o);
+    t.fit = bg::parameters(fit);
     t.info = &sidecar.trackInfo[i];
     t.surfaces = &sidecar.surfaceInfo[bg::kNSurf * i];
     const auto r = mvas_->evaluate(t);
@@ -127,57 +181,45 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
     bg::Params p = t.fit;
     for (int k = 0; k < bg::kNPar; ++k)
       p[k] += r.correction(k);
-    L1Track c(p[bg::kRInv],
-              p[bg::kPhi0],
-              p[bg::kTanL],
-              p[bg::kZ0],
-              p[bg::kD0],
-              fit.chi2XY(),
-              fit.chi2Z(),
-              fit.trkMVA1(),
-              fit.trkMVA2(),
-              fit.trkMVA3(),
-              fit.hitPattern(),
-              fit.nFitPars(),
-              bField,
-              fit.phiSector(),
-              fit.etaSector(),
-              fit.chi2BendRed(),
-              fit.trackSeedType(),
-              fit.helixCovMat());
-    c.setStubRefs(fit.getStubRefs());
-    c.setTrackWordBits();
+    L1Track c = bg::withParameters(fit, p, bField, fit.helixCovMat());
 
     const auto& info = sidecar.trackInfo[i];
     const bool fitted = info.status & smartpixels::brgblstatus::kFitPerformed;
+    std::array<double, kNWordValues> v{};
+    v[kWValid] = 1.;
+    v[kWRInv] = p[bg::kRInv];
+    v[kWPhi0] = c.localPhi();
+    v[kWTanL] = p[bg::kTanL];
+    v[kWZ0] = p[bg::kZ0];
+    v[kWD0] = p[bg::kD0];
+    v[kWClean] = r.clean;
+    v[kWLogSigmaD0] = r.logSigma[0];
+    v[kWLogSigmaZ0] = r.logSigma[1];
+    v[kWLogSigmaTanL] = r.logSigma[2];
+    v[kWLogSigmaRInv] = r.logSigma[3];
+    v[kWLogSigmaPhi0] = r.logSigma[4];
+    v[kWStart0p01] = r.start[0];
+    v[kWStart0p1] = r.start[1];
+    v[kWStartFirst] = r.start[2];
+    v[kWPattern] = info.attachedPattern;
+    v[kWOTChi2RPhi] = o.getChi2RPhiBits();
+    v[kWOTChi2RZ] = o.getChi2RZBits();
+    v[kWOTBendChi2] = o.getBendChi2Bits();
+    v[kWOTHitPattern] = o.getHitPatternBits();
+    v[kWFitChi2] = fitted && info.nCoordinates > 0 ? info.chi2 / info.nCoordinates : 0.;
+    v[kWCrossed] = info.crossedPattern;
+    v[kWSkipsByChoice] = info.skipsByChoice;
     const int64_t setCode = fitted ? word_->setNumberCode(info.setNumber) : word_->noSetCode();
     if (setCode == word_->outOfRangeCode())
       ++outOfRange_;
-    const std::map<std::string, double> values{
-        {"valid", 1.},
-        {"rInv", p[bg::kRInv]},
-        {"phi0", c.localPhi()},
-        {"tanL", p[bg::kTanL]},
-        {"z0", p[bg::kZ0]},
-        {"d0", p[bg::kD0]},
-        {"clean", r.clean},
-        {"logsig_d0", r.logSigma[0]},
-        {"logsig_z0", r.logSigma[1]},
-        {"logsig_tanL", r.logSigma[2]},
-        {"logsig_rInv", r.logSigma[3]},
-        {"logsig_phi0", r.logSigma[4]},
-        {"start_0p01", r.start[0]},
-        {"start_0p1", r.start[1]},
-        {"start_first", r.start[2]},
-        {"pattern", info.attachedPattern},
-        {"otChi2RPhi", o.getChi2RPhiBits()},
-        {"otChi2RZ", o.getChi2RZBits()},
-        {"otBendChi2", o.getBendChi2Bits()},
-        {"otHitPattern", o.getHitPatternBits()},
-        {"fitChi2", fitted && info.nCoordinates > 0 ? info.chi2 / info.nCoordinates : 0.},
-        {"crossed", info.crossedPattern},
-        {"skipsByChoice", info.skipsByChoice}};
-    const auto w = word_->pack(values, setCode);
+    std::vector<int64_t> codes(wordValue_.size(), 0);
+    for (size_t f = 0; f < codes.size(); ++f) {
+      if (word_->fields()[f].kind == Field::kSetNumber)
+        codes[f] = setCode;
+      else if (wordValue_[f] >= 0)
+        codes[f] = word_->encode(f, v[wordValue_[f]]);
+    }
+    const auto w = word_->pack(codes);
     for (int k = 0; k < 3; ++k)
       m.word[k] = w[k];
     m.valid |= smartpixels::brgblmva::kWord;
