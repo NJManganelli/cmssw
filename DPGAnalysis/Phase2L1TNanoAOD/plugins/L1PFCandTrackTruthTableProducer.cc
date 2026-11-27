@@ -1,9 +1,5 @@
-// Emits an extension table on a L1 PF candidate table with track MC truth
-// obtained by following the candidate's PFCandidate->PFTrack->TTTrack ref
-// chain into the TTTrackAssociationMap. This makes track genuine/fake truth
-// available in candidate-only tiers (L1PFNano) that do not carry the track
-// tables themselves. Columns default when the candidate has no track or the
-// associator did not run.
+// Extension of an L1 PF candidate table with the truth of the candidate's track, following the
+// PFCandidate -> PFTrack -> TTTrack reference chain into the TTTrackAssociationMap.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/Framework/interface/stream/EDProducer.h"
@@ -42,21 +38,8 @@ public:
     std::vector<float> tpPt(nCands, -1.f);
     std::vector<bool> tpFromHardInteraction(nCands, false);
 
-    // Sentinel convention (see DPGAnalysis/Phase3SmartPixelsNanoAOD/README.md):
-    //   -2 = PRODUCT-level failure: a collection needed to resolve the
-    //        PFCandidate->PFTrack->TTTrack->truth chain is unavailable in this event
-    //        (the PFTrack collection is dropped so its refs dangle, or the TTTrack /
-    //        TTTrackAssociationMap products are absent), so truth could not run for
-    //        ANY candidate. This replaces the former hard-deref of unstored PFTrack
-    //        refs (which threw ProductNotFound and forced the table to be dropped);
-    //        the table now self-guards and can always be scheduled.
-    //   -1 = ELEMENT-level no-match: the products ARE available but this specific
-    //        candidate has no resolvable track ref (e.g. a neutral candidate).
-    //    0 = the candidate's underlying track was resolved; the truth columns carry
-    //        the association result for it.
-    // Product-level probe for the PFTrack collection: isNonnull() only means the Ref
-    // carries a ProductID+key; isAvailable() detects whether the referenced PFTrack
-    // product is actually present. A single dangling ref => the product is missing.
+    // trkTruthStatus: -2 a product of the reference chain is unavailable in this event, -1 the candidate has no
+    // resolvable track reference, 0 resolved. One dangling PFTrack reference means the PFTrack product is missing.
     bool pfTrackProductAvailable = true;
     if (candsHandle.isValid()) {
       for (size_t i = 0; i < nCands; ++i) {

@@ -1,50 +1,6 @@
-// Flat table of TrackingParticles: the efficiency denominator for L1 track studies.
-//
-// SELECTION (`selection`), one row per TrackingParticle that passes:
-//   charged1GeV          charge != 0 and 3-momentum |p| > minP (not pT, so forward particles
-//                        that reach the discs are kept)
-//   linked               TPs linked, through the truth associations, to an object the nano
-//                        writes: the TPs of the stub / track association maps and of the
-//                        TrackingParticleRefVectors listed in the linked* parameters
-//                        (findTrackingParticlePtr of every associated stub / track, i.e. the
-//                        TP a tpIdx of that object points to)
-//   charged1GeVOrLinked  the union of the two
-//   all                  every TrackingParticle in the input, neutrals included
-// The table doc states the selection a file was made with.
-//
-// TP LINKS. Alongside the table this puts an edm::ValueMap<int> over the TrackingParticle
-// collection: the L1TTP row of each TP, or -1 when the selection pruned it. It is the ONLY
-// place the selection lives; every table writing a tpIdx link (L1TTrack, L1TExtTrack,
-// L1TOTStub, L1TSmartPixelsCluster, L1TSmartPixelsTrack) consumes it and encodes
-//   tpIdx >= 0   row in L1TTP
-//   tpIdx == -1  not truth-matched
-//   tpIdx == -2  TrackingParticle product (or this map) unavailable
-//   tpIdx <= -3  matched TP not selected into L1TTP (never with `all`); -3 - tpIdx is its
-//                index in the unwritten TrackingParticle collection
-// through DPGAnalysis/Phase2L1TNanoAOD/interface/L1TPRowLink.h. Being a ValueMap, a lookup
-// with a Ref into a different TrackingParticle product throws instead of mis-indexing.
-//
-// phi0/d0/z0 are at the POCA to the beamline with the same curvature-aware propagation
-// and sign convention as L1TrackTruthTableProducer's tp_phi0/tp_d0/tp_z0, so a TP row and
-// a matched track's tp_* columns agree; a neutral TP is a straight line. `phi` is at the
-// production vertex; build a helix from phi0, never from phi.
-//
-// GENERATOR LINK (doGen = true; needs the pruning chain from the GenParticles the TPs
-// reference to finalGenParticles, genParticlePruningMaps, all run in the job):
-//   genPartIdx >= 0   the TP's own generator particle is GenPart row genPartIdx
-//   genPartIdx == -1  the TP has no generator particle (pileup, or produced in Geant4)
-//   genPartIdx == -2  it has one, but neither it nor any ancestor survives the pruning
-//   genPartIdx <= -3  its own particle was pruned; the nearest KEPT ancestor (first-mother
-//                     chain) is GenPart row (-3 - genPartIdx)
-// The GenPart row index is the key in the pruned finalGenParticles collection, which holds
-// because genParticleTable applies no cut. genFromB / genFromC walk the FULL (unpruned)
-// generator record, so pruning never hides an ancestor: true when any ancestor (not the
-// particle itself) is a b / c hadron. A b-hadron -> c-hadron -> pion chain sets both.
-// Geant4 secondaries (genPartIdx == -1) carry no ancestry.
-//
-// SIZE: at PU200 a 1 GeV pT cut gave ~15k rows/event, roughly half of an L1 track
-// nano (|p| > 1 GeV keeps more), hence opt-in (addPh2L1TrackingParticles), not part
-// of the default truth task.
+// Flat table of the selected TrackingParticles, and an edm::ValueMap<int> with the index of each TrackingParticle
+// in the table (-1 when not selected), which the tables writing a tpIdx consume.
+// phi0, d0 and z0 are at the point of closest approach to the beamline; phi is at the production vertex.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/EventSetup.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
@@ -136,7 +92,7 @@ public:
       const float tvx = tp.vx(), tvy = tp.vy(), tvz = tp.vz();
       float tphi0 = tphi, td0, tz0;
       if (q != 0.f && tpt > 0.f) {
-        // POCA propagation, identical to L1TrackTruthTableProducer.
+        // same propagation to the point of closest approach as L1TrackTruthTableProducer
         const float r2_inv = q * convertRtoPt / tpt / 2.0f;
         const float x0p = -tvx - (1.f / (2.f * r2_inv) * std::sin(tphi));
         const float y0p = -tvy + (1.f / (2.f * r2_inv) * std::cos(tphi));
@@ -254,8 +210,7 @@ public:
 private:
   static constexpr int kMaxDepth = 256;  // guard against malformed mother chains
 
-  // The GenPart row of a full-record generator particle: follow the pruning chain from the
-  // collection the TrackingParticles reference to finalGenParticles. Null if pruned.
+  // Follow the pruning chain to the GenPart collection; null if the particle was pruned.
   static reco::GenParticleRef pruned(const std::vector<const GenMap*>& maps, reco::GenParticleRef g) {
     for (const GenMap* map : maps) {
       if (!map->contains(g.id()))
@@ -295,8 +250,7 @@ private:
     return charged + ", or " + linked;
   }
 
-  // TP key -> linked to a written object. A link into another TrackingParticle product
-  // would index the wrong particle, so it throws.
+  // A link into another TrackingParticle product would index the wrong particle, so it throws.
   std::vector<bool> linkedKeys(const edm::Event& iEvent, const edm::Handle<TrackingParticleCollection>& tps) const {
     std::vector<bool> linked(tps->size(), false);
     auto mark = [&](const edm::ProductID& id, size_t key, const char* what) {

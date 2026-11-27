@@ -1,9 +1,5 @@
-// Emits an extension column on a L1 PF candidate table with the index of
-// the calo cluster the candidate's caloPtr points to, guarded by ProductID
-// match against the configured cluster collection (candidates whose caloPtr
-// targets a different collection, or have none, get -1). The endcap
-// correlator layer-1 consumes the HGCal multiclusters directly, so for
-// endcap candidates this links to the HGCal multicluster table.
+// Extension column on an L1 PF candidate table: the index of the calo cluster the candidate's caloPtr points to,
+// or -1 when it points to another collection or to none.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/Framework/interface/stream/EDProducer.h"
