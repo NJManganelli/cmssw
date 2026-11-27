@@ -131,23 +131,22 @@ TEST_CASE("brgbl z0 class edges and crossings", "[brgbl]") {
   CHECK(pl.model->z0Class(-0.0732421875 - 1e-9) == 3);
   CHECK(pl.model->z0Class(1e3) == 7);
   const Chain chain(pl, true);
-  double r;
   Params p{0., 0., 0., 0., 0.};
   const double s1 = sAtR(3.3035, 0.);
   p[kZ0] = 19.93 - 0.1 * s1;
   p[kTanL] = 0.1;
-  CHECK(chain.crossing(0, p, r));
+  CHECK(chain.crossing(0, p).has_value());
   p[kZ0] = 19.95 - 0.1 * sAtR(2.7778, 0.);
-  CHECK(!chain.crossing(0, p, r));
+  CHECK(!chain.crossing(0, p).has_value());
   p = Params{0., 0., 0., 0., 25.65 / 3.01};
-  CHECK(chain.crossing(4, p, r));
-  CHECK(r == Catch::Approx(3.01).epsilon(1e-9));
+  REQUIRE(chain.crossing(4, p).has_value());
+  CHECK(*chain.crossing(4, p) == Catch::Approx(3.01).epsilon(1e-9));
   p[kTanL] = 25.65 / 2.99;
-  CHECK(!chain.crossing(4, p, r));
+  CHECK(!chain.crossing(4, p).has_value());
   p[kTanL] = -25.65 / 16.49;
-  CHECK(chain.crossing(4, p, r));
+  CHECK(chain.crossing(4, p).has_value());
   p[kTanL] = -25.65 / 16.51;
-  CHECK(!chain.crossing(4, p, r));
+  CHECK(!chain.crossing(4, p).has_value());
 }
 
 TEST_CASE("brgbl chain: the window wraps at +-pi", "[brgbl]") {
