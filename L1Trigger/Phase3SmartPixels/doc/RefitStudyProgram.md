@@ -8,7 +8,10 @@ repo (`docs/`, `eval_refitq/`) and are cross-referenced per section. Written 202
 latency budget and the sensor payload constraint were made explicit; several
 conclusions recorded earlier in the v2.6 work are corrected below.
 
-## Version discipline: v2p6pre1 (pre-release); v2.6 NOT MINTED YET
+## Version discipline: v2p6
+
+v2.6 is minted with the v2p6 state of 2026-11-27 (the physicist's ruling); nanoMetadata `smartPixelsVersion` = "v2p6".
+The next schema change becomes v2.7. The pre-release history follows.
 
 **Status (2026-10-26).** The code is pushed and marked as the pre-release **v2p6pre1**:
 - the nanoMetadata `smartPixelsVersion`;
