@@ -4,6 +4,7 @@
 // Conversion of SmartPixels module-frame angles (cotAlpha, cotBeta) to a global direction (dirPhi, dirCotTheta),
 // using each module's own rotation.
 
+#include "DataFormats/GeometryVector/interface/GlobalPoint.h"
 #include "DataFormats/GeometryVector/interface/GlobalVector.h"
 #include "DataFormats/GeometryVector/interface/LocalVector.h"
 #include "DataFormats/SiPixelDetId/interface/PixelSubdetector.h"
@@ -104,6 +105,14 @@ namespace smartpixels {
     if (!(std::abs(lv.z()) > 1e-12))
       return true;  // grazing in the module frame: the ratio is ill-conditioned
     return std::abs(lv.x() / lv.z() - cotAlpha) < tol && std::abs(lv.y() / lv.z() - cotBeta) < tol;
+  }
+
+  struct GlobalCylindrical {
+    float r, phi, z;
+  };
+
+  inline GlobalCylindrical toGlobalCylindrical(const GlobalPoint& gp) {
+    return {std::hypot(gp.x(), gp.y()), std::atan2(gp.y(), gp.x()), gp.z()};
   }
 
 }  // namespace smartpixels
