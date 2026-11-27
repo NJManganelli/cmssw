@@ -2,6 +2,7 @@
 #define L1Trigger_Phase3SmartPixels_SmartPixelsBRGBL_h
 
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLModel.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLPayloadFiles.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLSidecar.h"
 
 #include <algorithm>
@@ -97,22 +98,6 @@ namespace smartpixels::brgbl {
     double discRMin = 3.0, discRMax = 16.5;
     std::array<int, kNSurf> keepNearest{}, readWidth{}, innerSlots{};
     double scoreThreshold = 0.1, pairThreshold = 0.3, price = 50, outerCheck = 100, dctClip = 50;
-  };
-
-  class PayloadFiles {
-  public:
-    explicit PayloadFiles(const std::string& manifest);
-    std::string text(const std::string& name) const;
-    nlohmann::json json(const std::string& name) const { return nlohmann::json::parse(text(name)); }
-    std::string path(const std::string& name) const;
-    const std::string& prefix() const { return prefix_; }
-    const std::string& manifestPath() const { return manifestPath_; }
-    const std::string& manifestMd5() const { return manifestMd5_; }
-    const nlohmann::json& manifest() const { return manifest_; }
-
-  private:
-    std::string manifestPath_, manifestMd5_, prefix_, dir_;
-    nlohmann::json manifest_;
   };
 
   class Payload {

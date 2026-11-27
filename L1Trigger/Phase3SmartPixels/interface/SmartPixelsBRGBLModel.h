@@ -5,7 +5,7 @@
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLSidecar.h"
 
 #include <Eigen/Dense>
-#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 
 #include <array>
 #include <cstdint>
