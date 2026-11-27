@@ -251,7 +251,7 @@ void L1SmartPixelsBRGBLTableProducer::fillDescriptions(edm::ConfigurationDescrip
   desc.add<std::string>("mvas", "")->setComment("label of the BR-GBL MVA producer; empty: no MVA columns");
   desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
-  desc.add<int>("setNumberBits", 15);
+  desc.add<int>("setNumberBits", 16);
   desc.add<std::string>("trackTableName", "L1TSmartPixelsBRGBLTrack");
   desc.add<std::string>("surfaceTableName", "L1TSmartPixelsBRGBLSurface");
   desc.add<std::string>("linkTableName", "L1TSmartPixelsBRGBLTrackCluster");
