@@ -295,9 +295,8 @@ namespace smartpixels::brgbl {
     }
     const int cls = disc ? pl_.model->z0Class(t.p[kZ0] * sg) + 1 : 0;
     f.key = SetKey{etaBin(std::abs(t.eta)), ladder + 16 * cls, ptBin4(t.pt), pattern};
-    const unsigned long long before = table.misses();
     f.set = table.get(f.key);
-    madeOnTheFly = madeOnTheFly || table.misses() != before;
+    madeOnTheFly |= f.set->number < 0;
     f.m = 2 * pts.size();
     Eigen::VectorXd fin(f.m), x(f.m);
     for (size_t i = 0; i < pts.size(); ++i) {
