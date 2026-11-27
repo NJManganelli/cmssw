@@ -164,7 +164,7 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
         codes[f].push_back(cd[f]);
     }
     trk->addColumn<uint8_t>("mvaValid", valid, "bits: 0 six-output network, 1 corrections, 2 word");
-    trk->addColumn<uint8_t>("mvaWindow", window, "0 prompt (|fit d0| <= 0.02 cm), 1 displaced");
+    trk->addColumn<uint8_t>("mvaWindow", window, "0 prompt, 1 displaced (|fit d0| beyond the payload's window)");
     trk->addColumn<float>("mvaClean", clean, "clean-track logit");
     for (int k = 0; k < bg::kNPar; ++k)
       trk->addColumn<float>(std::string("mvaLogSigma_") + kParName[k], logSig[k], "predicted log width");
@@ -215,14 +215,14 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
       }
     }
   auto surf = std::make_unique<nanoaod::FlatTable>(sTrack.size(), surfaceTable_, false, false);
-  surf->addColumn<int32_t>("trackIdx", sTrack, "row of the track in " + trackTable_);
+  surf->addColumn<int32_t>("trackIdx", sTrack, "index of the track in " + trackTable_);
   surf->addColumn<uint8_t>("surface", sSurface, "0-7: IL1-IL4, ID1-ID4");
   surf->addColumn<uint8_t>("flags", sFlags,
                            "bits: 0 crossed, 1 used, 2 left empty by the price rule, 3 window over its slots, 4 read "
                            "width exceeded");
   surf->addColumn<uint8_t>("choice", sChoice, "0 none, 1 top, 2 second");
   surf->addColumn<uint16_t>("windowCount", sWin, "clusters in the window");
-  surf->addColumn<int32_t>("clusterIdx", sCluster, "row of the kept cluster in " + clusterTable_ + " (-1 none)");
+  surf->addColumn<int32_t>("clusterIdx", sCluster, "index of the kept cluster in " + clusterTable_ + " (-1 none)");
   surf->addColumn<float>("scoreTop", sTop, "top score (a pair-chosen disc member: 1; -999 none)");
   surf->addColumn<float>("scoreSecond", sSecond, "second score (-999 none)");
   surf->addColumn<float>("u", su, "kept cluster: r dphi against the OT helix [cm]");
@@ -238,9 +238,9 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   surf->setDoc("BR-GBL per surface of each track, 8 entries per track");
 
   auto link = std::make_unique<nanoaod::FlatTable>(lTrack.size(), linkTable_, false, false);
-  link->addColumn<int32_t>("trackIdx", lTrack, "row of the track in " + trackTable_);
+  link->addColumn<int32_t>("trackIdx", lTrack, "index of the track in " + trackTable_);
   link->addColumn<uint8_t>("surface", lSurface, "0-7: IL1-IL4, ID1-ID4");
-  link->addColumn<int32_t>("clusterIdx", lCluster, "row of the cluster in " + clusterTable_);
+  link->addColumn<int32_t>("clusterIdx", lCluster, "index of the cluster in " + clusterTable_);
   link->setDoc("clusters kept by the BR-GBL fit, one entry per track-cluster pair");
 
   iEvent.put(std::move(trk), "track");

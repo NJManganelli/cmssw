@@ -26,8 +26,6 @@ namespace smartpixels::brgbl {
 
     int etaBin(double absEta) { return std::min(static_cast<int>(absEta / 0.1), 25); }
 
-    double sign(double x) { return x > 0 ? 1. : (x < 0 ? -1. : 0.); }
-
     std::pair<double, double> residuals(int s, const Cluster& c, const Params& p) {
       const double u = c.r * wrapPhi(c.phi - phiAtR(c.r, p));
       const double v = isDisc(s) ? c.r - rAtZ(c.z, p) : c.z - zAtR(c.r, p);
@@ -37,28 +35,28 @@ namespace smartpixels::brgbl {
 
   OTWindowTable::OTWindowTable(const nlohmann::json& j, const std::string& target) {
     for (int s = 0; s < kNSurf; ++s) {
-      const auto& rows = j.at("surfaces").at(kSurfaceName[s]);
-      for (int c = 0; c < 26 && c < static_cast<int>(rows.size()); ++c) {
-        const auto& r = rows.at(c);
+      const auto& cells = j.at("surfaces").at(kSurfaceName[s]);
+      for (int c = 0; c < 26 && c < static_cast<int>(cells.size()); ++c) {
+        const auto& r = cells.at(c);
         if (r.is_null() || r.empty())
           continue;
-        Row& row = rows_[s][c];
-        row.valid = true;
-        row.w68 = {r.at("u").at(0).get<double>(), r.at("u").at(1).get<double>(), r.at("v").at(0).get<double>(),
+        Cell& cell = cells_[s][c];
+        cell.valid = true;
+        cell.w68 = {r.at("u").at(0).get<double>(), r.at("u").at(1).get<double>(), r.at("v").at(0).get<double>(),
                    r.at("v").at(1).get<double>()};
         const auto& sh = r.at("shape").at(target);
-        row.shape = {sh.at("u").at(0).get<double>(), sh.at("u").at(1).get<double>(), sh.at("v").at(0).get<double>(),
+        cell.shape = {sh.at("u").at(0).get<double>(), sh.at("u").at(1).get<double>(), sh.at("v").at(0).get<double>(),
                      sh.at("v").at(1).get<double>()};
         const auto& f = r.at("f").at(target);
         for (int k = 0; k < 3; ++k)
           if (!f.at(k).is_null() && !f.at(k).empty())
-            row.f[k] = std::make_pair(f.at(k).at(0).get<double>(), f.at(k).at(1).get<double>());
+            cell.f[k] = std::make_pair(f.at(k).at(0).get<double>(), f.at(k).at(1).get<double>());
       }
     }
   }
 
   std::optional<std::pair<double, double>> OTWindowTable::window(int surface, double pt, double absEta) const {
-    const Row& r = rows_[surface][etaBin(absEta)];
+    const Cell& r = cells_[surface][etaBin(absEta)];
     const int k = std::upper_bound(kPtClass.begin(), kPtClass.end(), pt) - kPtClass.begin() - 1;
     if (!r.valid || k < 0 || !r.f[k])
       return std::nullopt;
@@ -67,7 +65,7 @@ namespace smartpixels::brgbl {
   }
 
   std::pair<double, double> OTWindowTable::width68(int surface, double pt, double absEta) const {
-    return rows_[surface][etaBin(absEta)].w68.at(pt);
+    return cells_[surface][etaBin(absEta)].w68.at(pt);
   }
 
   NarrowedWindowTable::NarrowedWindowTable(const nlohmann::json& j) {
@@ -75,7 +73,7 @@ namespace smartpixels::brgbl {
       const auto& t = j.at("surfaces").at(kSurfaceName[s]);
       auto check = [&](const nlohmann::json& x, size_t n) {
         if (x.size() != n)
-          throw cms::Exception("SmartPixelsBRGBL")
+          throw cms::Exception("Configuration")
               << "the narrowed window table of " << kSurfaceName[s] << " is not 3 x 13 x 3 x 2";
       };
       check(t, kNOuter);
@@ -102,7 +100,7 @@ namespace smartpixels::brgbl {
   Forest::Forest(const std::string& path, const std::string& text) : path_(path) {
     const auto j = nlohmann::json::parse(text);
     if (j.value("splitting_convention", "<=") != "<")
-      throw cms::Exception("SmartPixelsBRGBL") << path << ": the forests are exported with splitting convention '<'";
+      throw cms::Exception("Configuration") << path << ": the forests are exported with splitting convention '<'";
     nFeatures_ = j.at("n_features").get<int>();
     bdt_ = std::make_unique<const conifer::BDT<float, float, false>>(path);
   }
@@ -236,7 +234,7 @@ namespace smartpixels::brgbl {
           return k.barrelR[s];
       return std::nullopt;
     }
-    const double r = rAtZ(sign(p[kTanL]) * k.discZ[s - kID1], p);
+    const double r = rAtZ(zSide(p) * k.discZ[s - kID1], p);
     if (r > k.discRMin && r < k.discRMax)
       return r;
     return std::nullopt;
@@ -257,7 +255,7 @@ namespace smartpixels::brgbl {
                       size_t keep) const {
     Window w;
     w.crossed = true;
-    const auto& list = store.clusters(s, ref[kTanL] >= 0 ? 1 : -1);
+    const auto& list = store.clusters(s, zSide(ref));
     const double phiRef = phiAtR(rRef, ref);
     const double dphi = wu / std::max(rRef - 1., 1.) + 0.02;
     const double lo = phiRef - dphi, hi = phiRef + dphi;

@@ -16,7 +16,7 @@ namespace smartpixels::brgbl {
     std::string readFile(const std::string& path) {
       std::ifstream in(path, std::ios::binary);
       if (!in)
-        throw cms::Exception("SmartPixelsBRGBL") << "cannot read " << path;
+        throw cms::Exception("Configuration") << "cannot read " << path;
       std::ostringstream ss;
       ss << in.rdbuf();
       return ss.str();
@@ -34,7 +34,7 @@ namespace smartpixels::brgbl {
     manifestMd5_ = cms::Digest(text).digest().toString();
     manifest_ = std::make_shared<const nlohmann::json>(nlohmann::json::parse(text));
     if (manifest_->at("schema").get<std::string>() != "brgbl-payload-1")
-      throw cms::Exception("SmartPixelsBRGBL") << manifestPath_ << ": unknown payload schema";
+      throw cms::Exception("Configuration") << manifestPath_ << ": unknown payload schema";
     dir_ = std::filesystem::path(manifestPath_).parent_path().string();
     prefix_ = manifest_->at("file_prefix").get<std::string>();
   }
@@ -42,7 +42,7 @@ namespace smartpixels::brgbl {
   std::string PayloadFiles::path(const std::string& name) const {
     const auto& files = manifest_->at("files");
     if (!files.contains(name) || files.at(name).at("role").get<std::string>() != "payload")
-      throw cms::Exception("SmartPixelsBRGBL") << manifestPath_ << " lists no payload file " << name;
+      throw cms::Exception("Configuration") << manifestPath_ << " lists no payload file " << name;
     return (std::filesystem::path(dir_) / name).string();
   }
 
@@ -50,7 +50,7 @@ namespace smartpixels::brgbl {
     const std::string p = path(name);
     std::string t = readFile(p);
     if (cms::Digest(t).digest().toString() != manifest_->at("files").at(name).at("md5").get<std::string>())
-      throw cms::Exception("SmartPixelsBRGBL") << p << ": md5 differs from the manifest's";
+      throw cms::Exception("Configuration") << p << ": md5 differs from the manifest's";
     return t;
   }
 

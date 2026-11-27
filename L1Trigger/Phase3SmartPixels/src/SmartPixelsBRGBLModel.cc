@@ -198,7 +198,7 @@ namespace smartpixels::brgbl {
       if (key.pattern >> s & 1)
         surfaces.push_back(s);
     if (surfaces.empty())
-      throw cms::Exception("SmartPixelsBRGBL") << "coefficient set requested for an empty pattern";
+      throw cms::Exception("LogicError") << "coefficient set requested for an empty pattern";
     std::array<Eigen::MatrixXd, 2> ks, ps;
     for (int q = 0; q < 2; ++q) {
       const Params p{0., z0, (q == 0 ? 1. : -1.) * kBend_ / pt, 0., tl};
@@ -258,7 +258,7 @@ namespace smartpixels::brgbl {
       sets_.emplace(key.packed(), std::make_shared<const CoefSet>(std::move(set)));
     }
     if (!trained.empty())
-      throw cms::Exception("SmartPixelsBRGBL") << trained.size() << " training-track sets are not among the reachable keys";
+      throw cms::Exception("Configuration") << trained.size() << " training-track sets are not among the reachable keys";
   }
 
   std::shared_ptr<const CoefSet> CoefTable::find(const SetKey& key) const {
