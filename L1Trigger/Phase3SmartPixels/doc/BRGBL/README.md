@@ -61,8 +61,11 @@ at the end of the job.
 - The window (prompt or displaced) is |fit d0| > 0.02 cm.
 - The corrected track is the fit plus the five corrections.
 - The 192-bit word packs the fields of the payload's layout (`common_word192.json`) from bit 0 of `word[0]` upward;
-  the MVA fields use uniform steps between their training tracks' 0.1 % and 99.9 % points. The set-number width is a
-  setting (`setNumberBits`).
+  the MVA fields use uniform steps between their training tracks' 0.1 % and 99.9 % points.
+- The set number's width is a setting (`setNumberBits`, default 16, which numbers every reachable set of `brgbl_v1`).
+  Two codes are reserved: all ones for a track without a fit, all ones − 1 ("out of range") for a fitted track whose
+  set has no number below that code, a set made on the fly included. The MVA producer warns at construction when
+  reachable sets would be out of range and counts the out-of-range tracks in its end-of-job message.
 
 ## Nano tables (per set)
 
