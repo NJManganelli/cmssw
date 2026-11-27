@@ -112,6 +112,7 @@ def task(a, mask):
         f"config.JobType.numCores = {a.numCores}",
         f"config.JobType.maxMemoryMB = {a.maxMemoryMB}",
         "config.JobType.allowUndistributedCMSSW = True",
+        "config.JobType.sendExternalFolder = True",
         f"config.JobType.inputFiles = {[os.path.abspath(f) for f in inputs]!r}",
         "",
         f"config.Data.inputDBS = {a.inputDBS!r}",
