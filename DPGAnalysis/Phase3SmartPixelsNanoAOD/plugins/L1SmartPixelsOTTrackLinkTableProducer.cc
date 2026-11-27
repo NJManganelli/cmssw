@@ -18,7 +18,6 @@
 #include <vector>
 
 namespace {
-  // OT truth columns copied onto the SmartPixels track, with the unmatched defaults of L1TrackTruthTableProducer
   struct TruthColumn {
     const char* name;
     nanoaod::FlatTable::ColumnType type;

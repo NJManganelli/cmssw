@@ -53,7 +53,6 @@ public:
   }
 
   void produce(edm::Event& iEvent, const edm::EventSetup& iSetup) override {
-    // A handle is needed to form the TTStubRef that queries the association map.
     edm::Handle<TTStubDetSetVec> stubHandle;
     iEvent.getByToken(stubsToken_, stubHandle);
     const auto& stubs = *stubHandle;
@@ -154,7 +153,7 @@ public:
                           "full-strip units, half-strip granularity (the OT's analogue of the SmartPixels "
                           "cotAlpha). The track finder reads the back-end bend code instead (bendBE, encoded "
                           "per module; the bend field of L1TOTStubDTC's DTC word)",
-                          /*mantissaBits=*/12);
+                          12);
     tab->addColumn<float>("innerStrip", innerStrip,
                           "TTStub::innerClusterPosition(): the inner cluster's position across the strips, in strip "
                           "units (the L1TStub strip of the track finder). With isFlipped it gives the hardware fit's "

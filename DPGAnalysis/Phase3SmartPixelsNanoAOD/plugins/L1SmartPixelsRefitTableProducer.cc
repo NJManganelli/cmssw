@@ -60,7 +60,6 @@ public:
   void produce(edm::Event& iEvent, const edm::EventSetup&) override {
     const auto& tracks = iEvent.get(tracksToken_);
     const auto& sidecar = iEvent.get(sidecarToken_);
-    // The sidecar stores a bare key into the TrackingParticle collection the map covers.
     const auto tpRowMapHandle = iEvent.getHandle(tpRowMapToken_);
     const edm::ValueMap<int>* tpRowMap = tpRowMapHandle.isValid() ? tpRowMapHandle.product() : nullptr;
     const edm::ProductID tpId = tpRowMap ? l1tnano::tpProductOf(*tpRowMap) : edm::ProductID();
