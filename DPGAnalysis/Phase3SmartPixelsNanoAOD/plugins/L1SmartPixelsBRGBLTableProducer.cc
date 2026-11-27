@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -20,7 +21,7 @@
 namespace {
   using L1TrackCollection = std::vector<TTTrack<Ref_Phase2TrackerDigi_>>;
   namespace bg = smartpixels::brgbl;
-  const char* kPar[5] = {"d0", "z0", "rInv", "phi0", "tanL"};
+  constexpr std::array<const char*, bg::kNPar> kParName{{"d0", "z0", "rInv", "phi0", "tanL"}};
 }  // namespace
 
 class L1SmartPixelsBRGBLTableProducer : public edm::global::EDProducer<> {
@@ -125,8 +126,8 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   trk->addColumn<int16_t>("pairType", pairType, "first crossed outer surface: 0 barrel, 1 disc, -1 none");
   trk->addColumn<float>("pairScore", pairScore, "best disc pair score (-999 none)");
   for (int k = 0; k < 5; ++k) {
-    trk->addColumn<float>(std::string("stepCorrection_") + kPar[k], step[k], "projection minus OT track");
-    trk->addColumn<float>(std::string("setVar_") + kPar[k], cov[k], "kept set's model variance");
+    trk->addColumn<float>(std::string("stepCorrection_") + kParName[k], step[k], "projection minus OT track");
+    trk->addColumn<float>(std::string("setVar_") + kParName[k], cov[k], "kept set's model variance");
   }
   for (int k = 0; k < bg::kNRadii; ++k)
     trk->addColumn<float>("radius" + std::to_string(k), radii[k], "crossed surfaces of the fit, inward first (-999)");
@@ -162,16 +163,15 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
     trk->addColumn<uint8_t>("mvaValid", valid, "bits: 0 six-output network, 1 corrections, 2 word");
     trk->addColumn<uint8_t>("mvaWindow", window, "0 prompt (|fit d0| <= 0.02 cm), 1 displaced");
     trk->addColumn<float>("mvaClean", clean, "clean-track logit");
-    const char* widths[5] = {"d0", "z0", "tanL", "rInv", "phi0"};
-    for (int k = 0; k < 5; ++k)
-      trk->addColumn<float>(std::string("mvaLogSigma_") + widths[k], logSig[k], "predicted log width");
+    for (int k = 0; k < bg::kNPar; ++k)
+      trk->addColumn<float>(std::string("mvaLogSigma_") + kParName[k], logSig[k], "predicted log width");
     const char* thr[3] = {"0p01", "0p1", "first"};
     for (int k = 0; k < 3; ++k)
       trk->addColumn<float>(std::string("mvaStart_") + thr[k], start[k],
                             "logit of a production radius beyond 0.01 cm, 0.1 cm or the first crossing");
     for (int k = 0; k < 5; ++k) {
-      trk->addColumn<float>(std::string("mvaCorrection_") + kPar[k], dcorr[k], "correction added to the fit");
-      trk->addColumn<float>(std::string("corrected_") + kPar[k], cpar[k], "fit plus correction");
+      trk->addColumn<float>(std::string("mvaCorrection_") + kParName[k], dcorr[k], "correction added to the fit");
+      trk->addColumn<float>(std::string("corrected_") + kParName[k], cpar[k], "fit plus correction");
     }
     for (size_t f = 0; f < word_->fields().size(); ++f)
       trk->addColumn<int32_t>("hw_" + word_->fields()[f].name, codes[f], "output-word field code");

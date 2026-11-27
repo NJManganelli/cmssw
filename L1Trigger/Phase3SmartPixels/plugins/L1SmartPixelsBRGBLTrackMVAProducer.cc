@@ -171,11 +171,11 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
     m.valid = smartpixels::brgblmva::kSix | (r.hasCorrections ? smartpixels::brgblmva::kCorrections : 0);
     m.window = r.window;
     m.clean = r.clean;
-    for (int k = 0; k < 5; ++k) {
+    for (int k = 0; k < bg::kNPar; ++k) {
       m.logSigma[k] = r.logSigma[k];
       m.correction[k] = r.correction(k);
     }
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < bg::mva::kNStart; ++k)
       m.start[k] = r.start[k];
 
     bg::Params p = t.fit;
@@ -193,14 +193,14 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
     v[kWZ0] = p[bg::kZ0];
     v[kWD0] = p[bg::kD0];
     v[kWClean] = r.clean;
-    v[kWLogSigmaD0] = r.logSigma[0];
-    v[kWLogSigmaZ0] = r.logSigma[1];
-    v[kWLogSigmaTanL] = r.logSigma[2];
-    v[kWLogSigmaRInv] = r.logSigma[3];
-    v[kWLogSigmaPhi0] = r.logSigma[4];
-    v[kWStart0p01] = r.start[0];
-    v[kWStart0p1] = r.start[1];
-    v[kWStartFirst] = r.start[2];
+    v[kWLogSigmaD0] = r.logSigma[bg::kD0];
+    v[kWLogSigmaZ0] = r.logSigma[bg::kZ0];
+    v[kWLogSigmaTanL] = r.logSigma[bg::kTanL];
+    v[kWLogSigmaRInv] = r.logSigma[bg::kRInv];
+    v[kWLogSigmaPhi0] = r.logSigma[bg::kPhi0];
+    v[kWStart0p01] = r.start[bg::mva::kStart0p01];
+    v[kWStart0p1] = r.start[bg::mva::kStart0p1];
+    v[kWStartFirst] = r.start[bg::mva::kStartFirst];
     v[kWPattern] = info.attachedPattern;
     v[kWOTChi2RPhi] = o.getChi2RPhiBits();
     v[kWOTChi2RZ] = o.getChi2RZBits();

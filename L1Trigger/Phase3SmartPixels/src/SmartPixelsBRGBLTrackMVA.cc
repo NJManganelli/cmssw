@@ -206,18 +206,21 @@ namespace smartpixels::brgbl::mva {
 
   Network::Network(const nlohmann::json& j) : q_(j.at("q").get<int>()), inputs_(encoders(j.at("inputs"))) {
     for (const auto& [name, l] : j.at("layers").items()) {
-      Layer L;
-      L.W = l.at("W_int").get<std::vector<std::vector<int>>>();
-      L.wFrac = l.at("w_frac").get<std::vector<int>>();
-      if (!l.at("b").is_null())
-        L.b = l.at("b").get<std::vector<double>>();
-      if (l.contains("act_frac") && !l.at("act_frac").is_null())
-        L.actFrac = l.at("act_frac").get<int>();
-      for (const auto& row : L.W)
-        if (row.size() != L.wFrac.size())
+      Layer layer;
+      layer.wFrac = l.at("w_frac").get<std::vector<int>>();
+      const auto weights = l.at("W_int").get<std::vector<std::vector<int>>>();
+      const auto bias = l.at("b").is_null() ? std::vector<double>(weights.size(), 0.) : l.at("b").get<std::vector<double>>();
+      if (bias.size() != weights.size())
+        throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << name << ": inconsistent widths";
+      for (size_t o = 0; o < weights.size(); ++o) {
+        if (weights[o].size() != layer.wFrac.size())
           throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << name << ": inconsistent widths";
+        layer.outputs.push_back({weights[o], bias[o]});
+      }
+      if (l.contains("act_frac") && !l.at("act_frac").is_null())
+        layer.actFrac = l.at("act_frac").get<int>();
       layerNames_.push_back(name);
-      layers_.push_back(std::move(L));
+      layers_.push_back(std::move(layer));
     }
   }
 
@@ -228,18 +231,19 @@ namespace smartpixels::brgbl::mva {
     return it - layerNames_.begin();
   }
 
-  std::vector<int64_t> Network::accumulate(const Layer& L, const Fixed& x, int& acc) const {
-    if (x.code.size() != L.wFrac.size())
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << x.code.size() << " inputs for a layer of " << L.wFrac.size();
+  std::vector<int64_t> Network::accumulate(const Layer& layer, const Fixed& x, int& acc) const {
+    if (x.code.size() != layer.wFrac.size())
+      throw cms::Exception("SmartPixelsBRGBLTrackMVA")
+          << x.code.size() << " inputs for a layer of " << layer.wFrac.size();
     acc = std::numeric_limits<int>::min();
     for (size_t j = 0; j < x.frac.size(); ++j)
-      acc = std::max(acc, x.frac[j] + L.wFrac[j]);
-    std::vector<int64_t> out(L.W.size(), 0);
-    for (size_t o = 0; o < L.W.size(); ++o) {
+      acc = std::max(acc, x.frac[j] + layer.wFrac[j]);
+    std::vector<int64_t> out;
+    for (const auto& o : layer.outputs) {
+      int64_t sum = 0;
       for (size_t j = 0; j < x.code.size(); ++j)
-        out[o] += x.code[j] * L.W[o][j] * (int64_t(1) << (acc - x.frac[j] - L.wFrac[j]));
-      if (!L.b.empty())
-        out[o] += roundHalfEven(std::ldexp(L.b[o], acc));
+        sum += x.code[j] * o.weights[j] * (int64_t(1) << (acc - x.frac[j] - layer.wFrac[j]));
+      out.push_back(sum + roundHalfEven(std::ldexp(o.bias, acc)));
     }
     return out;
   }
@@ -254,18 +258,18 @@ namespace smartpixels::brgbl::mva {
   }
 
   Fixed Network::activate(int layer, const Fixed& x) const {
-    const Layer& L = layers_.at(layer);
-    if (!L.actFrac)
+    const Layer& l = layers_.at(layer);
+    if (!l.actFrac)
       throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "layer " << layerNames_[layer] << " has no activation format";
     int acc;
-    const auto sums = accumulate(L, x, acc);
+    const auto sums = accumulate(l, x, acc);
     Fixed h;
     const int64_t hi = (int64_t(1) << q_) - 1;
     for (auto s : sums) {
-      h.code.push_back(std::clamp(roundHalfEven(std::ldexp(double(std::max<int64_t>(s, 0)), *L.actFrac - acc)),
+      h.code.push_back(std::clamp(roundHalfEven(std::ldexp(double(std::max<int64_t>(s, 0)), *l.actFrac - acc)),
                                   int64_t(0),
                                   hi));
-      h.frac.push_back(*L.actFrac);
+      h.frac.push_back(*l.actFrac);
     }
     return h;
   }
@@ -318,13 +322,15 @@ namespace smartpixels::brgbl::mva {
     start1_ = six_->layer("start1");
     start2_ = six_->layer("start2");
     const auto order = sj.at("six_order").get<std::vector<std::string>>();
-    const std::array<const char*, 5> widths{{"d0", "z0", "tanL", "rInv", "phi0"}};
-    for (int i = 0; i < 5; ++i) {
-      const auto it = std::find(order.begin(), order.end(), widths[i]);
-      if (it == order.end() || order.size() != 6)
-        throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "six_order lacks " << widths[i];
-      sixIndex_[i] = it - order.begin();
-    }
+    int seen = 0;
+    for (size_t i = 0; i < order.size(); ++i)
+      if (order[i] != "clean") {
+        const int par = parIndex(order[i]);
+        sixIndex_[par] = i;
+        seen |= 1 << par;
+      }
+    if (order.size() != kNPar + 1 || seen != (1 << kNPar) - 1)
+      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "six_order is not clean and the five parameters";
     for (int w = 0; w < 2; ++w)
       for (int i = 0; i < 6; ++i)
         sixBase_[w][i] = sj.at("six_base").at(w).at(i).get<double>();
@@ -359,7 +365,9 @@ namespace smartpixels::brgbl::mva {
     }
   }
 
-  int TrackMVAs::window(const TrackView& t) const { return std::abs(t.fit[kD0]) > windowD0_ ? 1 : 0; }
+  int TrackMVAs::window(const TrackView& t) const {
+    return std::abs(t.fit[kD0]) > windowD0_ ? brgblwindow::kDisplaced : brgblwindow::kPrompt;
+  }
 
   Quantities TrackMVAs::quantities(const TrackView& t) const {
     Quantities q;
@@ -419,7 +427,7 @@ namespace smartpixels::brgbl::mva {
         lnv += std::log(std::max(double(si.cxxU), 1e-30) / std::max(su * su, 1e-30)) +
                std::log(std::max(double(si.cxxV), 1e-30) / std::max(sv * sv, 1e-30));
       }
-      const double dpos = isDisc(s) ? std::abs(si.z) - kDiscZ[s - 4]
+      const double dpos = isDisc(s) ? std::abs(si.z) - kDiscZ[s - kID1]
                                     : si.r - model_.ladderMedianRadius(s, (info.setCode >> s) & 1);
       q[quantity(s, kSQCrossed)] = crossed;
       q[quantity(s, kSQAttached)] = used;
@@ -447,7 +455,7 @@ namespace smartpixels::brgbl::mva {
     q[kQChi2IncBetaTot] = totB;
     q[kQLnSvSigma2Sum] = lnv;
     q[kQAbsFitD0] = std::abs(t.fit[kD0]);
-    for (int s = 0; s < 4; ++s)
+    for (int s = kIL1; s <= kIL4; ++s)
       q[kQBgLadder + s] = (info.setCode >> s) & 1;
     for (int j = 0; j < kNPar; ++j)
       q[kQFinalVar + j] = fitted ? double(info.setCovDiagonal[j]) : double(in[kOTVariance[j]]);
@@ -471,7 +479,7 @@ namespace smartpixels::brgbl::mva {
     const auto skip = six_->linear(skipLayer_, select(x, skipIdx_));
     for (size_t i = 0; i < six.size(); ++i)
       six[i] += skip[i];
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < kNPar; ++i)
       out.logSigma[i] = six[window * 6 + sixIndex_[i]] + sixBase_[window][sixIndex_[i]];
 
     const Fixed d0 = quantize(lateD0_, pick(q, lateIdx_, lateD0_), six_->q());
@@ -489,7 +497,9 @@ namespace smartpixels::brgbl::mva {
       const double f = std::clamp((x - knotsLn_[k]) / (knotsLn_[k + 1] - knotsLn_[k]), 0., 1.);
       return L[k] + f * (L[k + 1] - L[k]);
     };
-    out.start = {{read(0.01), read(0.1), firstRadius > 0 ? read(firstRadius) : -999.}};
+    out.start[kStart0p01] = read(0.01);
+    out.start[kStart0p1] = read(0.1);
+    out.start[kStartFirst] = firstRadius > 0 ? read(firstRadius) : -999.;
     return out;
   }
 
@@ -560,7 +570,7 @@ namespace smartpixels::brgbl::mva {
         ++setFields;
       }
       if (x.kind == Field::kSigned)
-        x.hi = f.at("range").get<double>();
+        x.signedRange = f.at("range").get<double>();
       if (x.kind == Field::kRange && mvaRanges) {
         if (f.contains("range_from")) {
           const auto it = mvaRanges->find(f.at("range_from").get<std::string>());
@@ -602,7 +612,7 @@ namespace smartpixels::brgbl::mva {
       case Field::kFlag:
         return v != 0;
       case Field::kSigned: {
-        const double lsb = 2 * f.hi / std::ldexp(1., f.bits);
+        const double lsb = 2 * f.signedRange / std::ldexp(1., f.bits);
         const int64_t half = int64_t(1) << (f.bits - 1);
         return std::clamp(roundHalfEven(v / lsb), -half, half - 1) & top;
       }
@@ -655,7 +665,7 @@ namespace smartpixels::brgbl::mva {
       case Field::kSigned: {
         const int64_t half = int64_t(1) << (f.bits - 1);
         const int64_t s = code >= half ? code - 2 * half : code;
-        return s * 2 * f.hi / std::ldexp(1., f.bits);
+        return s * 2 * f.signedRange / std::ldexp(1., f.bits);
       }
       case Field::kRange:
         if (!hasRanges_)

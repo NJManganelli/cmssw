@@ -117,12 +117,10 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
     const bg::TrackResult res = chain_.run(t, store);
 
     L1Track::CovMat outCov;
-    if (res.keptSet) {
+    if (res.fitPerformed) {
       for (int a = 0; a < bg::kNPar; ++a)
-        for (int b = a; b < bg::kNPar; ++b) {
-          const int i = bg::kTTTrackOrder[a], j = bg::kTTTrackOrder[b];
-          outCov(a, b) = res.keptSet->cov(i, j) * res.mirror(i) * res.mirror(j);
-        }
+        for (int b = a; b < bg::kNPar; ++b)
+          outCov(a, b) = res.covariance(bg::kTTTrackOrder[a], bg::kTTTrackOrder[b]);
     } else
       outCov = trk.helixCovMat();
     out.push_back(bg::withParameters(trk, res.fit, bField, outCov));

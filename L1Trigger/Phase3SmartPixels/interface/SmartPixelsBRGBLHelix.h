@@ -8,7 +8,6 @@
 
 namespace smartpixels::brgbl {
 
-  // Parameter order of the coefficient sets and of every correction.
   enum Par { kD0 = 0, kZ0, kRInv, kPhi0, kTanL, kNPar };
 
   using Params = std::array<double, kNPar>;

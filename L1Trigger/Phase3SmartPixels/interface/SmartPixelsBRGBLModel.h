@@ -2,6 +2,7 @@
 #define L1Trigger_Phase3SmartPixels_SmartPixelsBRGBLModel_h
 
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLHelix.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLSidecar.h"
 
 #include <Eigen/Dense>
 #include <nlohmann/json.hpp>
@@ -10,26 +11,31 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace smartpixels::brgbl {
 
-  constexpr int kNSurf = 8;  // IL1-IL4, ID1-ID4
   inline const std::array<std::string, kNSurf> kSurfaceName{{"IL1", "IL2", "IL3", "IL4", "ID1", "ID2", "ID3", "ID4"}};
-  inline bool isDisc(int s) { return s >= 4; }
 
   using Mat5 = Eigen::Matrix<double, kNPar, kNPar>;
   using Vec5 = Eigen::Matrix<double, kNPar, 1>;
 
   struct SetKey {
     int etaBin = 0;
-    int code = 0;  // ladder bits + 16 x (z0 class + 1) on patterns with a disc cluster
+    int ladder = 0;
+    std::optional<int> z0Class;
     int ptBin = 0;
     int pattern = 0;
+
+    static SetKey fromCode(int etaBin, int code, int ptBin, int pattern) {
+      return {etaBin, code % 16, code >= 16 ? std::optional<int>(code / 16 - 1) : std::nullopt, ptBin, pattern};
+    }
+    int code() const { return ladder + 16 * (z0Class ? *z0Class + 1 : 0); }
     uint64_t packed() const {
-      return (uint64_t(etaBin) << 40) | (uint64_t(code) << 24) | (uint64_t(ptBin) << 16) | uint64_t(pattern);
+      return (uint64_t(etaBin) << 40) | (uint64_t(code()) << 24) | (uint64_t(ptBin) << 16) | uint64_t(pattern);
     }
   };
 
@@ -39,7 +45,7 @@ namespace smartpixels::brgbl {
     Eigen::MatrixXd P;
     Mat5 cov = Mat5::Zero();
     bool fromTraining = false;
-    int number = -1;  // position in the payload's reachable list; -1 for a set made on the fly
+    std::optional<int> number;
   };
 
   class Model {
@@ -89,8 +95,6 @@ namespace smartpixels::brgbl {
     double kBend_ = 0;
   };
 
-  // Every reachable set is built once at construction, from training tracks where the payload has them and from
-  // the model otherwise; a key outside that list is made on the fly and counted.
   class CoefTable {
   public:
     CoefTable(const Model& model, const nlohmann::json& training, const nlohmann::json& keys, bool withCov);

@@ -45,7 +45,6 @@ namespace smartpixels::brgbl {
 
     double sign(double x) { return x > 0 ? 1. : (x < 0 ? -1. : 0.); }
 
-    // u = r dphi; v = dz on the barrel and dr on the discs.
     std::pair<double, double> residuals(int s, const Cluster& c, const Params& p) {
       const double u = c.r * wrapPhi(c.phi - phiAtR(c.r, p));
       const double v = isDisc(s) ? c.r - rAtZ(c.z, p) : c.z - zAtR(c.r, p);
@@ -80,33 +79,41 @@ namespace smartpixels::brgbl {
     const int k = std::upper_bound(kPtClass.begin(), kPtClass.end(), pt) - kPtClass.begin() - 1;
     if (!r.valid || k < 0 || !r.f[k])
       return std::nullopt;
-    return std::make_pair(r.f[k]->first * std::hypot(r.shape[0], r.shape[1] / pt),
-                          r.f[k]->second * std::hypot(r.shape[2], r.shape[3] / pt));
+    const auto [u, v] = r.shape.at(pt);
+    return std::make_pair(r.f[k]->first * u, r.f[k]->second * v);
   }
 
   std::pair<double, double> OTWindowTable::width68(int surface, double pt, double absEta) const {
-    const Row& r = rows_[surface][etaBin(absEta)];
-    return {std::hypot(r.w68[0], r.w68[1] / pt), std::hypot(r.w68[2], r.w68[3] / pt)};
+    return rows_[surface][etaBin(absEta)].w68.at(pt);
   }
 
   NarrowedWindowTable::NarrowedWindowTable(const nlohmann::json& j) {
     for (int s : kInner) {
-      for (const auto& n : j.at("surfaces").at(kSurfaceName[s]))
-        for (const auto& e : n)
-          for (const auto& p : e)
-            for (const auto& x : p)
-              tab_[s].push_back(x.get<double>());
-      if (tab_[s].size() != 3 * 13 * 3 * 2)
-        throw cms::Exception("SmartPixelsBRGBL")
-            << "narrowed window table of " << kSurfaceName[s] << " has " << tab_[s].size() << " values";
+      const auto& t = j.at("surfaces").at(kSurfaceName[s]);
+      auto check = [&](const nlohmann::json& x, size_t n) {
+        if (x.size() != n)
+          throw cms::Exception("SmartPixelsBRGBL")
+              << "the narrowed window table of " << kSurfaceName[s] << " is not 3 x 13 x 3 x 2";
+      };
+      check(t, kNOuter);
+      for (int n = 0; n < kNOuter; ++n) {
+        check(t.at(n), kNEtaBins);
+        for (int e = 0; e < kNEtaBins; ++e) {
+          check(t.at(n).at(e), kNPtClasses);
+          for (int p = 0; p < kNPtClasses; ++p) {
+            const auto& x = t.at(n).at(e).at(p);
+            check(x, 2);
+            tab_[s][n][e][p] = {x.at(0).get<double>(), x.at(1).get<double>()};
+          }
+        }
+      }
     }
   }
 
   std::pair<double, double> NarrowedWindowTable::window(int surface, int nOuter, double pt, double absEta) const {
-    const int eb = std::min(static_cast<int>(absEta / 0.2), 12);
+    const int eb = std::min(static_cast<int>(absEta / 0.2), kNEtaBins - 1);
     const int pb = pt < 3. ? 0 : (pt < 5. ? 1 : 2);
-    const size_t i = ((std::min(nOuter, 2) * 13 + eb) * 3 + pb) * 2;
-    return {tab_[surface][i], tab_[surface][i + 1]};
+    return tab_[surface][std::min(nOuter, kNOuter - 1)][eb][pb];
   }
 
   Forest::Forest(const std::string& path) : path_(path) {
@@ -169,7 +176,7 @@ namespace smartpixels::brgbl {
     for (int s = 0; s < 4; ++s) {
       constants.halfZ[s] = cr.at("barrel_module_half_z").at(kSurfaceName[s]).get<double>();
       constants.barrelR[s] = cr.at("barrel_reference_radius").at(kSurfaceName[s]).get<double>();
-      constants.discZ[s] = cr.at("disc_z").at(kSurfaceName[s + 4]).get<double>();
+      constants.discZ[s] = cr.at("disc_z").at(kSurfaceName[kID1 + s]).get<double>();
       constants.ladderSplit[s] = c.at("ladder_split_radius").at(s).get<double>();
       for (int l = 0; l < 2; ++l)
         constants.crossingR[s][l] =
@@ -195,7 +202,7 @@ namespace smartpixels::brgbl {
     outerWindows = std::make_unique<OTWindowTable>(json("common_windows_outer99.json"), "0.99");
     innerWindows = std::make_unique<OTWindowTable>(json("common_windows_inner98.json"), "0.98");
     narrowedWindows = std::make_unique<NarrowedWindowTable>(json(prefix + "windows_narrowed.json"));
-    for (int s : {2, 3, 0, 1, 4, 5})
+    for (int s : {kIL3, kIL4, kIL1, kIL2, kID1, kID2})
       rankers[s] = std::make_unique<Forest>(checked(prefix + "rank_" + kSurfaceName[s] + ".json"));
     pairRanker = std::make_unique<Forest>(checked(prefix + "pair_ID3ID4.json"));
     model = std::make_unique<Model>(json(prefix + "model.json"));
@@ -274,7 +281,7 @@ namespace smartpixels::brgbl {
           return k.barrelR[s];
       return std::nullopt;
     }
-    const double r = rAtZ(sign(p[kTanL]) * k.discZ[s - 4], p);
+    const double r = rAtZ(sign(p[kTanL]) * k.discZ[s - kID1], p);
     if (r > k.discRMin && r < k.discRMax)
       return r;
     return std::nullopt;
@@ -300,6 +307,8 @@ namespace smartpixels::brgbl {
     const double dphi = wu / std::max(rRef - 1., 1.) + 0.02;
     const double lo = phiRef - dphi, hi = phiRef + dphi;
     std::vector<Candidate> in;
+    // The list is sorted in [-pi, pi); taking the shifted ranges in this order lists the window from its lower edge
+    // also when it crosses +-pi.
     for (double off : {-2 * M_PI, 0., 2 * M_PI}) {
       auto it = std::lower_bound(
           list.begin(), list.end(), lo - off, [](const Cluster& c, double x) { return c.phi < x; });
@@ -319,8 +328,8 @@ namespace smartpixels::brgbl {
       c.dct = std::clamp(c.c->dirCotTheta - ref[kTanL], -clip, clip);
       c.dph = wrapPhi(c.c->dirPhi - dirPhiAtR(c.c->r, ref));
       c.dist = std::hypot(c.u / su, c.v / sv);
-      c.uOT = c.c->r * wrapPhi(c.c->phi - phiAtR(c.c->r, ot));
-      c.vOT = c.c->z - zAtR(c.c->r, ot);
+      c.otU = c.c->r * wrapPhi(c.c->phi - phiAtR(c.c->r, ot));
+      c.otDz = c.c->z - zAtR(c.c->r, ot);
     }
     std::stable_sort(in.begin(), in.end(), [](const Candidate& a, const Candidate& b) { return a.dist < b.dist; });
     if (in.size() > keep)
@@ -354,17 +363,20 @@ namespace smartpixels::brgbl {
       else if (q.r > pl_.constants.ladderSplit[q.surface])
         ladder |= 1 << q.surface;
     }
-    const int cls = disc ? pl_.model->z0Class(t.p[kZ0] * sg) + 1 : 0;
-    f.key = SetKey{etaBin(std::abs(t.eta)), ladder + 16 * cls, ptBin4(t.pt), pattern};
+    f.key = SetKey{etaBin(std::abs(t.eta)),
+                   ladder,
+                   disc ? std::optional<int>(pl_.model->z0Class(t.p[kZ0] * sg)) : std::nullopt,
+                   ptBin4(t.pt),
+                   pattern};
     f.set = table.get(f.key);
-    madeOnTheFly |= f.set->number < 0;
+    madeOnTheFly |= !f.set->number;
     f.m = 2 * pts.size();
     Eigen::VectorXd fin(f.m), x(f.m);
     for (size_t i = 0; i < pts.size(); ++i) {
       fin(2 * i) = 1.;
       fin(2 * i + 1) = sg;
       x(2 * i) = pts[i].u;
-      x(2 * i + 1) = pts[i].v;
+      x(2 * i + 1) = pts[i].dz;
     }
     f.fout << 1., sg, 1., 1., sg;
     f.K = (f.set->K.array() * (f.fout * fin.transpose()).array()).matrix();
@@ -440,7 +452,7 @@ namespace smartpixels::brgbl {
 
   OuterStage Chain::rankOuter(const OTTrack& t, const Windows& w) const {
     OuterStage out;
-    for (int s : {2, 3}) {
+    for (int s : {kIL3, kIL4}) {
       int next = -1;
       for (int n = s + 1; n < kNSurf && next < 0; ++n)
         if (!w[n].slots.empty())
@@ -482,14 +494,14 @@ namespace smartpixels::brgbl {
     };
     double best = -1;
     const Candidate *ba = nullptr, *bb = nullptr;
-    for (int ia : members(6))
-      for (int ib : members(7)) {
+    for (int ia : members(kID3))
+      for (int ib : members(kID4)) {
         if (ia < 0 && ib < 0)
           continue;
-        const Candidate* a = ia >= 0 ? &w[6].slots[ia] : nullptr;
-        const Candidate* b = ib >= 0 ? &w[7].slots[ib] : nullptr;
+        const Candidate* a = ia >= 0 ? &w[kID3].slots[ia] : nullptr;
+        const Candidate* b = ib >= 0 ? &w[kID4].slots[ib] : nullptr;
         std::vector<float> x;
-        for (auto [c, code, s] : {std::make_tuple(a, ia, 6), std::make_tuple(b, ib, 7)}) {
+        for (auto [c, code, s] : {std::make_tuple(a, ia, int(kID3)), std::make_tuple(b, ib, int(kID4))}) {
           if (c)
             x.insert(x.end(), {float(c->u), float(c->v), float(c->dct), float(c->dph), float(c->rank), 1.f});
           else
@@ -520,9 +532,9 @@ namespace smartpixels::brgbl {
       out.pairScore = best;
     if (best >= pl_.constants.pairThreshold) {
       if (ba)
-        out.kept[6] = {ba, 1., -999};
+        out.kept[kID3] = {ba, 1., -999};
       if (bb)
-        out.kept[7] = {bb, 1., -999};
+        out.kept[kID4] = {bb, 1., -999};
     }
   }
 
@@ -531,7 +543,7 @@ namespace smartpixels::brgbl {
     std::vector<Point> pts;
     for (int s : kOuter)
       if (const Candidate* c = outer.kept[s].cluster)
-        pts.push_back({s, c->uOT, c->vOT, c->c->r, c->c->z});
+        pts.push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
     p.step1 = fit(t, pts, *pl_.step1Table, madeOnTheFly);
     p.nOuter = pts.size();
     p.nProjection = p.nOuter;
@@ -646,7 +658,7 @@ namespace smartpixels::brgbl {
     for (int b = 0; b < 4; ++b) {
       for (int s = 0; s < kNSurf; ++s)
         if (const Candidate* c = clusterOf(s, innerOption(s, cb.innerPair, {{b / 2, b % 2}}), outer, inner))
-          cb.basePoints[b].push_back({s, c->uOT, c->vOT, c->c->r, c->c->z});
+          cb.basePoints[b].push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
       cb.bases[b] = fit(t, cb.basePoints[b], *pl_.finalTable, madeOnTheFly);
     }
     constexpr std::array<std::array<int, 2>, 3> kOuterOptions{{{{0, 0}}, {{0, 2}}, {{2, 0}}}};
@@ -749,16 +761,16 @@ namespace smartpixels::brgbl {
         continue;
       }
       si.flags |= brgblflag::kUsed;
-      si.choice = !isOuter(s) && opt == 1 && c == inner[s].second ? 2 : 1;
+      si.choice = !isOuter(s) && opt == 1 && c == inner[s].second ? brgblchoice::kSecond : brgblchoice::kTop;
       si.clusterIndex = c->c->index;
-      si.u = c->uOT;
-      si.v = c->vOT;
+      si.u = c->otU;
+      si.v = c->otDz;
       si.r = c->c->r;
       si.z = c->c->z;
       const Params& ref = isOuter(s) ? t.p : p.track;
       si.dCotTheta = c->dct + ref[kTanL] - res.fit[kTanL];
       si.dPhi = wrapPhi(c->dph + dirPhiAtR(c->c->r, ref) - dirPhiAtR(c->c->r, res.fit));
-      kept.push_back({s, c->uOT, c->vOT, c->c->r, c->c->z});
+      kept.push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
     }
     const Fit fk = fit(t, kept, *pl_.finalTable, madeOnTheFly);
     res.fitPerformed = fk.m > 0;
@@ -766,14 +778,15 @@ namespace smartpixels::brgbl {
     if (res.fitPerformed) {
       res.info.status |= brgblstatus::kFitPerformed;
       res.info.chi2 = cb.bestChi2;
-      res.keptSet = fk.set;
-      res.mirror = fk.fout;
+      for (int i = 0; i < kNPar; ++i)
+        for (int j = 0; j < kNPar; ++j)
+          res.covariance(i, j) = fk.set->cov(i, j) * fk.fout(i) * fk.fout(j);
       res.info.setEtaBin = fk.key.etaBin;
       res.info.setPtBin = fk.key.ptBin;
-      res.info.setCode = fk.key.code;
-      res.info.setNumber = fk.set->number;
+      res.info.setCode = fk.key.code();
+      res.info.setNumber = fk.set->number.value_or(-1);
       res.info.attachedPattern = fk.key.pattern;
-      res.info.z0Class = fk.key.code >= 16 ? fk.key.code / 16 - 1 : -1;
+      res.info.z0Class = fk.key.z0Class.value_or(-1);
       for (int i = 0; i < kNPar; ++i)
         res.info.setCovDiagonal[i] = fk.set->cov(i, i);
       const Eigen::VectorXd cxx = fk.P.inverse().diagonal();
@@ -784,7 +797,7 @@ namespace smartpixels::brgbl {
         si.cxxV = cxx(2 * i + 1);
         const auto D = pl_.model->jacobian(t.p, kept[i].r);
         si.postU = kept[i].u + D.row(0).dot(bestD);
-        si.postV = kept[i].v + D.row(1).dot(bestD);
+        si.postV = kept[i].dz + D.row(1).dot(bestD);
       }
     }
     for (int s = 0; s < kNSurf; ++s)
