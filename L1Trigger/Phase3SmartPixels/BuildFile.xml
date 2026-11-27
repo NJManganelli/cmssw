@@ -1,5 +1,7 @@
 <use name="boost"/>
+<use name="conifer"/>
 <use name="correctionlib"/>
+<use name="eigen"/>
 <use name="json"/>
 <use name="root"/>
 <use name="rootrflx"/>
@@ -11,6 +13,7 @@
 <use name="DataFormats/GeometrySurface"/>
 <use name="DataFormats/SiPixelDetId"/>
 <use name="DataFormats/TrackerCommon"/>
+<use name="FWCore/ParameterSet"/>
 <use name="FWCore/Utilities"/>
 <use name="Geometry/CommonTopologies"/>
 <use name="Geometry/TrackerGeometryBuilder"/>
