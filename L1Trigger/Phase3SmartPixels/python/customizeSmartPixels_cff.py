@@ -4,11 +4,10 @@ import FWCore.ParameterSet.Config as cms
 # that use it, the 4-character pixel-layer mask, written in labels with A (active) for 1 and I (inactive) for 0.
 
 PASSTHROUGH_MODES = ["passthrough", "passthroughFloat", "passthroughHW", "trackingParticleTruth"]
-ACTIVE_LAYER_MODES = ["correctionlibRegression", "correctionlibTPToySmear", "seedlessRefit", "seedlessRefitV3"]
+ACTIVE_LAYER_MODES = ["correctionlibRegression", "seedlessRefit", "seedlessRefitV3"]
 # both names run the producer mode seedlessRefit; the name selects the preset
 SEEDLESSREFIT_PRESETS = {"seedlessRefit": "v2", "seedlessRefitV3": "v3"}
-TRUTH_REQUIRED_MODES = ["trackingParticleTruth", "correctionlibRegression",
-                        "correctionlibTPToySmear", "seedlessRefit", "seedlessRefitV3"]
+TRUTH_REQUIRED_MODES = ["trackingParticleTruth", "correctionlibRegression", "seedlessRefit", "seedlessRefitV3"]
 RESERVED_MODES = ["refit"]
 ALL_MODES = PASSTHROUGH_MODES + ACTIVE_LAYER_MODES + RESERVED_MODES
 

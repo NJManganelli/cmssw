@@ -10,7 +10,7 @@ l1tSmartPixelsTrackProducer = cms.EDProducer('L1SmartPixelsTrackProducer',
     MCTruthStubInputTag = cms.InputTag("TTStubAssociatorFromPixelDigis", "StubAccepted"),
     TrackingParticleInputTag = cms.InputTag("mix", "MergedTrackTruth"),
     outputCollectionName = cms.string("Level1TTTracks"),
-    smartPixelsEmulatorMode = cms.string("passthrough"),  # passthrough, passthroughFloat, passthroughHW, trackingParticleTruth, correctionlibRegression or correctionlibTPToySmear
+    smartPixelsEmulatorMode = cms.string("passthrough"),  # passthrough, passthroughFloat, passthroughHW, trackingParticleTruth, correctionlibRegression or seedlessRefit
     smartPixelsActiveLayers = cms.string("0000"),
     smartPixelsCorrectionSet = cms.FileInPath("L1Trigger/Phase3SmartPixels/data/spixel_smear_all_configs_barrel_CalV1_v2p1_compound.json")
 )
