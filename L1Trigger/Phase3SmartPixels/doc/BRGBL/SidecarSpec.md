@@ -11,7 +11,7 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 
 | field | meaning |
 |---|---|
-| `status` | bits: 0 fit performed, 1 outer check fired, 2 a coefficient set made on the fly, 3 a window with more clusters than slots, 4 a read width exceeded |
+| `status` | bits: 0 fit performed, 1 outer check fired, 2 a coefficient set made on the fly, 3 a window with more clusters than slots, 4 a read width exceeded, 5 an invalid coefficient set avoided (see below) |
 | `nOuterStep1`, `nOuterProjection` | outer clusters in the step-1 fit and in the projection after the outer check |
 | `chi2Step1`, `chi2Projection` | their chi2; -1 without outer clusters |
 | `chi2`, `nCoordinates` | chi2 of the kept combination and the number of fitted coordinates (2 per cluster) |
@@ -19,11 +19,19 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 | `z0Class` | z0 class of the kept set, -1 without a disc cluster |
 | `setEtaBin`, `setPtBin`, `setCode` | the kept set's key; `setCode` = ladder bits + 16 x (z0 class + 1) |
 | `setNumber` | the kept set's position in the payload's reachable list; -1 for none or a set made on the fly |
-| `keptCombination`, `skipsByChoice` | the kept combination (0-26) and the surfaces it leaves empty |
+| `keptCombination`, `skipsByChoice` | the kept combination (0-26; -1 when none is available) and the surfaces it leaves empty |
 | `pairType`, `pairScore` | first crossed outer surface 0 barrel, 1 disc, -1 none; the best disc pair's score |
 | `stepCorrection[5]` | projection minus OT track |
 | `setCovDiagonal[5]` | the kept set's model variances |
 | `radii[6]` | the fitted helix's crossing radii of the crossed surfaces, inward first |
+
+A coefficient set is invalid when its P is not positive definite or, for a final set, a model variance is not
+positive; the check is made for every set when it is created (training-track sets, sets made at construction or on
+the fly). An invalid set is never used: with an invalid step-1 set there is no step-1 fit (no outer cluster in it,
+chi2 -1, the projection is the OT track); a combination is unavailable when its base fit's set is invalid, or when
+the set of its own pattern after the skips is invalid (looked up only for a combination that would otherwise win);
+with no combination available the track keeps the OT parameters without a fit. Each case sets status bit 5. The track
+producer lists the invalid sets of the payload at construction.
 
 ## BRGBLSurfaceInfo
 

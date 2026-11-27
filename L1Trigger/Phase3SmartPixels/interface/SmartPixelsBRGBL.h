@@ -228,7 +228,7 @@ namespace smartpixels::brgbl {
     int nOuter = 0, nProjection = 0;
     double chi2Step1 = -1, chi2 = -1;
     std::array<double, 2> removalChi2{{-1, -1}};
-    bool checkFired = false;
+    bool checkFired = false, invalidSetAvoided = false;
     int checkedSurface = -1;
     Vec5 correction = Vec5::Zero();
     Params track{};
@@ -240,7 +240,8 @@ namespace smartpixels::brgbl {
     std::array<std::vector<Point>, 4> basePoints;
     std::array<double, kNCombinations> chi2{}, cost{};
     std::array<int, kNCombinations> skips{};
-    int best = 0, skipsByChoice = 0;
+    int best = -1, skipsByChoice = 0;
+    bool invalidSetAvoided = false;
     double bestChi2 = 0;
     Vec5 correction = Vec5::Zero();
     std::array<int, 2> outerOption{}, innerOption{};
@@ -304,6 +305,7 @@ namespace smartpixels::brgbl {
     const Candidate* innerTop(const Ranking& r) const;
     const Candidate* clusterOf(int s, int option, const OuterStage& outer, const Rankings& inner) const;
     static int innerOption(int s, const std::vector<int>& innerPair, const std::array<int, 2>& options);
+    SetKey key(const OTTrack& t, const std::vector<Point>& pts) const;
     static void appendNext(std::vector<float>& x, const Candidate& c, const Windows& w, int next);
 
     const Payload& pl_;

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <sstream>
@@ -349,11 +350,7 @@ namespace smartpixels::brgbl {
     x.insert(x.end(), {float(n.u), float(n.v), float(c.u - n.u), float(c.v - n.v), float(next)});
   }
 
-  Fit Chain::fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, MadeSets& made) const {
-    Fit f;
-    if (pts.empty())
-      return f;
-    const double sg = t.eta < 0 ? -1. : 1.;
+  SetKey Chain::key(const OTTrack& t, const std::vector<Point>& pts) const {
     int ladder = 0, pattern = 0;
     bool disc = false;
     for (const auto& q : pts) {
@@ -363,11 +360,20 @@ namespace smartpixels::brgbl {
       else if (q.r > pl_.constants.ladderSplit[q.surface])
         ladder |= 1 << q.surface;
     }
-    f.key = SetKey{etaBin(std::abs(t.eta)),
-                   ladder,
-                   disc ? std::optional<int>(pl_.model->z0Class(t.p[kZ0] * sg)) : std::nullopt,
-                   ptBin4(t.pt),
-                   pattern};
+    const double sg = t.eta < 0 ? -1. : 1.;
+    return SetKey{etaBin(std::abs(t.eta)),
+                  ladder,
+                  disc ? std::optional<int>(pl_.model->z0Class(t.p[kZ0] * sg)) : std::nullopt,
+                  ptBin4(t.pt),
+                  pattern};
+  }
+
+  Fit Chain::fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, MadeSets& made) const {
+    Fit f;
+    if (pts.empty())
+      return f;
+    const double sg = t.eta < 0 ? -1. : 1.;
+    f.key = key(t, pts);
     f.set = made.get(table, f.key);
     f.m = 2 * pts.size();
     Eigen::VectorXd fin(f.m), x(f.m);
@@ -544,6 +550,11 @@ namespace smartpixels::brgbl {
       if (const Candidate* c = outer.kept[s].cluster)
         pts.push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
     p.step1 = fit(t, pts, *pl_.step1Table, made);
+    if (p.step1.set && !p.step1.set->valid) {
+      p.invalidSetAvoided = true;
+      p.step1 = Fit();
+      pts.clear();
+    }
     p.nOuter = pts.size();
     p.nProjection = p.nOuter;
     p.chi2Step1 = p.nOuter > 0 ? p.step1.chi2 : -1.;
@@ -668,13 +679,14 @@ namespace smartpixels::brgbl {
       const int b = (io[0] == 2 ? 0 : io[0]) * 2 + (io[1] == 2 ? 0 : io[1]);
       const Fit& base = cb.bases[b];
       const auto& pts = cb.basePoints[b];
-      std::vector<int> removed;
+      std::vector<int> removed, dropped;
       int skips = 0;
       auto drop = [&](int s) {
         const int i =
             std::find_if(pts.begin(), pts.end(), [s](const Point& q) { return q.surface == s; }) - pts.begin();
         removed.push_back(2 * i);
         removed.push_back(2 * i + 1);
+        dropped.push_back(s);
         ++skips;
       };
       for (int j = 0; j < 2; ++j) {
@@ -683,15 +695,30 @@ namespace smartpixels::brgbl {
         if (io[j] == 2 && j < static_cast<int>(cb.innerPair.size()))
           drop(cb.innerPair[j]);
       }
+      cb.skips[combination] = skips;
+      cb.chi2[combination] = cb.cost[combination] = std::numeric_limits<double>::infinity();
+      if (base.set && !base.set->valid) {
+        cb.invalidSetAvoided = true;
+        continue;
+      }
       double dchi = 0;
       Vec5 dd = Vec5::Zero();
       if (base.m > 0)
         removeCoordinates(base.K, base.P, base.z, removed, dchi, dd);
       const double chi = (base.m > 0 ? base.chi2 : 0.) - dchi;
       const double cost = chi + pl_.constants.price * skips;
+      if (cost < bestCost) {
+        std::vector<Point> kept;
+        std::copy_if(pts.begin(), pts.end(), std::back_inserter(kept), [&](const Point& q) {
+          return std::find(dropped.begin(), dropped.end(), q.surface) == dropped.end();
+        });
+        if (!kept.empty() && !made.get(*pl_.finalTable, key(t, kept))->valid) {
+          cb.invalidSetAvoided = true;
+          continue;
+        }
+      }
       cb.chi2[combination] = chi;
       cb.cost[combination] = cost;
-      cb.skips[combination] = skips;
       if (cost < bestCost) {
         bestCost = cost;
         cb.best = combination;
@@ -728,6 +755,8 @@ namespace smartpixels::brgbl {
     res.projection = p.track;
     res.info.keptCombination = cb.best;
     res.info.skipsByChoice = cb.skipsByChoice;
+    if (p.invalidSetAvoided || cb.invalidSetAvoided)
+      res.info.status |= brgblstatus::kInvalidSetAvoided;
     for (int i = 0; i < kNPar; ++i)
       res.fit[i] = t.p[i] + cb.correction(i);
     std::vector<Point> kept;
@@ -753,7 +782,7 @@ namespace smartpixels::brgbl {
       si.scoreTop = isOuter(s) ? outer.kept[s].score : inner[s].bestScore;
       si.scoreSecond = isOuter(s) ? outer.kept[s].second : inner[s].secondScore;
       const Candidate* c = clusterOf(s, opt, outer, inner);
-      if (!c)
+      if (!c || cb.best < 0)
         continue;
       if (skipped) {
         si.flags |= brgblflag::kLeftEmptyByPrice;
