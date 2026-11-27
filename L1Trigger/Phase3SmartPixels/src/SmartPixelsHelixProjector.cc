@@ -30,8 +30,8 @@ namespace smartpixels {
     // Past half a turn the helix heads back inward: not a crossing of an outer surface.
     bool beyondHalfTurn(double rInv, double s) { return std::abs(rInv) * s > M_PI; }
 
-    // candidate modules of a disc whose centre is within the largest half-diagonal plus this
-    // slack of the mean-plane crossing: covers the +-0.9 cm z spread of the disc faces
+    // Disc candidates lie within the largest module half-diagonal plus this slack of the mean-plane crossing;
+    // the disc faces spread +-0.9 cm in z.
     constexpr double kDiscCandidateSlack = 1.5;  // [cm]
   }  // namespace
 
@@ -39,7 +39,7 @@ namespace smartpixels {
     const int nreq = std::max(1, std::min(4, nLayers));
     const int ndreq = std::max(0, std::min(4, nDiscs));
     if (built_ && geomTag_ == &geom && nLayersReq_ == nreq && nDiscsReq_ == ndreq)
-      return;  // cache still valid
+      return;
 
     built_ = false;
     geomTag_ = &geom;
@@ -107,7 +107,6 @@ namespace smartpixels {
       if (!built_ || l < 0 || l >= static_cast<int>(layerModules_.size()) || layerRadius_[l] <= 0.)
         return -1.;
       const double Rl = layerRadius_[l];
-      // the cylinder intersection of crossLayer
       if (std::abs(h.rInv) < 1e-6) {
         const double b = h.x0 * cosPhi0 + h.y0 * sinPhi0;
         const double disc = b * b - (h.x0 * h.x0 + h.y0 * h.y0 - Rl * Rl);
@@ -166,15 +165,8 @@ namespace smartpixels {
     if (Rl <= 0.)
       return out;
 
-    // TTTrack CONVENTIONS, used as they are (no sign flips anywhere below):
-    // rInv > 0 is a positive charge, which turns CLOCKWISE in +Bz, so the
-    // direction angle along the transverse arc s is phi(s) = phi0 - rInv * s; the
-    // POCA is (d0 sin phi0, -d0 cos phi0); the circle centre sits at
-    // (x0 + sin(phi0)/rInv, y0 - cos(phi0)/rInv). An earlier version wrote the
-    // helix in the counter-clockwise maths convention and negated rInv on entry
-    // ("SIGN FIX", validated on RelVal PU200: seed helix lands on its own OT
-    // stubs, per-hit pulls flat L1->L4, matched-TP helix hits the OT stubs); this
-    // form is the same helix, bit for bit.
+    // TTTrack convention: rInv > 0 is a positive charge turning clockwise in +Bz, so phi(s) = phi0 - rInv * s
+    // and the circle centre is (x0 + sin(phi0) / rInv, y0 - cos(phi0) / rInv).
     const double rInv = h.rInv;
     const double phi0 = h.phi0;
     const double x0 = h.x0;
@@ -184,10 +176,8 @@ namespace smartpixels {
     const double cosPhi0 = std::cos(phi0);
     const double sinPhi0 = std::sin(phi0);
 
-    // Analytic helix -> cylinder(R=Rl) intersection in the transverse plane.
-    double sTransverse;  // transverse path length to the crossing
+    double sTransverse;
     if (std::abs(rInv) < 1e-6) {
-      // straight line: |(x0,y0) + s*dir| = Rl
       const double b = x0 * cosPhi0 + y0 * sinPhi0;
       const double c = x0 * x0 + y0 * y0 - Rl * Rl;
       const double disc = b * b - c;
@@ -197,45 +187,36 @@ namespace smartpixels {
       if (sTransverse < 0)
         return out;
     } else {
-      // Circle center is offset by 1/rInv perpendicular to the momentum, on the
-      // right of the direction for a positive (clockwise) track.
-      const double R = 1.0 / rInv;  // signed
+      const double R = 1.0 / rInv;
       const double cx = x0 + R * sinPhi0;
       const double cy = y0 - R * cosPhi0;
       const double dcenter = std::hypot(cx, cy);
       const double absR = std::abs(R);
       if (Rl > dcenter + absR || Rl < std::abs(dcenter - absR))
         return out;
-      // Law of cosines for the turning angle from POCA to the crossing.
-      // NB: must use |R| — a signed R flips cosArg for negative charge and
-      // sends the crossing to the far side of the circle (psi -> pi - psi).
+      // |R| is required: a signed R flips cosArg for negative charge
+      // and puts the crossing on the far side of the circle.
       const double cosArg = (absR * absR + dcenter * dcenter - Rl * Rl) / (2.0 * absR * dcenter);
       if (cosArg < -1.0 || cosArg > 1.0)
         return out;
       const double delta = std::acos(std::max(-1.0, std::min(1.0, cosArg)));
-      sTransverse = delta * absR;  // arc length; the turning SENSE lives in rInv's sign
+      sTransverse = delta * absR;
     }
 
-    // Global crossing point via helix stepping in transverse arc length.
     double gx, gy;
     if (std::abs(rInv) < 1e-6) {
       gx = x0 + sTransverse * cosPhi0;
       gy = y0 + sTransverse * sinPhi0;
     } else {
-      const double psi = -rInv * sTransverse;  // turning angle (clockwise for rInv > 0)
+      const double psi = -rInv * sTransverse;
       gx = x0 - (std::sin(phi0 + psi) - sinPhi0) / rInv;
       gy = y0 + (std::cos(phi0 + psi) - cosPhi0) / rInv;
     }
     const double gz = z0 + tanL * sTransverse;
     const GlobalPoint gp(gx, gy, gz);
 
-    // ---- v1 module lookup: k-nearest candidates + plane re-propagation ----
-    // The cylinder crossing above lives at the MEAN layer radius; staggered
-    // TBPX planks sit at r = Rl +- dr, so containment-testing the off-plane
-    // point loses modules (v0 symptom: L3/L4 central efficiency 0.15/0.045).
-    // Instead: pick the k nearest module centers, RE-PROPAGATE the helix onto
-    // each candidate's actual plane (Newton in transverse arc length), and
-    // containment-test the on-plane intersection.
+    // The cylinder crossing is at the mean layer radius but the modules are staggered around it,
+    // so the helix is re-propagated onto the plane of each of the nearest modules before the containment test.
     constexpr int kCandidates = 4;
     std::vector<std::pair<double, const GeomDetUnit*>> cand;
     cand.reserve(layerModules_[l].size());
@@ -254,8 +235,7 @@ namespace smartpixels {
       return Crossing{};
     const int d = disk - 1;
     const int side = h.tanL > 0. ? 1 : 0;
-    // the mean disc plane on the side the track heads to; the modules sit on four faces
-    // within +-0.9 cm of it, which the plane re-propagation in land() resolves
+    // Mean disc plane on the side the track heads to; the module faces lie within +-0.9 cm of it.
     const double sTransverse = ((side ? 1. : -1.) * discZ_[d] - h.z0) / h.tanL;
     if (!(sTransverse > 0.) || beyondHalfTurn(h.rInv, sTransverse))
       return Crossing{};
@@ -268,8 +248,6 @@ namespace smartpixels {
       gy = h.y0 + (std::cos(h.phi0 - h.rInv * sTransverse) - std::cos(h.phi0)) / h.rInv;
     }
     const GlobalPoint gp(gx, gy, h.z0 + h.tanL * sTransverse);
-    // every module that can contain the crossing (overlapping faces, neighbouring rings),
-    // nearest first, instead of the barrel's fixed k nearest
     const double maxDist2 = std::pow(discMaxHalfDiag_[d] + kDiscCandidateSlack, 2);
     std::vector<std::pair<double, const GeomDetUnit*>> cand;
     for (const auto* det : discModules_[d][side]) {
@@ -324,8 +302,8 @@ namespace smartpixels {
     for (int ic = 0; ic < nCand; ++ic) {
       const GeomDetUnit* det = cand[ic].second;
       const GlobalPoint p0 = det->position();
-      const auto nvec = det->surface().normalVector();  // global unit normal
-      // Newton: solve (helix(s) - p0) . n = 0 starting from the cylinder crossing.
+      const auto nvec = det->surface().normalVector();
+      // Newton: solve (helix(s) - p0) . n = 0
       double s = sTransverse;
       bool converged = false;
       for (int it = 0; it < 5; ++it) {
@@ -363,7 +341,6 @@ namespace smartpixels {
     if (!best)
       return out;
 
-    // Momentum direction at the ACCEPTED (on-plane) crossing point.
     const double psi = -rInv * bestS;
     const double pt = h.pt;
     const GlobalVector gmom(pt * std::cos(phi0 + psi), pt * std::sin(phi0 + psi), pt * tanL);
@@ -388,16 +365,9 @@ namespace smartpixels {
     out.localMom = lmom;
     out.cotAlpha = lmom.x() / lpz;
     out.cotBeta = lmom.y() / lpz;
-    // Predicted-angle grazing clamp (spec §6b, secondary hygiene): a
-    // near-grazing predicted crossing yields a non-physical local angle. When a
-    // finite bound is supplied (producer only; analyzer passes 0 = disabled),
-    // reject the crossing. Investigation: ~18/68k crossings on the PU sample have
-    // |cotAlpha| up to 51.8 with windowMult~0; these are not the gate drivers but
-    // are physically meaningless. Kept out of the analyzer so payload fits see the
-    // full distribution.
     if (predAngleMaxAbs > 0. &&
         (std::abs(out.cotAlpha) > predAngleMaxAbs || std::abs(out.cotBeta) > predAngleMaxAbs))
-      return Crossing{};  // invalid
+      return Crossing{};
     out.bLocalX = lB.x();
     out.bLocalY = lB.y();
     out.bLocalZ = lB.z();

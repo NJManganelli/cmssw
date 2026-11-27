@@ -9,12 +9,8 @@
 
 namespace smartpixels {
 
-  // TRUTH-ONLY owner of an OT (TTCluster) cluster: its dominant contributor in the
-  // TTClusterAssociationMap, i.e. the TrackingParticle with the largest share of the map's own
-  // weight (TP pT summed over the cluster's strip x simlink entries, the weight isGenuine() cuts
-  // on). A genuine cluster therefore yields exactly findTrackingParticlePtr(); a combinatoric
-  // (merged) cluster, for which findTrackingParticlePtr() is null, still yields its dominant TP.
-  // Null for an unknown cluster. Ties go to the lowest TP key.
+  // Dominant TrackingParticle of an OT cluster: the one with the largest summed pT among its associated TPs.
+  // Unlike findTrackingParticlePtr(), it is non-null for combinatoric clusters; ties go to the lowest TP key.
   template <typename T>
   TrackingParticlePtr dominantTrackingParticle(const TTClusterAssociationMap<T>& assoc,
                                                const TTClusterRefT<T>& cluster) {

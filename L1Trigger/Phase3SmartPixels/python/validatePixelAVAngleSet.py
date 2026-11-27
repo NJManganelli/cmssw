@@ -19,25 +19,20 @@ CORRECTIONS = {
     "spix_angle_beta_bias": dict(kind="bias"),
     "spix_angle_valid_prob": dict(kind="prob"),
 }
-# HashPRNG nodes (REQUIRED since the synthesis-throw factorization):
-# name -> (distribution, exact entropy hash order). Orders are PAIRWISE DISTINCT --
-# that is the decorrelation mechanism (alpha/beta throws independent; gate independent).
+# HashPRNG nodes: name -> (distribution, entropy hash order); the orders differ so that the throws are independent.
 PRNG_CORRECTIONS = {
     "spix_angle_prng": ("stdnormal", ["layer", "cotAlpha", "cotBeta", "bLocalY"]),
     "spix_angle_prng_beta": ("stdnormal", ["cotBeta", "bLocalY", "layer", "cotAlpha"]),
     "spix_angle_valid_flat": ("stdflat", ["bLocalY", "cotBeta", "cotAlpha", "layer"]),
 }
-# Fused-shift terminal corrections (REQUIRED): bias-table structure, Formula cells,
-# 5-input signature (the 4 plain inputs + prngAcc).
+# Terminal corrections of the fused shift, with five inputs (the four plain inputs and prngAcc).
 FINAL_CORRECTIONS = ["spix_angle_alpha_final", "spix_angle_beta_final"]
-# Two-piece smear CompoundCorrections (REQUIRED): name -> exact stack; output_op "*".
+# Two-piece smear compounds: name -> stack, combined with output_op "*".
 COMPOUNDS = {
     "spix_angle_alpha_smear": ["spix_angle_alpha_sigma", "spix_angle_prng"],
     "spix_angle_beta_smear": ["spix_angle_beta_sigma", "spix_angle_prng_beta"],
 }
-# Fused shift CompoundCorrections (REQUIRED, the PRIMARY consumer contract):
-# name -> exact stack; inputs_update=["prngAcc"], input_op "*", output_op "last";
-# consumer passes prngAcc=1.0.
+# Fused shift compounds: name -> stack, with inputs_update=["prngAcc"], input_op "*", output_op "last"; the consumer passes prngAcc=1.0.
 SHIFT_COMPOUNDS = {
     "spix_angle_alpha_shift": ["spix_angle_alpha_sigma", "spix_angle_prng", "spix_angle_alpha_final"],
     "spix_angle_beta_shift": ["spix_angle_beta_sigma", "spix_angle_prng_beta", "spix_angle_beta_final"],
@@ -53,7 +48,7 @@ LAYERS = [1, 2, 3, 4]
 COTALPHA_GRID = [round(-0.6 + 0.1 * i, 3) for i in range(13)]
 COTBETA_GRID = [round(-6.0 + 0.5 * i, 3) for i in range(25)]
 BLOCALY_GRID = [-3.81, 3.81]
-# out-of-domain probes: must CLAMP, not raise
+# out-of-domain probes must clamp, not raise
 CLAMP_PROBES = [
     (1, 0.0, 10.0, -3.81),
     (1, 0.0, -10.0, -3.81),
@@ -75,11 +70,10 @@ def _example_multibinning(kind):
             cb_mid = 0.5 * (cb_edges[icb] + cb_edges[icb + 1])
             for iby in range(len(by_edges) - 1):
                 if kind == "sigma":
-                    # toy: resolution grows with |cotBeta| (longer clusters)
                     content.append(round(0.02 + 0.01 * abs(cb_mid), 5))
                 elif kind == "bias":
                     content.append(round(0.001 * cb_mid, 6))
-                else:  # prob
+                else:
                     content.append(round(max(0.5, 0.98 - 0.05 * abs(cb_mid)), 4))
     assert len(content) == ncell
     return {
@@ -219,8 +213,6 @@ def validate(path):
     missing = set(CORRECTIONS) - present
     if missing:
         errors.append(f"missing corrections: {sorted(missing)}")
-    # HashPRNG factorization nodes are a HARD requirement (no back-compat: we control
-    # all payloads; see spec section 3/8).
     missing_prng = (set(PRNG_CORRECTIONS) | set(FINAL_CORRECTIONS)) - present
     raw_compounds = {c.get("name"): c for c in raw.get("compound_corrections", [])}
     missing_comp = (set(COMPOUNDS) | set(SHIFT_COMPOUNDS)) - set(raw_compounds)
@@ -305,7 +297,6 @@ def validate(path):
                 errors.append(f"{name}{probe} must clamp, raised: {e}")
         print(f"  {name}: {nchecked} grid points OK, clamp probes OK")
 
-    # ---- HashPRNG factorization: functional checks -------------------------------
     probes = [(l, ca, cb, by) for l in LAYERS for ca in (-0.15, 0.02, 0.31)
               for cb in (-2.0, 0.6) for by in BLOCALY_GRID]
     for pr in probes:
@@ -322,14 +313,13 @@ def validate(path):
                 errors.append(f"{cname}{pr}={v} != sigma*prng={want}")
             if v != cset.compound[cname].evaluate(*pr):
                 errors.append(f"{cname}{pr} non-deterministic across repeated evals")
-        # fused == two-piece: shift(in, 1.0) == bias(in) + smear(in), to 1e-12
+        # the fused shift with prngAcc=1 must equal bias + smear
         for x in ("alpha", "beta"):
             fused = cset.compound[f"spix_angle_{x}_shift"].evaluate(*pr, 1.0)
             two = (cset[f"spix_angle_{x}_bias"].evaluate(*pr)
                    + cset.compound[f"spix_angle_{x}_smear"].evaluate(*pr))
             if abs(fused - two) > 1e-12 * max(1.0, abs(two)):
                 errors.append(f"spix_angle_{x}_shift{pr} fused={fused} != bias+smear={two}")
-    # alpha/beta throws must NOT be identical (independent entropy permutations)
     pr0 = probes[0]
     if cset["spix_angle_prng"].evaluate(*pr0) == cset["spix_angle_prng_beta"].evaluate(*pr0):
         errors.append("spix_angle_prng and spix_angle_prng_beta return identical deviates "

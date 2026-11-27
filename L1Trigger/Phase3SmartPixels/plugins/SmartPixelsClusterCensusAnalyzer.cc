@@ -1,27 +1,6 @@
 // -*- C++ -*-
-//
-// SmartPixelsClusterCensusAnalyzer
-//
-// How many IT pixel clusters exist per TBPX layer, and how many survive a
-// truth-pT requirement on the cluster's DOMINANT charge contributor?
-//
-// This is the input to two decisions that cannot be made without it:
-//   1. whether an untruncated per-cluster nano table is affordable at PU200, and
-//      at what pT threshold (a threshold is a physics choice with a size
-//      consequence, so it has to be measured before it is picked); and
-//   2. what the refit's match stage is actually up against. windowMult in the
-//      sidecar is POST-truncation (maxHitsPerWindow) and post-window, so it
-//      cannot answer "how many clusters exist to be confused with".
-//
-// Truth assignment is DELIBERATELY IDENTICAL to L1SmartPixelsTrackProducer's:
-// charge share per (eventId, SimTrackId) over the cluster's pixels via
-// PixelDigi::pixelToChannel, dominant contributor wins. If the two ever diverge
-// this census stops describing what the refit sees, so the logic is duplicated
-// rather than approximated.
-//
-// The pT is the dominant contributor's PARENT momentum from
-// buildParentMomentumMap (TPs cover signal + pileup; the signal-only SimTrack
-// container backstops pruned TPs) -- the same map the producer uses for angles.
+// Counts inner-tracker barrel pixel clusters per layer and per module, and how many pass truth-pT thresholds
+// on the dominant charge contributor.
 
 #include <algorithm>
 #include <array>
@@ -75,20 +54,15 @@ private:
 
   static constexpr int kNLayers = 4;
   long nEvents_ = 0;
-  std::array<long, kNLayers> nTotal_{};     // all clusters
-  std::array<long, kNLayers> nNoLink_{};    // no simlink on any pixel -> noise
-  std::array<long, kNLayers> nNoParent_{};  // linked but parent momentum unknown
-  // [layer][threshold] surviving counts
+  std::array<long, kNLayers> nTotal_{};
+  std::array<long, kNLayers> nNoLink_{};
+  std::array<long, kNLayers> nNoParent_{};
   std::vector<std::array<long, kNLayers>> nPass_;
-  // charge-share bookkeeping, to show how often the "dominant" contributor is marginal
   std::array<long, kNLayers> nShared_{};    // dominant contributor holds < 90% of charge
-  // Per-MODULE occupancy. This, not the per-layer total, is what the refit's
-  // candidate loop faces: it only ever examines clusters on the crossed module.
-  std::array<long, kNLayers> nModulesOcc_{};        // modules with >=1 cluster
-  std::array<long, kNLayers> nClusOnOcc_{};         // clusters on those modules
-  std::array<long, kNLayers> nModulesGe4_{};        // modules with >=4 clusters
-  std::array<std::vector<int>, kNLayers> perModule_;  // for quantiles
-  // Geometry census (filled once): what a "module" physically is.
+  std::array<long, kNLayers> nModulesOcc_{};
+  std::array<long, kNLayers> nClusOnOcc_{};
+  std::array<long, kNLayers> nModulesGe4_{};
+  std::array<std::vector<int>, kNLayers> perModule_;
   bool geomDone_ = false;
   std::array<long, kNLayers> geomModules_{};
   std::array<int, kNLayers> geomRows_{}, geomCols_{};
@@ -113,9 +87,6 @@ void SmartPixelsClusterCensusAnalyzer::analyze(const edm::Event& iEvent, const e
   const auto& topo = iSetup.getData(topoToken_);
   if (!geomDone_) {
     geomDone_ = true;
-    // What IS a "module" here: one PixelGeomDetUnit, i.e. one DetId, i.e. the unit
-    // the candidate loop scans. Recorded with hard numbers so "40 clusters per
-    // module" can be turned into an occupancy per pixel and per ROC.
     const auto& geom = iSetup.getData(geomToken_);
     for (const auto* det : geom.detUnits()) {
       const DetId did = det->geographicalId();
@@ -137,9 +108,7 @@ void SmartPixelsClusterCensusAnalyzer::analyze(const edm::Event& iEvent, const e
       geomColsPerRoc_[lay - 1] = pt.colsperroc();
       geomPitchX_[lay - 1] = pt.pitch().first;
       geomPitchY_[lay - 1] = pt.pitch().second;
-      // TILT: angle between the module normal and the radial direction. Zero means
-      // the module faces the beamline and the local->global rotation is a pure phi
-      // rotation (a per-LAYER constant); nonzero means it is genuinely per-module.
+      // tilt = angle between the module normal and the radial direction
       {
         const auto n = det->surface().normalVector();
         const auto c = det->position();
@@ -174,8 +143,7 @@ void SmartPixelsClusterCensusAnalyzer::analyze(const edm::Event& iEvent, const e
     const unsigned layer = topo.pxbLayer(detId);
     if (layer < 1 || layer > kNLayers)
       continue;
-    // channel -> best simlink for this module (highest fraction wins), exactly as
-    // the producer builds it.
+    // highest-fraction simlink per channel
     std::map<unsigned int, const PixelDigiSimLink*> linkByChannel;
     const auto dsl = simLinks->find(detId);
     if (dsl != simLinks->end()) {

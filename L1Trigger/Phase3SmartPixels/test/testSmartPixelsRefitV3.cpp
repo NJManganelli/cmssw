@@ -1,7 +1,4 @@
-// The refit v3 engine against the replay's own numbers (test/refit_v3_unit_reference.json, written by
-// ngtagger-train eval_refitq/v3cmssw/export_cmssw.py from the replay's code at the reference commit):
-// every table at every index along each axis, the seed model on a grid through its edges, the two-layer
-// scores; v3cmssw/PLAN.md rev 1 §3 item 1.
+// The refit engine's tables, seed model and two-layer scores against stored reference values.
 #include "catch2/catch_all.hpp"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsRefitV3.h"
 
@@ -39,7 +36,7 @@ namespace {
     return p;
   }
 
-  // the reference doubles went through two JSON writers and correctionlib's reader: 1 ulp
+  // the reference values passed through JSON writers and readers: 1 ulp
   bool same(double a, double b, double rel = 4e-16, double abs = 0.) {
     return a == b || std::abs(a - b) <= std::max(rel * std::max(std::abs(a), std::abs(b)), abs);
   }

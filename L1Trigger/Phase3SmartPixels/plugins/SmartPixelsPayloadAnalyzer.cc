@@ -1,44 +1,7 @@
 // -*- C++ -*-
-//
-// Package:    L1Trigger/Phase3SmartPixels
-// Class:      SmartPixelsPayloadAnalyzer
-//
-/**\class SmartPixelsPayloadAnalyzer SmartPixelsPayloadAnalyzer.cc L1Trigger/Phase3SmartPixels/plugins/SmartPixelsPayloadAnalyzer.cc
+// Writes one tree entry per L1 track crossing of an inner-tracker barrel layer: the in-window pixel digis with their
+// truth class and parent angles in the module frame (cotAlpha = p_x / p_z, cotBeta = p_y / p_z).
 
- Description: Phase 1 of the Tier-2 (seedlessRefit) refit plan. Derives the raw
- inputs for the "smarthit_true" and "smarthit_fake"
- correctionlib payloads from a RelVal, by measuring — per L1Track crossing of an
- Inner-Tracker BARREL pixel layer — the in-window pixel-digi population and its
- per-digi truth class (via PixelDigiSimLink). Angle information is recorded in
- the module-LOCAL frame (PixelAV cotAlpha/cotBeta convention) together with the
- local B-field, so downstream payloads are correct on tilted/endcap modules.
-
- This is a PURE file-reading analyzer: it remakes nothing. It consumes the
- already-persisted TTTracks, TTTrackAssociationMap, TrackingParticles, the
- simSiPixelDigis:Pixel PixelDigi + PixelDigiSimLink collections, and the
- g4SimHits SimTracks/SimVertices, all present in RelValTTbar_D121_noPU.root.
-
- Propagation is intentionally LIGHT: analytic helix -> cylinder intersection to
- find the crossing phi/z, module lookup from TrackerGeometry, then transform to
- module-local coordinates. No reco propagators are pulled in (BuildFile stays
- lean). Material effects (multiple scattering, energy loss) are IGNORED for v0 —
- documented, and adequate for barrel window sizing at this stage.
-
- Local-frame conventions (module GeomDet frame):
-   x_local = measurement (r-phi) direction; y_local = along module length
-   (~z in barrel); z_local = outward sensor normal.
-   PixelAV angle convention: cotAlpha = p_x_local / p_z_local,
-                             cotBeta  = p_y_local / p_z_local
-   (matches the CMS pixel-template cotalpha/cotbeta definition). The track's
-   local direction uses the global helix momentum at the crossing; each linked
-   digi's parent angle uses that SimTrack's ORIGIN momentum (origin-momentum
-   approximation, adequate for v0 — noted; a per-crossing propagation of the
-   parent is the upgrade path).
-
- Original Author:  Nick Manganelli (Phase-1 payload analyzer)
-*/
-
-// Framework
 #include "FWCore/Framework/interface/Frameworkfwd.h"
 #include "FWCore/Framework/interface/one/EDAnalyzer.h"
 #include "FWCore/Framework/interface/Event.h"
@@ -54,7 +17,6 @@
 #include "FWCore/Utilities/interface/ESGetToken.h"
 #include "CommonTools/UtilAlgos/interface/TFileService.h"
 
-// Data formats
 #include "DataFormats/Common/interface/Handle.h"
 #include "DataFormats/Common/interface/DetSetVector.h"
 #include "DataFormats/Common/interface/Ptr.h"
@@ -76,7 +38,6 @@
 #include "SimDataFormats/Vertex/interface/SimVertexContainer.h"
 #include "SimDataFormats/Associations/interface/TTTrackAssociationMap.h"
 
-// Geometry + field
 #include "Geometry/TrackerGeometryBuilder/interface/TrackerGeometry.h"
 #include "Geometry/CommonTopologies/interface/PixelGeomDetUnit.h"
 #include "Geometry/CommonTopologies/interface/PixelTopology.h"
@@ -86,13 +47,11 @@
 #include "MagneticField/Engine/interface/MagneticField.h"
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
 
-// Shared helix propagation + TBPX module lookup (one impl, no drift with producer)
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsHelixProjector.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsParentMap.h"
 #include "SimDataFormats/TrackingHit/interface/PSimHitContainer.h"
 #include "FWCore/Utilities/interface/Exception.h"
 
-// ROOT
 #include "TTree.h"
 
 #include <cmath>
@@ -103,12 +62,10 @@
 #include <string>
 
 namespace {
-  // Maximum number of in-window digis stored per crossing in the flat arrays.
-  constexpr int kMaxWinDigis = 256;  // wide L3/L4 windows at PU can exceed 128
-  // PixelDigiSimLink truth classes.
-  constexpr int kClassSameTP = 0;  // digi linked to the matched TP's g4 track(s)
-  constexpr int kClassOtherTP = 1;  // digi linked to a DIFFERENT SimTrack
-  constexpr int kClassNoise = 2;  // no usable link (noise / unlinked)
+  constexpr int kMaxWinDigis = 256;
+  constexpr int kClassSameTP = 0;
+  constexpr int kClassOtherTP = 1;
+  constexpr int kClassNoise = 2;
 }  // namespace
 
 class SmartPixelsPayloadAnalyzer : public edm::one::EDAnalyzer<edm::one::SharedResources> {
@@ -121,7 +78,6 @@ public:
 private:
   void analyze(const edm::Event&, const edm::EventSetup&) override;
 
-  // ---- configuration ----
   const edm::EDGetTokenT<std::vector<TTTrack<Ref_Phase2TrackerDigi_>>> trackToken_;
   const edm::EDGetTokenT<TTTrackAssociationMap<Ref_Phase2TrackerDigi_>> assocToken_;
   const edm::EDGetTokenT<std::vector<TrackingParticle>> tpToken_;
@@ -129,51 +85,42 @@ private:
   const edm::EDGetTokenT<edm::DetSetVector<PixelDigiSimLink>> simlinkToken_;
   const edm::EDGetTokenT<edm::SimTrackContainer> simTrackToken_;
   const edm::EDGetTokenT<edm::SimVertexContainer> simVertexToken_;
-  const edm::EDGetTokenT<std::vector<PSimHit>> simHitToken_;  // true crossings (diagnostic)
+  const edm::EDGetTokenT<std::vector<PSimHit>> simHitToken_;
 
   const edm::ESGetToken<TrackerGeometry, TrackerDigiGeometryRecord> geomToken_;
   const edm::ESGetToken<TrackerTopology, TrackerTopologyRcd> topoToken_;
   const edm::ESGetToken<MagneticField, IdealMagneticFieldRecord> fieldToken_;
 
-  // Per-layer window half-widths [cm]. The rphi (local x) spread of the
-  // extrapolation GROWS outward: the beamline-constrained 4-par fit is pinned
-  // at the origin and at the OT stubs, and the MS-compensation bulge peaks
-  // between them, right on L3/L4 (PSimHit-verified: q68 0.04/0.16/0.49/0.90 cm
-  // at 2-5 GeV). z (local y) shrinks outward (no vertex constraint in z).
-  const std::vector<double> windowRPhi_;  // local x half-widths, [layer-1]
-  const std::vector<double> windowZ_;     // local y half-widths, [layer-1]
-  const int nLayers_;        // number of TBPX layers to consider (1..4)
+  // Window half-widths in module-local x and y [cm], indexed by layer - 1.
+  const std::vector<double> windowRPhi_;
+  const std::vector<double> windowZ_;
+  const int nLayers_;
   const bool debug_;
 
-  // Shared propagation/module-lookup (built lazily on the first event).
   smartpixels::HelixProjector projector_;
 
-  // ---- output tree (one row per track-layer crossing) ----
   TTree* tree_ = nullptr;
 
-  // track-level
   int b_event_ = 0;
   float b_trk_pt_ = 0, b_trk_eta_ = 0, b_trk_phi_ = 0, b_trk_chi2_ = 0;
   int b_trk_charge_ = 0, b_trk_nstub_ = 0;
   int b_trk_tpMatched_ = 0;
   float b_tp_pt_ = 0, b_tp_eta_ = 0;
 
-  // crossing-level (module-local)
   int b_layer_ = 0;
   unsigned int b_detid_ = 0;
-  float b_exp_localx_ = 0, b_exp_localy_ = 0;      // expected crossing, local frame [cm]
-  float b_trk_cotAlpha_ = 0, b_trk_cotBeta_ = 0;   // PixelAV convention, local frame
-  float b_bx_ = 0, b_by_ = 0, b_bz_ = 0;           // local B-field [T]
+  float b_exp_localx_ = 0, b_exp_localy_ = 0;      // [cm]
+  float b_trk_cotAlpha_ = 0, b_trk_cotBeta_ = 0;
+  float b_bx_ = 0, b_by_ = 0, b_bz_ = 0;           // [T]
 
-  // per in-window digi arrays
   int b_nWinDigi_ = 0;
   int b_digi_class_[kMaxWinDigis];
   float b_digi_localx_[kMaxWinDigis], b_digi_localy_[kMaxWinDigis];
   float b_digi_resx_[kMaxWinDigis], b_digi_resy_[kMaxWinDigis];
   int b_digi_adc_[kMaxWinDigis];
   float b_digi_parCotAlpha_[kMaxWinDigis], b_digi_parCotBeta_[kMaxWinDigis];  // -999 if none
-  int b_nSimHit_ = 0;                                 // matched-TP PSimHits on the assigned module
-  float b_sim_localx_ = -999.f, b_sim_localy_ = -999.f;  // nearest such PSimHit (true crossing)
+  int b_nSimHit_ = 0;                                 // PSimHits of the matched TP on the crossed module
+  float b_sim_localx_ = -999.f, b_sim_localy_ = -999.f;  // the one nearest the crossing
 };
 
 SmartPixelsPayloadAnalyzer::SmartPixelsPayloadAnalyzer(const edm::ParameterSet& iConfig)
@@ -269,18 +216,12 @@ void SmartPixelsPayloadAnalyzer::analyze(const edm::Event& iEvent, const edm::Ev
 
   b_event_ = iEvent.id().event();
 
-  // Parent lookup keyed (eventId, trackId): TrackingParticles' embedded
-  // g4Tracks cover signal AND pileup parents (the g4SimHits SimTrack container
-  // is signal-only); the signal container remains a fallback for pruned TPs.
   edm::Handle<std::vector<TrackingParticle>> tps;
   iEvent.getByToken(tpToken_, tps);
   const smartpixels::ParentMomentumMap parentMom = smartpixels::buildParentMomentumMap(*tps, simTracks.product());
 
-  // The B-field magnitude (global, at origin) sets the helix curvature scale.
-  // rInv from the TTTrack already encodes 1/R in cm^-1; we use it directly.
   const double bz0 = field.inTesla(GlobalPoint(0, 0, 0)).z();
 
-  // Build the shared per-layer TBPX module cache (idempotent across events).
   projector_.build(geom, topo, nLayers_);
 
   int nCrossingsThisEvent = 0;
@@ -297,7 +238,6 @@ void SmartPixelsPayloadAnalyzer::analyze(const edm::Event& iEvent, const edm::Ev
     b_trk_chi2_ = trk.chi2();
     b_trk_nstub_ = static_cast<int>(trk.getStubRefs().size());
 
-    // Truth match (same association the producer uses).
     std::set<unsigned int> matchedSimIds;
     EncodedEventId matchedEvtId;
     b_trk_tpMatched_ = 0;
@@ -313,14 +253,13 @@ void SmartPixelsPayloadAnalyzer::analyze(const edm::Event& iEvent, const edm::Ev
         matchedSimIds.insert(g4.trackId());
     }
 
-    // Helix parameters (r-phi circle) from the TTTrack.
-    const double rInv = trk.rInv();            // signed 1/R [cm^-1]
-    const double phi0 = trk.momentum().phi();  // momentum phi at POCA
+    const double rInv = trk.rInv();
+    const double phi0 = trk.momentum().phi();
     const double x0 = trk.POCA().x();
     const double y0 = trk.POCA().y();
     const double z0 = trk.z0();
     const double tanL = trk.tanL();
-    (void)bz0;  // curvature taken directly from rInv; bz0 kept for provenance
+    (void)bz0;
 
     smartpixels::HelixParams hp;
     hp.rInv = rInv;
@@ -353,16 +292,13 @@ void SmartPixelsPayloadAnalyzer::analyze(const edm::Event& iEvent, const edm::Ev
       b_exp_localx_ = bestLocal.x();
       b_exp_localy_ = bestLocal.y();
 
-      // ---- collect in-window digis on this module ----
       b_nWinDigi_ = 0;
       const auto digiSet = digis->find(detId.rawId());
       if (digiSet != digis->end()) {
-        // Build a channel->simlink map for this module for fast classification.
         std::map<unsigned int, const PixelDigiSimLink*> linkByChannel;
         const auto linkSet = simlinks->find(detId.rawId());
         if (linkSet != simlinks->end()) {
           for (const auto& lk : *linkSet) {
-            // keep the highest-fraction link per channel
             auto it = linkByChannel.find(lk.channel());
             if (it == linkByChannel.end() || it->second->fraction() < lk.fraction())
               linkByChannel[lk.channel()] = &lk;
@@ -387,7 +323,7 @@ void SmartPixelsPayloadAnalyzer::analyze(const edm::Event& iEvent, const edm::Ev
             const bool sameTP =
                 b_trk_tpMatched_ && (lk->eventId() == matchedEvtId) && matchedSimIds.count(lk->SimTrackId());
             cls = sameTP ? kClassSameTP : kClassOtherTP;
-            // parent local angle from the linked parent's origin momentum
+            // angle from the parent's momentum at its production vertex, not at the crossing
             auto mit = parentMom.find({lk->eventId().rawId(), lk->SimTrackId()});
             if (mit != parentMom.end()) {
               const auto& pm = mit->second;
@@ -412,8 +348,6 @@ void SmartPixelsPayloadAnalyzer::analyze(const edm::Event& iEvent, const edm::Ev
         }
       }
 
-      // Diagnostic: the matched TP's TRUE crossing(s) on the assigned module
-      // (signal-only PSimHits; nearest to the extrapolation if several).
       b_nSimHit_ = 0;
       b_sim_localx_ = -999.f;
       b_sim_localy_ = -999.f;
@@ -445,8 +379,8 @@ void SmartPixelsPayloadAnalyzer::analyze(const edm::Event& iEvent, const edm::Ev
 
       tree_->Fill();
       ++nCrossingsThisEvent;
-    }  // layers
-  }  // tracks
+    }
+  }
   std::cout << "[SmartPixelsPayloadAnalyzer] event " << b_event_ << " crossings filled=" << nCrossingsThisEvent
             << std::endl;
 }
@@ -461,10 +395,7 @@ void SmartPixelsPayloadAnalyzer::fillDescriptions(edm::ConfigurationDescriptions
   desc.add<edm::InputTag>("simTrackInputTag", edm::InputTag("g4SimHits"));
   desc.add<edm::InputTag>("simVertexInputTag", edm::InputTag("g4SimHits"));
   desc.add<edm::InputTag>("simHitInputTag", edm::InputTag("g4SimHits", "TrackerHitsPixelBarrelLowTof"));
-  // Measurement windows must capture the FULL residual distribution
-  // (truncation belongs to the refit). Per-layer, ~3x the PSimHit-measured
-  // q68 at 2-5 GeV: rphi bulges outward (beamline-constrained fit + MS),
-  // z shrinks outward.
+  // Wide enough to capture the full residual distribution.
   desc.add<std::vector<double>>("windowRPhi", std::vector<double>{0.15, 0.5, 1.5, 2.7});
   desc.add<std::vector<double>>("windowZ", std::vector<double>{0.7, 0.6, 0.5, 0.4});
   desc.add<int>("nLayers", 4);

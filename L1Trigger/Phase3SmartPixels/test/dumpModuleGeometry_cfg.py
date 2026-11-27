@@ -1,13 +1,6 @@
-# Dump the inner-tracker pixel module geometry (origin + local axes as global
-# vectors, bounds, pitch) to JSON for offline projection studies.
-#
-# Era, geometry and GlobalTag MUST match the job that produced the nano being
-# analysed; the defaults are the D121 PU200 SmartPixels production
-# (Phase2C22I13M9, ExtendedRun4D121, auto:phase2_realistic_T35). campaign=spring24
-# is the Phase2Spring24 production (Phase2C17I13M9, ExtendedRun4D110; a CMSSW_17 area).
-#
+# Dump the inner-tracker pixel module geometry (origin, local axes, bounds, pitch) to JSON.
+# Era, geometry and GlobalTag must match the job that produced the nano being analysed.
 #   cmsRun dumpModuleGeometry_cfg.py jsonFile=spix_module_geometry_D121.json
-#   cmsRun dumpModuleGeometry_cfg.py campaign=spring24 jsonFile=spix_module_geometry_D110.json
 import importlib
 
 import FWCore.ParameterSet.Config as cms

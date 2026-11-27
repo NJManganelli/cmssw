@@ -1,14 +1,6 @@
-"""Pure file-reading job that runs SmartPixelsPayloadAnalyzer over a RelVal.
+"""Run SmartPixelsPayloadAnalyzer over the stored tracks, digis and truth of the input file and write its ntuple.
 
-Nothing is remade: this reads the already-persisted TTTracks, association maps,
-TrackingParticles, simSiPixelDigis:Pixel digis+simlinks and g4SimHits, and writes
-a TFileService ntuple of L1Track x TBPX-layer crossings for payload derivation.
-
-Run (in the container, cmsenv):
-  cmsRun L1Trigger/Phase3SmartPixels/test/runSmartPixelsPayloadNtuple_cfg.py \
-      maxEvents=2 \
-      inputFiles=file:<D121 noPU RelVal GEN-SIM-DIGI-RAW> \
-      outputFile=payload_ntuple.root
+  cmsRun L1Trigger/Phase3SmartPixels/test/runSmartPixelsPayloadNtuple_cfg.py maxEvents=2 inputFiles=file:<GEN-SIM-DIGI-RAW> outputFile=payload_ntuple.root
 """
 import FWCore.ParameterSet.Config as cms
 from FWCore.ParameterSet.VarParsing import VarParsing
