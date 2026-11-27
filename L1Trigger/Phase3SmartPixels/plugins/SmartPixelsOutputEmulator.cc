@@ -10,7 +10,6 @@
 #include "DataFormats/GeometryVector/interface/LocalPoint.h"
 #include "DataFormats/GeometryVector/interface/LocalVector.h"
 #include "DataFormats/NanoAOD/interface/FlatTable.h"
-#include "DataFormats/Phase3SmartPixels/interface/SmartPixelsNanoPrecision.h"
 #include "DataFormats/Phase3SmartPixels/interface/SmartPixelsRecHit.h"
 #include "DataFormats/Phase3SmartPixels/interface/SmartPixelsRecHitTruth.h"
 #include "DataFormats/TrackerCommon/interface/TrackerTopology.h"
@@ -41,7 +40,6 @@
 #include <vector>
 
 namespace so = smartpixels::outputs;
-namespace np = smartpixels::nanoprecision;
 
 class SmartPixelsOutputEmulator : public edm::global::EDProducer<> {
 public:
@@ -120,19 +118,19 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
       so::ClusterIn c;
       c.detId = ds.detId();
       c.idxInDet = static_cast<int>(j);
-      c.localX = np::stored(rh.localPosition().x(), np::kLocalPosition);
-      c.localY = np::stored(rh.localPosition().y(), np::kLocalPosition);
-      c.cotAlpha = np::stored(rh.cotAlpha(), np::kAngle);
-      c.cotBeta = np::stored(rh.cotBeta(), np::kAngle);
+      c.localX = rh.localPosition().x();
+      c.localY = rh.localPosition().y();
+      c.cotAlpha = rh.cotAlpha();
+      c.cotBeta = rh.cotBeta();
       c.hasAlpha = rh.hasAlpha();
       c.hasBeta = rh.hasBeta();
       c.emuClass = tr.emuClass();
-      c.trueCotAlpha = np::stored(tr.trueCotAlpha(), np::kAngle);
-      c.trueCotBeta = np::stored(tr.trueCotBeta(), np::kAngle);
+      c.trueCotAlpha = tr.trueCotAlpha();
+      c.trueCotBeta = tr.trueCotBeta();
       const auto gp = pdu->toGlobal(rh.localPosition());
       c.globalR = std::hypot(gp.x(), gp.y());
       c.globalPhi = std::atan2(gp.y(), gp.x());
-      c.globalZ = np::stored(gp.z(), np::kGlobalZ);
+      c.globalZ = gp.z();
       c.ex = {ex.x(), ex.y(), ex.z()};
       c.ez = {ez.x(), ez.y(), ez.z()};
       in.push_back(c);
