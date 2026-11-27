@@ -212,19 +212,18 @@ namespace smartpixels::brgbl {
 
   Chain::Chain(const Payload& payload, bool readWidths) : pl_(payload), readWidths_(readWidths) {}
 
-  bool Chain::crossing(int s, const Params& p, double& rRef) const {
+  std::optional<double> Chain::crossing(int s, const Params& p) const {
     const Constants& k = pl_.constants;
     if (!isDisc(s)) {
-      rRef = k.barrelR[s];
       for (double r : k.crossingR[s])
         if (std::abs(zAtR(r, p)) < k.halfZ[s])
-          return true;
-      return false;
+          return k.barrelR[s];
+      return std::nullopt;
     }
     const double r = rAtZ(sign(p[kTanL]) * k.discZ[s - 4], p);
-    const bool ok = std::isfinite(r) && r > k.discRMin && r < k.discRMax;
-    rRef = ok ? r : 5.;
-    return ok;
+    if (r > k.discRMin && r < k.discRMax)
+      return r;
+    return std::nullopt;
   }
 
   // The window's clusters in phi order from its lower edge (the read width keeps the first ones), then the nearest
@@ -350,14 +349,14 @@ namespace smartpixels::brgbl {
     std::array<Window, kNSurf> w1;
     for (int s = 0; s < kNSurf; ++s) {
       const OTWindowTable& tab = isOuter(s) ? *pl_.outerWindows : *pl_.innerWindows;
-      double rRef;
-      if (!crossing(s, t.p, rRef))
+      const auto rRef = crossing(s, t.p);
+      if (!rRef)
         continue;
       const auto win = tab.window(s, t.pt, absEta);
       if (!win || !std::isfinite(win->first) || !std::isfinite(win->second))
         continue;
       const auto [su, sv] = tab.width68(s, t.pt, absEta);
-      w1[s] = fetch(s, t.p, rRef, t.p, win->first, win->second, su, sv, store,
+      w1[s] = fetch(s, t.p, *rRef, t.p, win->first, win->second, su, sv, store,
                     readWidths_ && isOuter(s) ? k.readWidth[s] : 0, isOuter(s) ? k.keepNearest[s] : 1);
       if (trace)
         for (const auto& c : w1[s].slots)
@@ -522,8 +521,8 @@ namespace smartpixels::brgbl {
     // Stage 5: the inner windows around the projection, looked up with the OT track's pT and |eta|.
     std::array<Window, kNSurf> w5;
     for (int s : kInner) {
-      double rRef;
-      if (!crossing(s, t1, rRef))
+      const auto rRef = crossing(s, t1);
+      if (!rRef)
         continue;
       double wu, wv;
       if (nProj == 0) {
@@ -535,7 +534,7 @@ namespace smartpixels::brgbl {
         std::tie(wu, wv) = pl_.narrowedWindows->window(s, nProj, t.pt, absEta);
       if (!std::isfinite(wu) || !std::isfinite(wv))
         continue;
-      w5[s] = fetch(s, t1, rRef, t.p, wu, wv, wu, wv, store, 0, k.innerSlots[s]);
+      w5[s] = fetch(s, t1, *rRef, t.p, wu, wv, wu, wv, store, 0, k.innerSlots[s]);
       if (trace)
         for (const auto& c : w5[s].slots)
           trace->slots5[s].push_back(c.c->index);
@@ -744,10 +743,8 @@ namespace smartpixels::brgbl {
       res.info.status |= brgblstatus::kSetMadeOnTheFly;
 
     std::array<double, kNSurf> radii;
-    for (int s = 0; s < kNSurf; ++s) {
-      double r;
-      radii[s] = crossing(s, res.fit, r) ? r : std::numeric_limits<double>::infinity();
-    }
+    for (int s = 0; s < kNSurf; ++s)
+      radii[s] = crossing(s, res.fit).value_or(std::numeric_limits<double>::infinity());
     std::sort(radii.begin(), radii.end());
     for (int i = 0; i < kNRadii; ++i)
       if (std::isfinite(radii[i]))

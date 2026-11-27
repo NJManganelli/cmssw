@@ -362,7 +362,9 @@ namespace smartpixels::brgbl::mva {
         const auto it = q.find(e.name);
         if (it == q.end())
           throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "no definition of the network input " << e.name;
-        out.push_back(std::isfinite(it->second) ? it->second : kSentinel);
+        if (!std::isfinite(it->second))
+          throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "non-finite network input " << e.name;
+        out.push_back(it->second);
       }
       return out;
     }
