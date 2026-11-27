@@ -4,6 +4,8 @@
 #include "FWCore/Utilities/interface/Digest.h"
 #include "FWCore/Utilities/interface/Exception.h"
 
+#include "Math/SMatrix.h"
+
 #include <correction.h>
 #include <nlohmann/json.hpp>
 
@@ -38,34 +40,6 @@ namespace smartpixels::v3 {
       std::ostringstream ss;
       ss << in.rdbuf();
       return ss.str();
-    }
-
-    Vec4 solve4(Mat4 M, Vec4 b) {
-      for (int c = 0; c < 4; ++c) {
-        int piv = c;
-        for (int r = c + 1; r < 4; ++r)
-          if (std::abs(M[r][c]) > std::abs(M[piv][c]))
-            piv = r;
-        if (!(std::abs(M[piv][c]) > 0.)) {
-          return Vec4{{kNaN, kNaN, kNaN, kNaN}};
-        }
-        std::swap(M[c], M[piv]);
-        std::swap(b[c], b[piv]);
-        for (int r = c + 1; r < 4; ++r) {
-          const double f = M[r][c] / M[c][c];
-          for (int k = c; k < 4; ++k)
-            M[r][k] -= f * M[c][k];
-          b[r] -= f * b[c];
-        }
-      }
-      Vec4 x{};
-      for (int r = 3; r >= 0; --r) {
-        double s = b[r];
-        for (int k = r + 1; k < 4; ++k)
-          s -= M[r][k] * x[k];
-        x[r] = s / M[r][r];
-      }
-      return x;
     }
 
     Mat4 jcjt(const Jac& J, const Mat5& C) {
@@ -554,24 +528,18 @@ namespace smartpixels::v3 {
   }
 
   double Engine::innovationChi2(const Vec4& r, const Mat4& S, const Vec4& sig, const std::array<bool, 4>& dims) {
-    Mat4 M = S;
-    for (int i = 0; i < 4; ++i)
-      M[i][i] += dims[i] ? sig[i] * sig[i] : 1.0;
-    for (int i = 0; i < 4; ++i)
-      for (int k = 0; k < 4; ++k)
-        if (!dims[i] || !dims[k])
-          M[i][k] = 0.;
-    for (int i = 0; i < 4; ++i)
-      if (!dims[i])
-        M[i][i] = 1.;
-    Vec4 rz;
-    for (int i = 0; i < 4; ++i)
-      rz[i] = dims[i] ? (std::isfinite(r[i]) ? r[i] : 0.) : 0.;
-    const Vec4 x = solve4(M, rz);
-    double c = 0.;
-    for (int i = 0; i < 4; ++i)
-      c += rz[i] * x[i];
-    return c;
+    // an unused dimension is an identity row with a zero residual
+    ROOT::Math::SMatrix<double, 4, 4, ROOT::Math::MatRepSym<double, 4>> M;
+    ROOT::Math::SVector<double, 4> rz;
+    for (int i = 0; i < 4; ++i) {
+      rz[i] = dims[i] && std::isfinite(r[i]) ? r[i] : 0.;
+      for (int k = i; k < 4; ++k)
+        M(i, k) = dims[i] && dims[k] ? S[i][k] + (i == k ? sig[i] * sig[i] : 0.) : (i == k ? 1. : 0.);
+    }
+    ROOT::Math::SVector<double, 4> x = rz;
+    if (!ROOT::Math::SolveChol(M, x))
+      return kNaN;
+    return ROOT::Math::Dot(rz, x);
   }
 
   std::array<double, 3> Engine::tree2Scores(const std::array<double, 2>& x1,
