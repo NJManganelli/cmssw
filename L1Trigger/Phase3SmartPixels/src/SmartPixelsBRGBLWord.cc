@@ -78,7 +78,7 @@ namespace smartpixels::brgbl::mva {
     if (setFields != 1)
       throw cms::Exception("Configuration") << "the word layout has " << setFields << " set-number fields, not one";
     if (reserved < 0 || used > totalBits)
-      throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the word's fields take " << used << " of " << totalBits << " bits";
+      throw cms::Exception("Configuration") << "the word's fields take " << used << " of " << totalBits << " bits";
     fields_[reserved].bits = totalBits - used;
   }
 
@@ -86,7 +86,7 @@ namespace smartpixels::brgbl::mva {
     for (size_t i = 0; i < fields_.size(); ++i)
       if (fields_[i].name == name)
         return i;
-    throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the word has no field " << name;
+    throw cms::Exception("Configuration") << "the word has no field " << name;
   }
 
   int64_t Word::encode(int field, double v) const {

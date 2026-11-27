@@ -167,7 +167,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
   const auto& sidecar = iEvent.get(sidecarToken_);
   if (ot.size() != tracks.size() || sidecar.trackInfo.size() != tracks.size() ||
       sidecar.surfaceInfo.size() != bg::kNSurf * tracks.size())
-    throw cms::Exception("SmartPixelsBRGBLTrackMVA") << "the BR-GBL tracks, their OT tracks and the sidecar disagree";
+    throw cms::Exception("SmartPixelsSyncBroken") << "the BR-GBL tracks, their OT tracks and the sidecar disagree";
   std::vector<smartpixels::BRGBLTrackMVA> out(tracks.size());
   L1TrackCollection corrected;
   corrected.reserve(tracks.size());

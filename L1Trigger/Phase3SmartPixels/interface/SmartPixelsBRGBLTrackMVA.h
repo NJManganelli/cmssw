@@ -19,7 +19,7 @@ namespace smartpixels::brgbl::mva {
     std::string name;
     enum Kind { kLin, kLog, kLog1p, kSlog1p, kLog1m } kind = kLin;
     double eps = 1, c = 0;
-    int k = 0, I = 2, valid = -1, frac = 0;
+    int k = 0, intBits = 2, valid = -1, frac = 0;
     double encode(double x) const;
   };
 
