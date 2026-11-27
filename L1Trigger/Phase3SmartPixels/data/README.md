@@ -1,11 +1,14 @@
-# Data files (not tracked in git)
+# Data files (not in the repository)
 
-The correctionlib* emulator modes of `L1SmartPixelsTrackProducer` need the SmartPixels
-resolution-correction set copied into this directory:
+The files of this folder are read through `edm::FileInPath` as `L1Trigger/Phase3SmartPixels/data/<path>` but are not
+tracked in git. They form a versioned payload set: a folder with the files at their paths below this one and a
+`manifest.json` giving each file's md5, sha256 and size. `test/installSmartPixelsPayloads.py <set folder>` copies the set
+into `$CMSSW_BASE/external/$SCRAM_ARCH/data/L1Trigger/Phase3SmartPixels/data/` and checks every md5; the refit and
+output payloads (`refit_v3/<set>/`, `smartpixels_outputs/<set>/`) check their own manifests again when they are loaded.
 
-```bash
-xrdcp root://cmseos.fnal.gov//eos/uscms/store/group/lpcsmartpixelscms/toysim/resolution/spixel_smear_all_configs_barrel_CalV1_v2p1_compound.json L1Trigger/Phase3SmartPixels/data/
-```
+The set for v2p6 holds `refit_v3/v1/`, `refit_v3/v2/`, `smartpixels_outputs/v1/`, `smartpixels_emu/`, the two PixelAV angle sets below,
+the smear set `spixel_smear_all_configs_barrel_CalV1_v2p1_compound.json` of the correctionlib* modes, and the refit
+quality models `refitq_*.json`.
 
 ## spix_angle_response_Conv1D_Full-2bit_v6.json, _v5.json
 
@@ -23,8 +26,7 @@ split it at 1.13, but the dump ends at 1.40).
 ## smartpixels_emu/
 
 The `angleSource = "emu"` mode of `SmartPixelsRecHitProducer` (the SmartPixels-output
-emulator; opt-in via `seedlessRefitConfig={'angleSource': 'emu'}`) reads six files, all tracked
-and all made by ngtagger-train `eval_spixel_angles/cluster_cnn` (`emu_*.py`):
+emulator; opt-in via `seedlessRefitConfig={'angleSource': 'emu'}`) reads six files, all made by ngtagger-train `eval_spixel_angles/cluster_cnn` (`emu_*.py`):
 - `spix_emu_cnn_barrel_v2.onnx`, `spix_emu_cnn_disc_v2.onnx`: the tiny cluster CNNs (fast-study
   models `barrel_tiny`, `disc_tiny`), exported by `emu_export_onnx.py cnn`. The scalar-input
   lists in `customizeSmartPixels_cff.SPIX_EMU_ANGLE_SOURCE` must match each model's
