@@ -1,3 +1,5 @@
+#include "CLHEP/Units/PhysicalConstants.h"
+#include "CLHEP/Units/SystemOfUnits.h"
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/EventSetup.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
@@ -18,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -153,6 +156,12 @@ L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm
 
 void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {
   const double bField = iSetup.getData(fieldToken_).inTesla(GlobalPoint(0, 0, 0)).z();
+  if (mvas_) {
+    const double k = CLHEP::c_light * (CLHEP::second / CLHEP::meter) / 1e11 * std::abs(bField);
+    if (std::abs(k / mvas_->model.kBend() - 1) > 1e-3)
+      throw cms::Exception("Configuration") << "the event setup's field gives |1/R| pT = " << k
+                                            << " GeV/cm, the payload's k_bend is " << mvas_->model.kBend();
+  }
   const auto& tracks = iEvent.get(tracksToken_);
   const auto& ot = iEvent.get(otToken_);
   const auto& sidecar = iEvent.get(sidecarToken_);
