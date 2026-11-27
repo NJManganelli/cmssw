@@ -118,20 +118,23 @@ TEST_CASE("brgbl coefficient model against the Python sets", "[brgbl]") {
   }
 }
 
-TEST_CASE("brgbl coefficient table: a key outside the reachable list is made and counted", "[brgbl]") {
+TEST_CASE("brgbl coefficient table: a key outside the reachable list is made once per track", "[brgbl]") {
   const Payload& pl = payload();
-  const auto before = pl.finalTable->misses();
+  MadeSets made;
   const SetKey odd{25, 15, 7, 3, 0xff};
   CHECK(odd.code() == 15 + 16 * 8);
   CHECK(SetKey::fromCode(25, 15 + 16 * 8, 3, 0xff).packed() == odd.packed());
+  CHECK(!pl.finalTable->find(odd));
   std::shared_ptr<const CoefSet> s;
-  REQUIRE_NOTHROW(s = pl.finalTable->get(odd));
+  REQUIRE_NOTHROW(s = made.get(*pl.finalTable, odd));
   CHECK(!s->number);
   CHECK(s->K.cols() == 16);
-  CHECK(pl.finalTable->misses() == before + 1);
+  CHECK(made.get(*pl.finalTable, odd) == s);
+  CHECK(made.get(*pl.step1Table, odd) != s);
   const SetKey known{0, 0, std::nullopt, 0, 1};
-  CHECK(pl.finalTable->get(known)->number.has_value());
-  CHECK(pl.finalTable->misses() == before + 1);
+  REQUIRE(pl.finalTable->find(known));
+  CHECK(pl.finalTable->find(known)->number.has_value());
+  CHECK(made.get(*pl.finalTable, known) == pl.finalTable->find(known));
 }
 
 TEST_CASE("brgbl z0 class edges and crossings", "[brgbl]") {
@@ -345,7 +348,7 @@ TEST_CASE("brgbl chain: a track without clusters keeps the OT parameters", "[brg
   t.eta = std::asinh(0.7);
   ClusterStore store;
   store.finalize();
-  bool made = false;
+  MadeSets made;
   const Windows w1 = chain.otWindows(t, store);
   const OuterStage outer = chain.rankOuter(t, w1);
   const Projection p = chain.project(t, outer, made);

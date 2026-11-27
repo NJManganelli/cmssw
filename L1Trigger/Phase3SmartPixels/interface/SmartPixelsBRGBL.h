@@ -272,10 +272,10 @@ namespace smartpixels::brgbl {
 
     Windows otWindows(const OTTrack& t, const ClusterStore& store) const;
     OuterStage rankOuter(const OTTrack& t, const Windows& w) const;
-    Projection project(const OTTrack& t, const OuterStage& outer, bool& madeOnTheFly) const;
+    Projection project(const OTTrack& t, const OuterStage& outer, MadeSets& made) const;
     Windows innerWindows(const OTTrack& t, const Projection& p, const ClusterStore& store) const;
     Rankings rankInner(const OTTrack& t, const Projection& p, const Windows& w) const;
-    Combinations combine(const OTTrack& t, const OuterStage& outer, const Rankings& inner, bool& madeOnTheFly) const;
+    Combinations combine(const OTTrack& t, const OuterStage& outer, const Rankings& inner, MadeSets& made) const;
     TrackResult result(const OTTrack& t,
                        const Windows& w1,
                        const OuterStage& outer,
@@ -283,10 +283,10 @@ namespace smartpixels::brgbl {
                        const Windows& w5,
                        const Rankings& inner,
                        const Combinations& c,
-                       bool madeOnTheFly) const;
+                       MadeSets& made) const;
 
     std::optional<double> crossing(int surface, const Params& p) const;
-    Fit fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, bool& madeOnTheFly) const;
+    Fit fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, MadeSets& made) const;
 
   private:
     Window fetch(int surface,
