@@ -165,7 +165,7 @@ void L1SmartPixelsBRGBLTrackProducer::fillDescriptions(edm::ConfigurationDescrip
   desc.add<int>("expectedOTFitParameters", 5);
   desc.add<unsigned>("maxLayer", 4)->setComment("as the cluster table, so the cluster indices are its entries");
   desc.add<std::string>("discScope", "all");
-  descriptions.addWithDefaultLabel(desc);
+  descriptions.add("l1tSmartPixelsBRGBLTrackProducer", desc);
 }
 
 DEFINE_FWK_MODULE(L1SmartPixelsBRGBLTrackProducer);

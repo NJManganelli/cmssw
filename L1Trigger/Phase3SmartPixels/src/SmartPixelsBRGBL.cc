@@ -1,40 +1,22 @@
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBL.h"
 
-#include "FWCore/ParameterSet/interface/FileInPath.h"
-#include "FWCore/Utilities/interface/Digest.h"
 #include "FWCore/Utilities/interface/Exception.h"
 
 #include "conifer.h"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <limits>
 #include <numeric>
-#include <sstream>
 #include <tuple>
 
 namespace smartpixels::brgbl {
 
   namespace {
     constexpr std::array<double, 3> kPtClass{{0., 5., 10.}};
-
-    std::string readFile(const std::string& path) {
-      std::ifstream in(path, std::ios::binary);
-      if (!in)
-        throw cms::Exception("SmartPixelsBRGBL") << "cannot read " << path;
-      std::ostringstream ss;
-      ss << in.rdbuf();
-      return ss.str();
-    }
-
-    std::string resolve(const std::string& path) {
-      if (std::filesystem::exists(path))
-        return path;
-      return edm::FileInPath(path).fullPath();
-    }
 
     int ptBin4(double pt) {
       constexpr std::array<double, 4> edges{{2., 3., 5., 10.}};
@@ -134,31 +116,6 @@ namespace smartpixels::brgbl {
       if (!std::isfinite(v))
         throw cms::Exception("SmartPixelsBRGBL") << path_ << ": non-finite input";
     return bdt_->decision_function(x).at(0);
-  }
-
-  PayloadFiles::PayloadFiles(const std::string& manifest) : manifestPath_(resolve(manifest)) {
-    const std::string text = readFile(manifestPath_);
-    manifestMd5_ = cms::Digest(text).digest().toString();
-    manifest_ = nlohmann::json::parse(text);
-    if (manifest_.at("schema").get<std::string>() != "brgbl-payload-1")
-      throw cms::Exception("SmartPixelsBRGBL") << manifestPath_ << ": unknown payload schema";
-    dir_ = std::filesystem::path(manifestPath_).parent_path().string();
-    prefix_ = manifest_.at("file_prefix").get<std::string>();
-  }
-
-  std::string PayloadFiles::path(const std::string& name) const {
-    const auto& files = manifest_.at("files");
-    if (!files.contains(name) || files.at(name).at("role").get<std::string>() != "payload")
-      throw cms::Exception("SmartPixelsBRGBL") << manifestPath_ << " lists no payload file " << name;
-    return (std::filesystem::path(dir_) / name).string();
-  }
-
-  std::string PayloadFiles::text(const std::string& name) const {
-    const std::string p = path(name);
-    std::string t = readFile(p);
-    if (cms::Digest(t).digest().toString() != manifest_.at("files").at(name).at("md5").get<std::string>())
-      throw cms::Exception("SmartPixelsBRGBL") << p << ": md5 differs from the manifest's";
-    return t;
   }
 
   Payload::Payload(const std::string& manifest) {

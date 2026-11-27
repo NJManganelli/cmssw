@@ -8,7 +8,10 @@
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
 #include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 #include "FWCore/Utilities/interface/Exception.h"
-#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLTrackMVA.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLHelix.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLPayloadFiles.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLSidecar.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsBRGBLWord.h"
 
 #include <nlohmann/json.hpp>
 
@@ -256,7 +259,7 @@ void L1SmartPixelsBRGBLTableProducer::fillDescriptions(edm::ConfigurationDescrip
   desc.add<std::string>("surfaceTableName", "L1TSmartPixelsBRGBLSurface");
   desc.add<std::string>("linkTableName", "L1TSmartPixelsBRGBLTrackCluster");
   desc.add<std::string>("clusterTableName", "L1TSmartPixelsCluster");
-  descriptions.addWithDefaultLabel(desc);
+  descriptions.add("l1tSmartPixelsBRGBLTable", desc);
 }
 
 DEFINE_FWK_MODULE(L1SmartPixelsBRGBLTableProducer);
