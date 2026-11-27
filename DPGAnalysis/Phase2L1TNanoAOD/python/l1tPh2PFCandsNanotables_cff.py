@@ -2,19 +2,13 @@ import FWCore.ParameterSet.Config as cms
 from PhysicsTools.NanoAOD.common_cff import Var
 
 #### L1 PF / Puppi candidate tables
-#### The variable set is a superset of the per-candidate inputs consumed by the
-#### L1TSC4NGJetID jet tagger and written by the FastPUPPI jet ntupler
-#### (jet_pfcand_*): pt, eta, phi, mass, charge, id, z0, dxy, puppiWeight,
-#### emID, quality plus the hardware words. Jet-relative quantities
-#### (pt_rel, deta, dphi, ...) are recomputed offline from the candidate and
-#### jet tables.
 l1tPuppiCandsTable = cms.EDProducer(
     "SimpleTriggerL1PFCandidateFlatTableProducer",
     src = cms.InputTag("l1tLayer2Deregionizer", "Puppi"),
     name = cms.string("L1PuppiCand"),
     doc = cms.string("Deregionized Puppi candidates (input to the SC4 jets and the NGJet tagger)"),
     cut = cms.string(""),
-    singleton = cms.bool(False), # the number of entries is variable
+    singleton = cms.bool(False),
     variables = cms.PSet(
         pt = Var("pt()", float, doc="pt"),
         eta = Var("eta()", float, doc="eta"),
@@ -53,8 +47,7 @@ l1tPFCandsTable = l1tPuppiCandsTable.clone(
     doc = cms.string("Layer-1 particle flow candidates (pre-Puppi)"),
 )
 
-#### Jet <-> constituent association tables (PFNano JetPFCands style), with
-#### candidate-table extension columns (jetIdx backref, l1TrackIdx crossref)
+#### Jet-constituent link tables, with the jetIdx and l1TrackIdx columns of the candidate table
 l1tSC4NGJetCandsTable = cms.EDProducer(
     "L1JetCandLinkTableProducer",
     jets = cms.InputTag("l1tSC4NGJetProducer", "l1tSC4NGJets"),
@@ -78,18 +71,8 @@ l1tSC4JetCandsTable = l1tSC4NGJetCandsTable.clone(
     trackTableName = cms.string("L1TTrack"),
 )
 
-# SeededCone 0.8 jet <-> Puppi-constituent link table (SC8 analogue of
-# l1tSC4JetCandsTable). Same candidate-index semantics: candIdx points into the
-# L1PuppiCand table (l1tLayer2Deregionizer:Puppi) and l1TrackIdx into L1TTrack.
-# SC8 has no NG-tagged variant, so this mirrors the plain SC4 link table (not the
-# NG one). The SC8 jets MUST be clustered from the SAME l1tLayer2Deregionizer
-# Puppi product that fills L1PuppiCand for the candIdx crossref to resolve -- i.e.
-# re-emulate (or persist) the deregionizer in the same job that produces the jets;
-# consuming pre-persisted SC8 jets whose constituents Ptr into an absent
-# deregionizer product yields candIdx == -1 (see doc/ProcurementKeeps.md).
-# writeCandExtension is False: the L1PuppiCand jetIdx/l1TrackIdx extension columns
-# are already written once by l1tSC4JetCandsTable off the SAME candidate table;
-# a second extension on the same table would collide.
+# The SC8 jets must be clustered from the deregionizer product that fills L1PuppiCand.
+# writeCandExtension is False because l1tSC4JetCandsTable already writes the candidate-table columns.
 l1tSC8JetCandsTable = l1tSC4NGJetCandsTable.clone(
     jets = cms.InputTag("l1tSC8PFL1PuppiCorrectedEmulator"),
     cands = cms.InputTag("l1tLayer2Deregionizer", "Puppi"),
@@ -101,17 +84,14 @@ l1tSC8JetCandsTable = l1tSC4NGJetCandsTable.clone(
     writeCandExtension = cms.bool(False),
 )
 
-#### HGCal multicluster table (placeholder for the jet ntupler cluster_*
-#### inputs). Covers hOverE / sigmaRR / zBarycenter; the egVsPion / egVsPU
-#### MVA outputs are not stored on any central dataformat (they were
-#### fork-only PFCluster extensions) and need HGCal TPG support upstream.
+#### HGCal multicluster table
 l1tHGCClusterTable = cms.EDProducer(
     "SimpleTriggerL1HGCalMulticlusterFlatTableProducer",
     src = cms.InputTag("l1tHGCalBackEndLayer2Producer", "HGCalBackendLayer2Processor3DClustering"),
     name = cms.string("L1HGCCluster"),
     doc = cms.string("HGCal backend multiclusters (endcap calo input to correlator layer-1)"),
     cut = cms.string(""),
-    singleton = cms.bool(False), # the number of entries is variable
+    singleton = cms.bool(False),
     variables = cms.PSet(
         pt = Var("pt()", float, doc="pt"),
         eta = Var("eta()", float, doc="eta"),
@@ -132,12 +112,8 @@ l1tHGCClusterTable = cms.EDProducer(
     )
 )
 
-#### caloPtr -> HGCal multicluster crossref (endcap candidates only; barrel
-#### candidates point at GCT/PFCluster collections and get -1)
-#### The module LABEL must end in "Table" or the NANOAOD output keep pattern
-#### (keep nanoaodFlatTable_*Table_*_*) silently drops the FlatTable and
-#### hgcClusterIdx never appears. The table NAME/column NAME (L1PuppiCand /
-#### hgcClusterIdx) are unchanged, so downstream schemas are intact.
+#### Index of the HGCal multicluster of each endcap candidate (-1 for barrel candidates).
+#### The module label must end in "Table" to match the NANOAOD output keep pattern.
 l1tPuppiCandHGCClusterLinkTable = cms.EDProducer(
     "L1PFCandClusterLinkTableProducer",
     cands = cms.InputTag("l1tLayer2Deregionizer", "Puppi"),
@@ -152,9 +128,7 @@ l1tExtPuppiCandHGCClusterLinkTable = l1tPuppiCandHGCClusterLinkTable.clone(
     candTableName = cms.string("L1ExtPuppiCand"),
 )
 
-#### Track MC truth on the candidate tables (for candidate-only tiers such
-#### as L1PFNano, which do not carry the track tables): PFCandidate ->
-#### PFTrack -> TTTrack -> TTTrackAssociationMap
+#### Track MC truth on the candidate tables
 l1tPuppiCandTrackTruthTable = cms.EDProducer(
     "L1PFCandTrackTruthTableProducer",
     cands = cms.InputTag("l1tLayer2Deregionizer", "Puppi"),

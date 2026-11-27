@@ -1,27 +1,6 @@
-// Emits an extension table on a L1 track table with:
-//   - nStubs (always available; needed by the track-quality GBDT)
-//   - MC truth columns from the TTTrackAssociationMap when present:
-//     genuine / looselyGenuine / combinatoric / unknown flags and matched
-//     TrackingParticle pt/eta/pdgId (defaults when the associator did not
-//     run, e.g. data or central workflows without the truth sequence).
-//   - the matched TrackingParticle's FULL helix parameters propagated to its
-//     POCA to the beamline (tp_pt/tp_eta/tp_phi/tp_tanL/tp_charge/tp_rInv/tp_d0/tp_z0)
-//     plus its production vertex (tp_vx/tp_vy/tp_vz), and tpIdx, its L1TTP row
-//     (L1TPRowLink.h encoding; -2 when the association or the L1TTP row map
-//     is absent). These enable
-//     resolution-vs-truth for DISPLACED / b-decay tracks whose TRUE d0 is
-//     nonzero and is NOT captured by GenVtx (the PV). Sentinel -999 when the
-//     track is not genuinely matched to a TP.
-//
-// TP d0/z0 use the exact curvature-aware POCA propagation from
-// L1Trigger/TrackFindingTracklet/test/L1TrackNtupleMaker.cc (which itself
-// propagates back to the IP rather than trusting TrackingParticle::d0()/z0()).
-// The sign convention matches TTTrack::d0(): TTTrack's ctor sets
-// thePOCA_(d0*sin(phi0), -d0*cos(phi0), z0), i.e. d0 = x0*sin(phi)-y0*cos(phi),
-// so a positive tp_d0 is directly comparable to L1TTrack_d0 for the resolution.
-//
-// Index/row alignment relies on the track table using the same source
-// collection with an empty cut and native ordering.
+// Extension of an L1 track table: nStubs and, from the TTTrackAssociationMap, the truth flags and the matched
+// TrackingParticle's parameters at the point of closest approach to the beamline (-999 when unmatched).
+// The track table must use the same collection with no cut.
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/EventSetup.h"
 #include "FWCore/Framework/interface/ESHandle.h"
@@ -66,7 +45,6 @@ public:
     const auto tpRowMapHandle = iEvent.getHandle(tpRowMapToken_);
     const edm::ValueMap<int>* tpRowMap = tpRowMapHandle.isValid() ? tpRowMapHandle.product() : nullptr;
 
-    // Conversion factor curvature-radius <-> pT (same as L1TrackNtupleMaker).
     const auto& bField = iSetup.getData(bFieldToken_);
     const float b_field = bField.inTesla(GlobalPoint(0.f, 0.f, 0.f)).z();
     const float cLight = CLHEP::c_light / 1.0E5;
@@ -79,8 +57,6 @@ public:
     std::vector<float> tpPt(nTracks, -1.f), tpEta(nTracks, 0.f);
     std::vector<int32_t> tpPdgId(nTracks, 0), tpIdx(nTracks, assocHandle.isValid() ? -1 : -2);
     std::vector<bool> tpFromHardInteraction(nTracks, false);
-    // Matched-TP full helix params @ POCA + production vertex (-999 sentinel for
-    // tracks without a genuine TP match; consumers gate on genuine / tp_pt>0).
     constexpr float kSentinel = -999.f;
     std::vector<float> tpPhi(nTracks, kSentinel), tpTanL(nTracks, kSentinel), tpCharge(nTracks, kSentinel);
     std::vector<float> tpPhi0(nTracks, kSentinel), tpD0(nTracks, kSentinel), tpZ0(nTracks, kSentinel);
@@ -115,9 +91,8 @@ public:
           tpVx[i] = vx;
           tpVy[i] = vy;
           tpVz[i] = vz;
-          // Curvature-aware POCA propagation to the beamline (L1TrackNtupleMaker).
-          // Guard against pt==0 / charge==0 (would give r2_inv==0); such TPs keep
-          // the -999 sentinel for d0/z0 only (params above are still valid).
+          // Propagation to the point of closest approach to the beamline, as in L1TrackNtupleMaker;
+          // d0 follows the TTTrack sign convention.
           if (pt > 0.f && charge != 0.f) {
             tpRInv[i] = charge * convertRtoPt / pt;
             const float delx = -vx;
@@ -127,8 +102,7 @@ public:
             const float y0p = dely + (1.f / (2.f * r2_inv) * std::cos(phi));
             const float rp = std::sqrt(x0p * x0p + y0p * y0p);
             tpD0[i] = charge * rp - (1.f / (2.f * r2_inv));
-            // tp_phi is the momentum phi at the production vertex; a helix built from
-            // (phi, d0, z0) needs the phi at the same POCA as d0/z0.
+            // phi at the point of closest approach, the one a helix built with d0 and z0 needs
             tpPhi0[i] = std::atan2(-r2_inv * x0p, r2_inv * y0p);
             const float delphi = reco::deltaPhi(phi, tpPhi0[i]);
             tpZ0[i] = vz + std::sinh(tp->eta()) * delphi / (2.0f * r2_inv);
@@ -153,7 +127,6 @@ public:
                                   l1tnano::tpIdxDoc());
     table->addColumn<bool>(
         "tpFromHardInteraction", tpFromHardInteraction, "matched TrackingParticle from the hard interaction");
-    // Matched-TP full helix params for resolution-vs-truth (displaced/b-tracks).
     table->addColumn<float>("tp_pt", tpPt, "matched TP pt (=tpPt; -999 if unmatched via tp_d0 gate)");
     table->addColumn<float>("tp_eta", tpEta, "matched TP eta (=tpEta)");
     table->addColumn<float>("tp_phi", tpPhi, "matched TP phi at production (rad); -999 if unmatched");

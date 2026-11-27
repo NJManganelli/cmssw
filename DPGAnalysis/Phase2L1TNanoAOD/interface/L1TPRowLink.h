@@ -1,11 +1,9 @@
 #ifndef DPGAnalysis_Phase2L1TNanoAOD_L1TPRowLink_h
 #define DPGAnalysis_Phase2L1TNanoAOD_L1TPRowLink_h
 
-// tpIdx link of a TrackingParticle into the L1TTP nano table, from the key -> row
-// ValueMap that L1TrackingParticleTableProducer puts next to the table (-1 = not selected):
-//   >= 0 row in L1TTP; -1 not truth-matched; -2 TrackingParticle product or row map
-//   unavailable; <= -3 matched TP not selected into L1TTP, -3 - tpIdx = its index in the
-//   unwritten TrackingParticle collection. The L1TTP selection is stated in its table doc.
+// Index of a TrackingParticle in the L1TTP table, from the key-to-index ValueMap of L1TrackingParticleTableProducer:
+// >= 0 index in L1TTP; -1 not truth-matched; -2 TrackingParticle product or map unavailable;
+// <= -3 matched TrackingParticle not selected into L1TTP, -3 - tpIdx being its index in the TrackingParticle collection.
 
 #include "DataFormats/Common/interface/ValueMap.h"
 #include "FWCore/Utilities/interface/Exception.h"
@@ -32,7 +30,6 @@ namespace l1tnano {
   }
 
   // tpRef: edm::Ref or edm::Ptr into the TrackingParticle collection the map was built on
-  // (a different product throws in the ValueMap lookup).
   template <typename R>
   int32_t tpIdx(const edm::ValueMap<int>* rowMap, const R& tpRef) {
     return tpRef.isNull() ? -1 : tpIdxOfKey(rowMap, tpRef.id(), tpRef.key());
