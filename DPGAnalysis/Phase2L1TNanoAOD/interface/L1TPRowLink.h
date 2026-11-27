@@ -29,13 +29,11 @@ namespace l1tnano {
     return row >= 0 ? row : -3 - static_cast<int32_t>(key);
   }
 
-  // tpRef: edm::Ref or edm::Ptr into the TrackingParticle collection the map was built on
   template <typename R>
   int32_t tpIdx(const edm::ValueMap<int>* rowMap, const R& tpRef) {
     return tpRef.isNull() ? -1 : tpIdxOfKey(rowMap, tpRef.id(), tpRef.key());
   }
 
-  // For callers holding only a key: the map must cover exactly one TrackingParticle product.
   inline edm::ProductID tpProductOf(const edm::ValueMap<int>& rowMap) {
     if (rowMap.idSize() != 1)
       throw cms::Exception("L1TPRowLink") << "TrackingParticle row map covers " << rowMap.idSize()
