@@ -5,6 +5,7 @@ tracked in git. They form a versioned payload set: a folder with the files at th
 `manifest.json` giving each file's md5, sha256 and size. `test/installSmartPixelsPayloads.py <set folder>` copies the set
 into `$CMSSW_BASE/external/$SCRAM_ARCH/data/L1Trigger/Phase3SmartPixels/data/` and checks every md5; the refit and
 output payloads (`refit_v3/<set>/`, `smartpixels_outputs/<set>/`) check their own manifests again when they are loaded.
+In a new area, install the set after the first `scram b`, which recreates the area's `external/$SCRAM_ARCH` folder.
 
 The set for v2p6 holds `refit_v3/v1/`, `refit_v3/v2/`, `smartpixels_outputs/v1/`, `smartpixels_emu/`, the two PixelAV angle sets below,
 the smear set `spixel_smear_all_configs_barrel_CalV1_v2p1_compound.json` of the correctionlib* modes, and the refit
