@@ -66,10 +66,7 @@ autoNANO = {
                          ])},
     'Phase2L1DPGwithGen' : {'sequence': '@Phase2L1DPG',
                             'customize': '@Phase2L1DPG+DPGAnalysis/Phase2L1TNanoAOD/l1tPh2Nano_cff.addGenObjects',},
-    # Phase-2 L1 DPG extended tiers:
-    #  L1TrkNano   = L1Nano + L1T track tables
-    #  L1PFNano    = L1Nano + L1 PF/Puppi candidate tables (incl. jet-constituent links)
-    #  L1PFTrkNano = L1Nano + both
+    # Phase-2 L1 DPG tiers with the L1 track and L1 PF/Puppi candidate tables
     'L1TrkNano' : {'sequence': '@Phase2L1DPG',
                    'customize': '@Phase2L1DPG+DPGAnalysis/Phase2L1TNanoAOD/l1tPh2Nano_cff.addPh2L1Tracks',},
     'L1TrkNanowithGen' : {'sequence': '@Phase2L1DPG',
@@ -85,9 +82,7 @@ autoNANO = {
                                                 'DPGAnalysis/Phase2L1TNanoAOD/l1tPh2Nano_cff.addGenObjects']),},
     'L1PFTrkNano' : {'sequence': '@Phase2L1DPG',
                      'customize': '@L1TrkNano+DPGAnalysis/Phase2L1TNanoAOD/l1tPh2Nano_cff.addPh2L1PFCandidates',},
-    # note: candidate-level track truth (addPh2L1PFCandTrackTruth) is only in the
-    # candidate-only tier; with the track tables present the truth is reached via
-    # the l1TrackIdx indirection (analysis-side schema handles both uniformly)
+    # candidate-level track truth is only in the candidate-only tier; with the track tables it is reached through l1TrackIdx
     'L1PFTrkNanowithGen' : {'sequence': '@Phase2L1DPG',
                             'customize': '+'.join(['@L1PFTrkNano',
                                                    'DPGAnalysis/Phase2L1TNanoAOD/l1tPh2Nano_cff.addPh2L1TrackTruth',
@@ -158,10 +153,7 @@ autoNANO = {
                  'customize': 'DPGAnalysis/HGCalNanoAOD/HGCalNanoAOD_cff.hgcalNanoCustomize'},
 }
 
-# SmartPixels (Phase-3) add-on flavours: customize only, composed after a Phase2L1DPG base
-# tier in any order, e.g. NANO:@Phase2L1DPGwithGen+@L1Trk+@SPTrk+@SPSeedlessRefit+@SPActiveLayersAAAA.
-# Links between tables appear when both tables are present; see
-# DPGAnalysis/Phase3SmartPixelsNanoAOD/python/l1tPh3SmartPixelsNanoFlavours_cff.py.
+# SmartPixels (Phase-3) add-on flavours: customize only, composed after a Phase2L1DPG base tier
 _spxFlavours = 'DPGAnalysis/Phase3SmartPixelsNanoAOD/l1tPh3SmartPixelsNanoFlavours_cff.'
 autoNANO.update({
     'L1Trk': {'customize': _spxFlavours + 'addL1TrkTables'},
@@ -169,7 +161,7 @@ autoNANO.update({
     'TrkStubs': {'customize': _spxFlavours + 'addTrkStubTables'},
     'SPTrk': {'customize': _spxFlavours + 'addSPTrkTables'},
     'SPClustersStubs': {'customize': _spxFlavours + 'addSPClusterStubTables'},
-    # SmartPixels mode tags (one per job) and mask tags (one per job; IIII = passthrough control)
+    # SmartPixels mode tags and active-layer mask tags (one of each per job)
     'SPSeedlessRefit': {'customize': _spxFlavours + 'useSPSeedlessRefit'},
     'SPSeedlessRefitV3': {'customize': _spxFlavours + 'useSPSeedlessRefitV3'},
     'SPParallelSeedRefit': {'customize': _spxFlavours + 'useSPParallelSeedRefit'},  # reserved
