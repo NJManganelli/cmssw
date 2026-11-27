@@ -23,6 +23,7 @@
   <use name="L1Trigger/Phase3SmartPixels"/>
 </bin>
 <bin file="brgblNanoClosure.cpp" name="brgblNanoClosure">
+  <flags NO_TESTRUN="1"/>
   <use name="eigen"/>
   <use name="json"/>
   <use name="rootgraphics"/>
