@@ -264,6 +264,7 @@ namespace smartpixels::brgbl {
         invalid_.push_back(keyed.first);
       sets_.emplace(packed, std::make_shared<const CoefSet>(std::move(keyed.second)));
     }
+    std::sort(invalid_.begin(), invalid_.end(), [](const SetKey& a, const SetKey& b) { return a.packed() < b.packed(); });
   }
 
   std::shared_ptr<const CoefSet> CoefTable::find(const SetKey& key) const {
