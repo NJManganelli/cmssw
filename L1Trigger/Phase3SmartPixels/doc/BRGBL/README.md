@@ -39,18 +39,23 @@ SmartPixels refit producer and never a truth product.
 5. **Inner windows** around the projection (narrowed by the number of outer clusters left; the OT-only window without
    any), looked up with the OT track's pT and |eta|; the nearest 8 / 4 / 8 / 4 by the window-normalized distance.
 6. **Inner ranking** on IL1, IL2, ID1, ID2: top and second by score, the top kept at 0.1 or more.
-7. **Final fit.** Four base fits (top or second on the first two inner surfaces with a top), the 27 combinations by
-   subtraction (each of the outer pair and the inner pair may be left out at a price of 50 per surface), the first
-   cheapest kept.
-8. **Output:** the fitted track (phi0 not wrapped), the kept set's model covariance as the helix covariance, the
-   per-surface record with the linearized post-fit residuals.
+7. **Final fit.** Four base fits (top or second on the first two inner surfaces with a top), each with the set of the
+   complete crossed pattern: a crossed surface without a cluster enters with zero differences and is removed with the
+   skips, at no price. The 27 combinations by subtraction (each of the outer pair and the inner pair may be left out at
+   a price of 50 per surface; a skip that would move a third crossed inner surface into the pair is unavailable), the
+   first cheapest kept. A crossed inner surface without a cluster beyond the first two crossed is removed exactly and
+   flagged.
+8. **Output:** the fitted track (phi0 not wrapped); as the helix covariance, the complete pattern's set's model
+   covariance plus what the kept combination's removal adds, K_R (P_RR)^-1 K_R^T; the per-surface record with the
+   linearized post-fit residuals.
 
 The fit uses one coefficient set per (|eta| bin of 0.1, pT bin, surface pattern, ladder bits, z0 class on patterns
-with a disc cluster), in the eta > 0 frame, mirrored for eta < 0. Disc coordinates are the z difference at the
-cluster's radius. The sets from training tracks come from the payload; every other reachable set is made from the
-fit model (Gaussian prior, cumulative Highland scattering, measurement errors per surface and |eta| bin) when the
-module is constructed. A key outside the payload's reachable list is made once for the track that needs it; the
-tracks that use such a set carry a status bit and are counted in the end-of-job message.
+with a disc), in the eta > 0 frame, mirrored for eta < 0; for the fit the pattern is the complete crossed one, a crossed
+barrel surface without a cluster on its inner ladder. Disc coordinates are the z difference at the cluster's radius.
+The sets from training tracks come from the payload; every other set of the payload's list of complete patterns is
+made from the fit model (Gaussian prior, cumulative Highland scattering, measurement errors per surface and |eta| bin)
+when the module is constructed. A complete pattern outside the list is made once for the track that needs it; the
+track carries a status bit and is counted in the end-of-job message.
 
 ## Track MVAs and the output word
 
@@ -64,7 +69,7 @@ tracks that use such a set carry a status bit and are counted in the end-of-job 
 - The corrected track is the fit plus the five corrections.
 - The 192-bit word packs the fields of the payload's layout (`common_word192.json`) from bit 0 of `word[0]` upward;
   the MVA fields use uniform steps between their training tracks' 0.1 % and 99.9 % points.
-- The set number's width is a setting (`setNumberBits`, default 16, which numbers every reachable set of `brgbl_v1`).
+- The set number's width is a setting (`setNumberBits`, default 16).
   Two codes are reserved: all ones for a track without a fit, all ones − 1 ("out of range") for a fitted track whose
   set has no number below that code, a set made on the fly included. The MVA producer warns at construction when
   reachable sets would be out of range and counts the out-of-range tracks in its end-of-job message.
@@ -82,13 +87,14 @@ The cluster indices are entries of `L1TSmartPixelsCluster`. No BR-GBL table has 
 ## Payload
 
 One flat folder per payload set, found by `edm::FileInPath` (or a plain path), e.g.
-`L1Trigger/Phase3SmartPixels/data/brgbl_v1/manifest.json`. The manifest lists every file with its md5 (checked when
+`L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json`. The manifest lists every file with its md5 (checked when
 the file is read), sha256 and role; only `payload` files are read. The folder is not part of the repository; it is
 installed into the area's external data area.
 
 ## Tests
 
-- `test/testSmartPixelsBRGBL.cpp` (catch2): helix functions, removal by subtraction, the coefficient model against
+- `test/testSmartPixelsBRGBL.cpp` (catch2): helix functions, removal by subtraction (with a forced skip), the complete
+  pattern's set with a forced skip, the pair shift and the uncovered flag, the coefficient model against
   the reference sets, a set made once per track for an unknown key, the invalid-set rule, crossings and the z0 class,
   the window across +-pi, the disc side, the read width and keep-nearest ties, the pair ranker's rows, the chord
   clamp, the mirror for eta < 0, a track without clusters, the manifest refusals, the forests' splitting convention

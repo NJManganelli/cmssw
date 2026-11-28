@@ -75,7 +75,8 @@ namespace smartpixels {
   }
   namespace brgblstatus {
     inline constexpr uint16_t kFitPerformed = 0x1, kOuterCheckFired = 0x2, kSetMadeOnTheFly = 0x4,
-                              kAnyWindowOverSlots = 0x8, kAnyReadWidthExceeded = 0x10, kInvalidSetAvoided = 0x20;
+                              kAnyWindowOverSlots = 0x8, kAnyReadWidthExceeded = 0x10, kInvalidSetAvoided = 0x20,
+                              kUncoveredSurface = 0x40, kPairShiftUnavailable = 0x80;
   }
 
 }  // namespace smartpixels

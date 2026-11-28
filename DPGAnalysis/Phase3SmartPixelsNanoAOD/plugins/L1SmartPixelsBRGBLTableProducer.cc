@@ -110,7 +110,9 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   trk->addColumn<int32_t>("l1TrackIdx", otIdx, "index of the OT track in L1TTrack");
   trk->addColumn<uint16_t>("status", status,
                            "bits: 0 fit performed, 1 outer check fired, 2 a coefficient set made on the fly, 3 a "
-                           "window over its slots, 4 a read width exceeded, 5 an invalid coefficient set avoided");
+                           "window over its slots, 4 a read width exceeded, 5 an invalid coefficient set avoided, 6 a "
+                           "crossed inner surface without a cluster beyond the inner pair, 7 a skip unavailable because "
+                           "it would shift the inner pair");
   trk->addColumn<uint8_t>("nOuterStep1", nOuter1, "outer clusters in the step-1 fit");
   trk->addColumn<uint8_t>("nOuterProjection", nOuterProj, "outer clusters in the projection after the outer check");
   trk->addColumn<float>("chi2Step1", chi2Step1, "step-1 chi2 (-1 without outer clusters)");
@@ -119,18 +121,18 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   trk->addColumn<uint8_t>("nCoordinates", nCoord, "fitted coordinates (2 per cluster)");
   trk->addColumn<uint8_t>("attachedPattern", attached, "bits IL1-IL4, ID1-ID4: cluster used");
   trk->addColumn<uint8_t>("crossedPattern", crossed, "bits IL1-IL4, ID1-ID4: surface crossed");
-  trk->addColumn<int16_t>("z0Class", z0Class, "z0 class of the kept set (-1 none)");
-  trk->addColumn<uint8_t>("setEtaBin", etaBin, "|eta| bin of 0.1 of the kept set");
-  trk->addColumn<uint8_t>("setPtBin", ptBin, "pT bin of the kept set");
-  trk->addColumn<uint16_t>("setCode", setCode, "ladder bits + 16 x (z0 class + 1) of the kept set");
-  trk->addColumn<int32_t>("setNumber", setNumber, "kept set's position in the payload's reachable list (-1 none)");
+  trk->addColumn<int16_t>("z0Class", z0Class, "z0 class of the complete pattern's set (-1 none)");
+  trk->addColumn<uint8_t>("setEtaBin", etaBin, "|eta| bin of 0.1 of the complete pattern's set");
+  trk->addColumn<uint8_t>("setPtBin", ptBin, "pT bin of the complete pattern's set");
+  trk->addColumn<uint16_t>("setCode", setCode, "ladder bits + 16 x (z0 class + 1) of the complete pattern's set");
+  trk->addColumn<int32_t>("setNumber", setNumber, "complete pattern's set: position in the payload's list (-1 none)");
   trk->addColumn<int16_t>("keptCombination", kept, "kept combination, 0-26 (-1 none available)");
   trk->addColumn<uint8_t>("skipsByChoice", skips, "surfaces left empty by the price rule");
   trk->addColumn<int16_t>("pairType", pairType, "first crossed outer surface: 0 barrel, 1 disc, -1 none");
   trk->addColumn<float>("pairScore", pairScore, "best disc pair score (-999 none)");
   for (int k = 0; k < 5; ++k) {
     trk->addColumn<float>(std::string("stepCorrection_") + kParName[k], step[k], "projection minus OT track");
-    trk->addColumn<float>(std::string("setVar_") + kParName[k], cov[k], "kept set's model variance");
+    trk->addColumn<float>(std::string("setVar_") + kParName[k], cov[k], "model variance of the fit");
   }
   for (int k = 0; k < bg::kNRadii; ++k)
     trk->addColumn<float>("radius" + std::to_string(k), radii[k], "crossed surfaces of the fit, inward first (-999)");
@@ -233,8 +235,8 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   surf->addColumn<float>("dPhi", sdph, "kept cluster direction azimuth minus the fit's at its radius");
   surf->addColumn<float>("postU", spu, "linearized post-fit residual u [cm]");
   surf->addColumn<float>("postV", spv, "linearized post-fit residual v [cm]");
-  surf->addColumn<float>("cxxU", scu, "kept set's Cov(x, x) diagonal, u [cm^2]");
-  surf->addColumn<float>("cxxV", scv, "kept set's Cov(x, x) diagonal, v [cm^2]");
+  surf->addColumn<float>("cxxU", scu, "complete pattern's set: Cov(x, x) diagonal, u [cm^2]");
+  surf->addColumn<float>("cxxV", scv, "complete pattern's set: Cov(x, x) diagonal, v [cm^2]");
   surf->setDoc("BR-GBL per surface of each track, 8 entries per track");
 
   auto link = std::make_unique<nanoaod::FlatTable>(lTrack.size(), linkTable_, false, false);
@@ -252,7 +254,7 @@ void L1SmartPixelsBRGBLTableProducer::fillDescriptions(edm::ConfigurationDescrip
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tSmartPixelsBRGBLTrackProducer", "Level1TTTracks"));
   desc.add<std::string>("mvas", "")->setComment("label of the BR-GBL MVA producer; empty: no MVA columns");
-  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1/manifest.json");
+  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
   desc.add<int>("setNumberBits", 16);
   desc.add<std::string>("trackTableName", "L1TSmartPixelsBRGBLTrack");
