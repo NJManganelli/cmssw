@@ -44,7 +44,9 @@ SmartPixels refit producer and never a truth product.
    skips, at no price. The 27 combinations by subtraction (each of the outer pair and the inner pair may be left out at
    a price of 50 per surface; a skip that would move a third crossed inner surface into the pair is unavailable), the
    first cheapest kept. A crossed inner surface without a cluster beyond the first two crossed is removed exactly and
-   flagged.
+   flagged. A track crosses at most two outer surfaces (none of 193,276 tracks of the 13 role files crosses three), so
+   the outer pair is always the complete pattern's. With no surface crossed and no cluster there is no set and no
+   combination.
 8. **Output:** the fitted track (phi0 not wrapped); as the helix covariance, the complete pattern's set's model
    covariance plus what the kept combination's removal adds, K_R (P_RR)^-1 K_R^T; the per-surface record with the
    linearized post-fit residuals.
@@ -71,8 +73,9 @@ track carries a status bit and is counted in the end-of-job message.
   the MVA fields use uniform steps between their training tracks' 0.1 % and 99.9 % points.
 - The set number's width is a setting (`setNumberBits`, default 16).
   Two codes are reserved: all ones for a track without a fit, all ones − 1 ("out of range") for a fitted track whose
-  set has no number below that code, a set made on the fly included. The MVA producer warns at construction when
-  reachable sets would be out of range and counts the out-of-range tracks in its end-of-job message.
+  set has no number below that code, a set made on the fly or a training set outside the list included. The MVA
+  producer warns at construction when numbered sets would be out of range and counts the out-of-range tracks in its
+  end-of-job message.
 
 ## Nano tables (per set)
 
