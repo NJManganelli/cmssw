@@ -21,6 +21,7 @@
   <use name="eigen"/>
   <use name="json"/>
   <use name="FWCore/ParameterSet"/>
+  <use name="FWCore/Utilities"/>
   <use name="L1Trigger/Phase3SmartPixels"/>
 </bin>
 <bin file="brgblNanoClosure.cpp" name="brgblNanoClosure">
