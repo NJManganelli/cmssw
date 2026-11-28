@@ -457,8 +457,10 @@ namespace smartpixels::brgbl::mva {
     q[kQChi2IncBetaTot] = totB;
     q[kQLnSvSigma2Sum] = lnv;
     q[kQAbsFitD0] = std::abs(t.fit[kD0]);
+    // setCode is the complete pattern's; only the bits of kept clusters are their ladders.
+    const int keptLadders = info.setCode & info.attachedPattern;
     for (int s = kIL1; s <= kIL4; ++s)
-      q[kQBgLadder + s] = (info.setCode >> s) & 1;
+      q[kQBgLadder + s] = (keptLadders >> s) & 1;
     for (int j = 0; j < kNPar; ++j)
       q[kQFinalVar + j] = fitted ? double(info.setCovDiagonal[j]) : double(in[kOTVariance[j]]);
     return q;

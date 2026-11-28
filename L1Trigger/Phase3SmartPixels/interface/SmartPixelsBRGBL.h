@@ -194,9 +194,11 @@ namespace smartpixels::brgbl {
     std::array<Kept, kNSurf> kept;
   };
 
+  // A crossed surface without a cluster enters the complete pattern's set with zero differences (a forced skip).
   struct Point {
     int surface;
     double u, dz, r, z;
+    bool missing = false;
   };
 
   struct Fit {
@@ -222,13 +224,13 @@ namespace smartpixels::brgbl {
   };
 
   struct Combinations {
-    std::vector<int> outerPair, innerPair;
+    std::vector<int> outerPair, innerPair, crossedInnerPair, bestRemoved;
     std::array<Fit, 4> bases;
     std::array<std::vector<Point>, 4> basePoints;
     std::array<double, kNCombinations> chi2{}, cost{};
     std::array<int, kNCombinations> skips{};
-    int best = -1, skipsByChoice = 0;
-    bool invalidSetAvoided = false;
+    int best = -1, bestBase = -1, skipsByChoice = 0;
+    bool invalidSetAvoided = false, uncovered = false, pairShiftUnavailable = false;
     double bestChi2 = 0;
     Vec5 correction = Vec5::Zero();
     std::array<int, 2> outerOption{}, innerOption{};
@@ -251,6 +253,8 @@ namespace smartpixels::brgbl {
                          const std::vector<int>& rows,
                          double& dchi2,
                          Vec5& dd);
+  // What the removal of the coordinates `rows` adds to the set's covariance: K_R (P_RR)^-1 K_R^T.
+  Mat5 removedCovariance(const Eigen::MatrixXd& K, const Eigen::MatrixXd& P, const std::vector<int>& rows);
 
   class Chain {
   public:
@@ -263,17 +267,18 @@ namespace smartpixels::brgbl {
     Projection project(const OTTrack& t, const OuterStage& outer, MadeSets& made) const;
     Windows innerWindows(const OTTrack& t, const Projection& p, const ClusterStore& store) const;
     Rankings rankInner(const OTTrack& t, const Projection& p, const Windows& w) const;
-    Combinations combine(const OTTrack& t, const OuterStage& outer, const Rankings& inner, MadeSets& made) const;
+    Combinations combine(
+        const OTTrack& t, int crossed, const OuterStage& outer, const Rankings& inner, MadeSets& made) const;
     TrackResult result(const OTTrack& t,
                        const Windows& w1,
                        const OuterStage& outer,
                        const Projection& p,
                        const Windows& w5,
                        const Rankings& inner,
-                       const Combinations& c,
-                       MadeSets& made) const;
+                       const Combinations& c) const;
 
     std::optional<double> crossing(int surface, const Params& p) const;
+    static int crossedPattern(const Windows& w1, const Windows& w5);
     Fit fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, MadeSets& made) const;
 
   private:
