@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <limits>
 #include <numeric>
 #include <tuple>
@@ -151,6 +150,10 @@ namespace smartpixels::brgbl {
     constants.price = c.at("price").get<double>();
     constants.outerCheck = c.at("outer_check_threshold (strictly above)").get<double>();
     constants.dctClip = c.at("dct_clip").get<double>();
+    if (c.value("set_pattern", "") != "complete crossed pattern")
+      throw cms::Exception("Configuration") << manifestPath
+                                            << ": the payload's coefficient sets are not those of the complete crossed "
+                                               "pattern (common_constants.json set_pattern)";
 
     outerWindows = std::make_unique<OTWindowTable>(json("common_windows_outer99.json"), "0.99");
     innerWindows = std::make_unique<OTWindowTable>(json("common_windows_inner98.json"), "0.98");
@@ -309,7 +312,7 @@ namespace smartpixels::brgbl {
       pattern |= 1 << q.surface;
       if (isDisc(q.surface))
         disc = true;
-      else if (q.r > pl_.constants.ladderSplit[q.surface])
+      else if (!q.missing && q.r > pl_.constants.ladderSplit[q.surface])
         ladder |= 1 << q.surface;
     }
     const double sg = t.eta < 0 ? -1. : 1.;
@@ -369,6 +372,19 @@ namespace smartpixels::brgbl {
     dd = kr * w;
   }
 
+  Mat5 removedCovariance(const Eigen::MatrixXd& K, const Eigen::MatrixXd& P, const std::vector<int>& rows) {
+    if (rows.empty())
+      return Mat5::Zero();
+    const int n = rows.size();
+    Eigen::MatrixXd prr(n, n), kr(kNPar, n);
+    for (int a = 0; a < n; ++a) {
+      kr.col(a) = K.col(rows[a]);
+      for (int b = 0; b < n; ++b)
+        prr(a, b) = P(rows[a], rows[b]);
+    }
+    return kr * prr.ldlt().solve(kr.transpose());
+  }
+
   TrackResult Chain::run(const OTTrack& t, const ClusterStore& store) const {
     MadeSets made;
     const Windows w1 = otWindows(t, store);
@@ -376,8 +392,16 @@ namespace smartpixels::brgbl {
     const Projection p = project(t, outer, made);
     const Windows w5 = innerWindows(t, p, store);
     const Rankings inner = rankInner(t, p, w5);
-    const Combinations c = combine(t, outer, inner, made);
-    return result(t, w1, outer, p, w5, inner, c, made);
+    const Combinations c = combine(t, crossedPattern(w1, w5), outer, inner, made);
+    return result(t, w1, outer, p, w5, inner, c);
+  }
+
+  int Chain::crossedPattern(const Windows& w1, const Windows& w5) {
+    int pattern = 0;
+    for (int s = 0; s < kNSurf; ++s)
+      if ((isOuter(s) ? w1[s] : w5[s]).crossed)
+        pattern |= 1 << s;
+    return pattern;
   }
 
   Windows Chain::otWindows(const OTTrack& t, const ClusterStore& store) const {
@@ -610,18 +634,32 @@ namespace smartpixels::brgbl {
     return innerTop(inner[s]);
   }
 
-  Combinations Chain::combine(const OTTrack& t, const OuterStage& outer, const Rankings& inner, MadeSets& made) const {
+  // Every fit reads the set of the complete crossed pattern; a crossed surface without a cluster is removed with the
+  // chosen skips in one removal. Kept clusters lie on crossed surfaces only, so the crossed pattern is complete.
+  Combinations Chain::combine(
+      const OTTrack& t, int crossed, const OuterStage& outer, const Rankings& inner, MadeSets& made) const {
     Combinations cb;
     for (int s : kOuter)
       if (outer.kept[s].cluster && cb.outerPair.size() < 2)
         cb.outerPair.push_back(s);
-    for (int s : kInner)
+    for (int s : kInner) {
       if (innerTop(inner[s]) && cb.innerPair.size() < 2)
         cb.innerPair.push_back(s);
+      if ((crossed >> s & 1) && cb.crossedInnerPair.size() < 2)
+        cb.crossedInnerPair.push_back(s);
+    }
+    auto inCrossedInnerPair = [&](int s) {
+      return std::find(cb.crossedInnerPair.begin(), cb.crossedInnerPair.end(), s) != cb.crossedInnerPair.end();
+    };
     for (int b = 0; b < 4; ++b) {
-      for (int s = 0; s < kNSurf; ++s)
+      for (int s = 0; s < kNSurf; ++s) {
         if (const Candidate* c = clusterOf(s, innerOption(s, cb.innerPair, {{b / 2, b % 2}}), outer, inner))
           cb.basePoints[b].push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
+        else if (crossed >> s & 1) {
+          cb.basePoints[b].push_back({s, 0., 0., 0., 0., true});
+          cb.uncovered |= !isOuter(s) && !inCrossedInnerPair(s);
+        }
+      }
       cb.bases[b] = fit(t, cb.basePoints[b], *pl_.finalTable, made);
     }
     constexpr std::array<std::array<int, 2>, 3> kOuterOptions{{{{0, 0}}, {{0, 2}}, {{2, 0}}}};
@@ -632,24 +670,35 @@ namespace smartpixels::brgbl {
       const int b = (io[0] == 2 ? 0 : io[0]) * 2 + (io[1] == 2 ? 0 : io[1]);
       const Fit& base = cb.bases[b];
       const auto& pts = cb.basePoints[b];
-      std::vector<int> removed, dropped;
+      std::vector<int> removed;
       int skips = 0;
+      bool pairShift = false;
       auto drop = [&](int s) {
         const int i =
             std::find_if(pts.begin(), pts.end(), [s](const Point& q) { return q.surface == s; }) - pts.begin();
         removed.push_back(2 * i);
         removed.push_back(2 * i + 1);
-        dropped.push_back(s);
         ++skips;
       };
       for (int j = 0; j < 2; ++j) {
         if (oo[j] == 2 && j < static_cast<int>(cb.outerPair.size()))
           drop(cb.outerPair[j]);
-        if (io[j] == 2 && j < static_cast<int>(cb.innerPair.size()))
+        if (io[j] == 2 && j < static_cast<int>(cb.innerPair.size())) {
           drop(cb.innerPair[j]);
+          pairShift |= !inCrossedInnerPair(cb.innerPair[j]);
+        }
       }
+      for (size_t i = 0; i < pts.size(); ++i)
+        if (pts[i].missing) {
+          removed.push_back(2 * i);
+          removed.push_back(2 * i + 1);
+        }
       cb.skips[combination] = skips;
       cb.chi2[combination] = cb.cost[combination] = std::numeric_limits<double>::infinity();
+      if (pairShift) {
+        cb.pairShiftUnavailable = true;
+        continue;
+      }
       if (base.set && !base.set->valid) {
         cb.invalidSetAvoided = true;
         continue;
@@ -660,21 +709,13 @@ namespace smartpixels::brgbl {
         base.remove(removed, dchi, dd);
       const double chi = (base.m > 0 ? base.chi2 : 0.) - dchi;
       const double cost = chi + pl_.constants.price * skips;
-      if (cost < bestCost) {
-        std::vector<Point> kept;
-        std::copy_if(pts.begin(), pts.end(), std::back_inserter(kept), [&](const Point& q) {
-          return std::find(dropped.begin(), dropped.end(), q.surface) == dropped.end();
-        });
-        if (!kept.empty() && !made.get(*pl_.finalTable, key(t, kept))->valid) {
-          cb.invalidSetAvoided = true;
-          continue;
-        }
-      }
       cb.chi2[combination] = chi;
       cb.cost[combination] = cost;
       if (cost < bestCost) {
         bestCost = cost;
         cb.best = combination;
+        cb.bestBase = b;
+        cb.bestRemoved = removed;
         cb.correction = base.d - dd;
         cb.bestChi2 = chi;
         cb.outerOption = oo;
@@ -691,8 +732,7 @@ namespace smartpixels::brgbl {
                             const Projection& p,
                             const Windows& w5,
                             const Rankings& inner,
-                            const Combinations& cb,
-                            MadeSets& made) const {
+                            const Combinations& cb) const {
     const Constants& k = pl_.constants;
     TrackResult res;
     res.info.pairType = outer.pairType;
@@ -710,6 +750,10 @@ namespace smartpixels::brgbl {
     res.info.skipsByChoice = cb.skipsByChoice;
     if (p.invalidSetAvoided || cb.invalidSetAvoided)
       res.info.status |= brgblstatus::kInvalidSetAvoided;
+    if (cb.uncovered)
+      res.info.status |= brgblstatus::kUncoveredSurface;
+    if (cb.pairShiftUnavailable)
+      res.info.status |= brgblstatus::kPairShiftUnavailable;
     for (int i = 0; i < kNPar; ++i)
       res.fit[i] = t.p[i] + cb.correction(i);
     std::vector<Point> kept;
@@ -753,40 +797,46 @@ namespace smartpixels::brgbl {
       si.dPhi = wrapPhi(c->dph + dirPhiAtR(c->c->r, ref) - dirPhiAtR(c->c->r, res.fit));
       kept.push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
     }
-    const Fit fk = fit(t, kept, *pl_.finalTable, made);
-    res.fitPerformed = fk.m > 0;
-    res.info.nCoordinates = fk.m;
+    res.fitPerformed = !kept.empty();
+    res.info.nCoordinates = 2 * kept.size();
+    for (const auto& q : kept)
+      res.info.attachedPattern |= 1 << q.surface;
     if (res.fitPerformed) {
+      const Fit& entry = cb.bases[cb.bestBase];
+      const auto& entryPoints = cb.basePoints[cb.bestBase];
       res.info.status |= brgblstatus::kFitPerformed;
       res.info.chi2 = cb.bestChi2;
+      const Mat5 cov = entry.set->cov + removedCovariance(entry.set->K, entry.set->P, cb.bestRemoved);
       for (int i = 0; i < kNPar; ++i)
         for (int j = 0; j < kNPar; ++j)
-          res.covariance(i, j) = fk.set->cov(i, j) * fk.mirror(i) * fk.mirror(j);
-      res.info.setEtaBin = fk.key.etaBin;
-      res.info.setPtBin = fk.key.ptBin;
-      res.info.setCode = fk.key.code();
-      res.info.setNumber = fk.set->number.value_or(-1);
-      res.info.attachedPattern = fk.key.pattern;
-      res.info.z0Class = fk.key.z0Class.value_or(-1);
+          res.covariance(i, j) = cov(i, j) * entry.mirror(i) * entry.mirror(j);
+      res.info.setEtaBin = entry.key.etaBin;
+      res.info.setPtBin = entry.key.ptBin;
+      res.info.setCode = entry.key.code();
+      res.info.setNumber = entry.set->number.value_or(-1);
+      res.info.z0Class = entry.key.z0Class.value_or(-1);
       for (int i = 0; i < kNPar; ++i)
-        res.info.setCovDiagonal[i] = fk.set->cov(i, i);
-      const Eigen::VectorXd& cxx = fk.set->cxxDiagonal;
+        res.info.setCovDiagonal[i] = cov(i, i);
+      const Eigen::VectorXd& cxx = entry.set->cxxDiagonal;
       const Vec5 bestD = cb.correction;
-      for (size_t i = 0; i < kept.size(); ++i) {
-        auto& si = res.surfaces[kept[i].surface];
+      for (const auto& q : kept) {
+        const int i = std::find_if(entryPoints.begin(),
+                                   entryPoints.end(),
+                                   [&](const Point& e) { return e.surface == q.surface; }) -
+                      entryPoints.begin();
+        auto& si = res.surfaces[q.surface];
         si.cxxU = cxx(2 * i);
         si.cxxV = cxx(2 * i + 1);
-        const auto D = pl_.model->jacobian(t.p, kept[i].r);
-        si.postU = kept[i].u + D.row(0).dot(bestD);
-        si.postV = kept[i].dz + D.row(1).dot(bestD);
+        const auto D = pl_.model->jacobian(t.p, q.r);
+        si.postU = q.u + D.row(0).dot(bestD);
+        si.postV = q.dz + D.row(1).dot(bestD);
       }
     }
     for (int s = 0; s < kNSurf; ++s)
       if (res.surfaces[s].flags & brgblflag::kCrossed)
         res.info.crossedPattern |= 1 << s;
     auto madeOnTheFly = [](const Fit& f) { return f.set && !f.set->number; };
-    if (madeOnTheFly(p.step1) || madeOnTheFly(fk) ||
-        std::any_of(cb.bases.begin(), cb.bases.end(), madeOnTheFly))
+    if (madeOnTheFly(p.step1) || std::any_of(cb.bases.begin(), cb.bases.end(), madeOnTheFly))
       res.info.status |= brgblstatus::kSetMadeOnTheFly;
 
     std::array<double, kNSurf> radii;

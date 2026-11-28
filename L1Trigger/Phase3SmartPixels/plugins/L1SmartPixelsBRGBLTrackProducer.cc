@@ -167,7 +167,7 @@ void L1SmartPixelsBRGBLTrackProducer::fillDescriptions(edm::ConfigurationDescrip
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"));
   desc.add<edm::InputTag>("recHits", edm::InputTag("spixSmartPixelsRecHits"));
-  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1/manifest.json")
+  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json")
       ->setComment("plain path or FileInPath of the payload manifest");
   desc.add<bool>("readWidths", true)->setComment("the board's read widths on the outer surfaces");
   desc.add<int>("expectedOTFitParameters", 5);
