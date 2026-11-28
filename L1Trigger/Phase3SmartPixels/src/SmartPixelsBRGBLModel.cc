@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <utility>
 
 namespace smartpixels::brgbl {
 
@@ -229,7 +230,7 @@ namespace smartpixels::brgbl {
 
   CoefTable::CoefTable(const Model& model, const nlohmann::json& training, const nlohmann::json& keys, bool withCov)
       : model_(model), withCov_(withCov) {
-    std::unordered_map<uint64_t, CoefSet> trained;
+    std::unordered_map<uint64_t, std::pair<SetKey, CoefSet>> trained;
     for (const auto& t : training.at("sets")) {
       const SetKey key = SetKey::fromCode(
           t.at("eta_bin").get<int>(), t.at("code").get<int>(), t.at("pt_bin").get<int>(), t.at("pattern").get<int>());
@@ -242,14 +243,15 @@ namespace smartpixels::brgbl {
         set.cov = symmetricFromUpper(t.at("cov").get<std::vector<double>>(), kNPar);
       set.fromTraining = true;
       finish(set, withCov);
-      trained.emplace(key.packed(), std::move(set));
+      trained.emplace(key.packed(), std::make_pair(key, std::move(set)));
     }
     const auto& rows = keys.at("keys");
+    numbered_ = rows.size();
     for (size_t i = 0; i < rows.size(); ++i) {
       const auto& r = rows[i];
       const SetKey key = SetKey::fromCode(r.at(0).get<int>(), r.at(1).get<int>(), r.at(2).get<int>(), r.at(3).get<int>());
       const auto t = trained.find(key.packed());
-      CoefSet set = t != trained.end() ? std::move(t->second) : model_.make(key, withCov_);
+      CoefSet set = t != trained.end() ? std::move(t->second.second) : model_.make(key, withCov_);
       if (t != trained.end())
         trained.erase(t);
       set.number = i;
@@ -257,8 +259,11 @@ namespace smartpixels::brgbl {
         invalid_.push_back(key);
       sets_.emplace(key.packed(), std::make_shared<const CoefSet>(std::move(set)));
     }
-    if (!trained.empty())
-      throw cms::Exception("Configuration") << trained.size() << " training-track sets are not among the reachable keys";
+    for (auto& [packed, keyed] : trained) {
+      if (!keyed.second.valid)
+        invalid_.push_back(keyed.first);
+      sets_.emplace(packed, std::make_shared<const CoefSet>(std::move(keyed.second)));
+    }
   }
 
   std::shared_ptr<const CoefSet> CoefTable::find(const SetKey& key) const {

@@ -104,12 +104,14 @@ namespace smartpixels::brgbl {
     std::shared_ptr<const CoefSet> find(const SetKey& key) const;
     CoefSet make(const SetKey& key) const { return model_.make(key, withCov_); }
     size_t size() const { return sets_.size(); }
+    size_t numbered() const { return numbered_; }
     const std::vector<SetKey>& invalidKeys() const { return invalid_; }
 
   private:
     const Model& model_;
     bool withCov_;
     std::unordered_map<uint64_t, std::shared_ptr<const CoefSet>> sets_;
+    size_t numbered_ = 0;
     std::vector<SetKey> invalid_;
   };
 
