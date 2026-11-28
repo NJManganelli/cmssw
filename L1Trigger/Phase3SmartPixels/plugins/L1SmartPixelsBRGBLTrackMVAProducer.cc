@@ -148,7 +148,7 @@ L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm
   if (sets > mvas_->word.outOfRangeCode())
     edm::LogWarning("SmartPixelsBRGBLTrackMVA")
         << sets - mvas_->word.outOfRangeCode() << " of the payload's " << sets
-        << " reachable sets are out of range of the " << cfg.getParameter<int>("setNumberBits")
+        << " numbered sets are out of range of the " << cfg.getParameter<int>("setNumberBits")
         << "-bit set number; their tracks get the out-of-range code";
   if (manifest.contains("mva_label"))
     edm::LogInfo("SmartPixelsBRGBLTrackMVA") << manifest.at("mva_label").get<std::string>();
