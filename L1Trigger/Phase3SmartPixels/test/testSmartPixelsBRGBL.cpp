@@ -13,13 +13,15 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <unistd.h>
+#include <utility>
 
 using namespace smartpixels::brgbl;
 
 namespace {
-  const std::string kManifest = "L1Trigger/Phase3SmartPixels/data/brgbl_v1/manifest.json";
+  const std::string kManifest = "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json";
 
   bool havePayload() {
     try {
@@ -102,15 +104,26 @@ TEST_CASE("brgbl removal by subtraction equals the fit without the coordinates",
   const Vec5 dr = cr * Pr * xr;
   for (int i = 0; i < kNPar; ++i)
     CHECK((K * x - dd)(i) == Catch::Approx(dr(i)).margin(1e-12));
+
+  // a forced skip: the removed coordinates' values do not matter
+  Eigen::VectorXd x0 = x;
+  x0(2) = x0(3) = 0.;
+  double dchi0;
+  Vec5 dd0;
+  removeCoordinates(K, P, P * x0, {2, 3}, dchi0, dd0);
+  CHECK(x0.dot(P * x0) - dchi0 == Catch::Approx(xr.dot(Pr * xr)).epsilon(1e-10));
+  for (int i = 0; i < kNPar; ++i)
+    CHECK((K * x0 - dd0)(i) == Catch::Approx(dr(i)).margin(1e-12));
 }
 
 TEST_CASE("brgbl coefficient model against the Python sets", "[brgbl]") {
   const Payload& pl = payload();
   const PayloadFiles files(kManifest);
-  CHECK(pl.finalTable->size() == files.manifest().at("sets").at("final").get<size_t>());
-  CHECK(pl.step1Table->size() == files.manifest().at("sets").at("step1").get<size_t>());
+  CHECK(pl.finalTable->numbered() == files.manifest().at("sets").at("final").get<size_t>());
+  CHECK(pl.step1Table->numbered() == files.manifest().at("sets").at("step1").get<size_t>());
   const std::string refPath =
-      edm::FileInPath("L1Trigger/Phase3SmartPixels/data/brgbl_v1/AAAA_notruncfloat_both-angles_coef_model_reference.json")
+      edm::FileInPath(
+          "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/AAAA_notruncfloat_both-angles_coef_model_reference.json")
           .fullPath();
   std::ifstream in(refPath);
   const auto ref = nlohmann::json::parse(in);
@@ -153,7 +166,7 @@ TEST_CASE("brgbl coefficient table: a key outside the reachable list is made onc
   CHECK(s->K.cols() == 16);
   CHECK(made.get(*pl.finalTable, odd) == s);
   CHECK(made.get(*pl.step1Table, odd) != s);
-  const SetKey known{0, 0, std::nullopt, 0, 1};
+  const SetKey known{0, 0, std::nullopt, 0, 0x0f};
   REQUIRE(pl.finalTable->find(known));
   CHECK(pl.finalTable->find(known)->number.has_value());
   CHECK(made.get(*pl.finalTable, known) == pl.finalTable->find(known));
@@ -380,8 +393,8 @@ TEST_CASE("brgbl chain: a track without clusters keeps the OT parameters", "[brg
   const Projection p = chain.project(t, outer, made);
   const Windows w5 = chain.innerWindows(t, p, store);
   const Rankings inner = chain.rankInner(t, p, w5);
-  const Combinations cb = chain.combine(t, outer, inner, made);
-  const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, made);
+  const Combinations cb = chain.combine(t, Chain::crossedPattern(w1, w5), outer, inner, made);
+  const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb);
   CHECK(!res.fitPerformed);
   CHECK(res.fit == t.p);
   CHECK(res.info.keptCombination == 0);
@@ -422,10 +435,10 @@ TEST_CASE("brgbl coefficient sets: an invalid set is found and avoided", "[brgbl
   const Windows w5{};
   const Rankings inner{};
   Combinations cb;
-  REQUIRE_NOTHROW(cb = chain.combine(t, outer, inner, trackSets));
+  REQUIRE_NOTHROW(cb = chain.combine(t, Chain::crossedPattern(w1, w5), outer, inner, trackSets));
   CHECK(cb.best == -1);
   CHECK(cb.invalidSetAvoided);
-  const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, trackSets);
+  const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb);
   CHECK(!res.fitPerformed);
   CHECK(res.fit == t.p);
   CHECK(res.info.keptCombination == -1);
@@ -527,4 +540,104 @@ TEST_CASE("brgbl fit: the mirror for eta < 0", "[brgbl]") {
   const std::array<double, kNPar> signs{{1., -1., 1., 1., -1.}};
   for (int i = 0; i < kNPar; ++i)
     CHECK(b.d(i) == signs[i] * a.d(i));
+}
+
+TEST_CASE("brgbl chain: the complete pattern's set, forced skips, the pair shift and the uncovered flag", "[brgbl]") {
+  const Payload& pl = payload();
+  const Chain chain(pl, true);
+  OTTrack t;
+  t.p = {0., 0.5, pl.model->kBend() / 3.5, 0.3, std::sinh(1.25)};
+  t.pt = 3.5;
+  t.eta = 1.25;
+  const double tl = t.p[kTanL];
+  const std::array<Cluster, kNSurf> clusters{{{2.9, 0.3, 4.1, 0.3, tl, 0},
+                                              {6.6, 0.3, 8.7, 0.3, tl, 1},
+                                              {10.6, 0.3, 13.6, 0.3, tl, 2},
+                                              {15.3, 0.3, 19.8, 0.3, tl, 3},
+                                              {15.7, 0.3, 25.4, 0.3, tl, 4},
+                                              {},
+                                              {},
+                                              {}}};
+  std::array<Candidate, kNSurf> cands;
+  for (int s = 0; s < 5; ++s)
+    cands[s] = Candidate{&clusters[s], 0., 0., 0., 0., 0., 1e-4 * (s + 1), -2e-4 * (s + 1), 0};
+  auto track = [&](std::vector<int> innerTops, int crossed) {
+    OuterStage outer;
+    outer.kept[kIL3] = {&cands[kIL3], 1., -999};
+    outer.kept[kIL4] = {&cands[kIL4], 1., -999};
+    Rankings inner;
+    for (int s : innerTops) {
+      inner[s].best = &cands[s];
+      inner[s].bestScore = 1.;
+    }
+    Windows w1, w5;
+    for (int s = 0; s < kNSurf; ++s)
+      if (crossed >> s & 1)
+        (isOuter(s) ? w1 : w5)[s].crossed = true;
+    MadeSets made;
+    const Combinations cb = chain.combine(t, Chain::crossedPattern(w1, w5), outer, inner, made);
+    return std::make_pair(cb, chain.result(t, w1, outer, Projection{}, w5, inner, cb));
+  };
+  const int crossed = 1 << kIL1 | 1 << kIL2 | 1 << kIL3 | 1 << kIL4 | 1 << kID1;
+
+  // IL1 crossed without a cluster: a forced skip inside the inner pair (IL1, IL2); the present inner surfaces are IL2
+  // and ID1, so a skip of ID1 would move ID1 into the pair and is unavailable
+  const auto [cb, res] = track({kIL2, kID1}, crossed);
+  CHECK(cb.crossedInnerPair == std::vector<int>{kIL1, kIL2});
+  CHECK(cb.innerPair == std::vector<int>{kIL2, kID1});
+  REQUIRE(cb.bases[0].set);
+  CHECK(cb.bases[0].key.pattern == crossed);
+  CHECK((cb.bases[0].key.ladder & 1 << kIL1) == 0);
+  CHECK(cb.bases[0].key.z0Class.has_value());
+  CHECK(cb.basePoints[0].front().missing);
+  CHECK(!cb.uncovered);
+  CHECK(cb.pairShiftUnavailable);
+  for (int k = 0; k < kNCombinations; ++k) {
+    INFO("combination " << k);
+    CHECK(std::isinf(cb.cost[k]) == (k % 3 == 2));
+  }
+  CHECK(res.info.status & smartpixels::brgblstatus::kPairShiftUnavailable);
+  CHECK(!(res.info.status & smartpixels::brgblstatus::kUncoveredSurface));
+
+  // combination 0 against the explicit fit of the present surfaces with the complete set's reduced precision
+  const CoefSet& e = *cb.bases[0].set;
+  const std::vector<int> keep{2, 3, 4, 5, 6, 7, 8, 9}, drop{0, 1};
+  Eigen::VectorXd xa(keep.size());
+  for (size_t i = 0; i < keep.size(); ++i)
+    xa(i) = i % 2 == 0 ? cands[cb.basePoints[0][i / 2 + 1].surface].otU : cands[cb.basePoints[0][i / 2 + 1].surface].otDz;
+  auto block = [&](const Eigen::MatrixXd& m, const std::vector<int>& r, const std::vector<int>& c) {
+    Eigen::MatrixXd out(r.size(), c.size());
+    for (size_t a = 0; a < r.size(); ++a)
+      for (size_t b = 0; b < c.size(); ++b)
+        out(a, b) = m(r[a], c[b]);
+    return out;
+  };
+  const Eigen::MatrixXd prr = block(e.P, drop, drop), pra = block(e.P, drop, keep);
+  const Eigen::MatrixXd pReduced = block(e.P, keep, keep) - pra.transpose() * prr.inverse() * pra;
+  std::vector<int> all(kNPar);
+  std::iota(all.begin(), all.end(), 0);
+  const Eigen::MatrixXd kReduced = block(e.K, all, keep) - block(e.K, all, drop) * prr.inverse() * pra;
+  REQUIRE(cb.best == 0);
+  CHECK(cb.chi2[0] == Catch::Approx(xa.dot(pReduced * xa)).epsilon(1e-9));
+  const Vec5 d = kReduced * xa;
+  for (int i = 0; i < kNPar; ++i)
+    CHECK(cb.correction(i) == Catch::Approx(d(i)).margin(1e-12));
+  CHECK(res.info.attachedPattern == (crossed & ~(1 << kIL1)));
+  CHECK(res.info.crossedPattern == crossed);
+  CHECK(res.info.setCode == cb.bases[0].key.code());
+  CHECK(res.surfaces[kIL2].cxxU == Catch::Approx(e.cxxDiagonal(2)).epsilon(1e-6));
+  const Eigen::MatrixXd kr = block(e.K, all, drop);
+  const Mat5 cov = e.cov + kr * prr.inverse() * kr.transpose();
+  for (int i = 0; i < kNPar; ++i) {
+    CHECK(res.info.setCovDiagonal[i] == Catch::Approx(cov(i, i)).epsilon(1e-6));
+    CHECK(res.covariance(i, i) == Catch::Approx(cov(i, i)).epsilon(1e-12));
+  }
+
+  // ID1 crossed without a cluster beyond the inner pair (IL1, IL2): removed exactly and flagged
+  const auto [cb2, res2] = track({kIL1, kIL2}, crossed);
+  CHECK(cb2.uncovered);
+  CHECK(!cb2.pairShiftUnavailable);
+  CHECK(cb2.best == 0);
+  CHECK(res2.info.status & smartpixels::brgblstatus::kUncoveredSurface);
+  CHECK(res2.info.attachedPattern == (crossed & ~(1 << kID1)));
 }

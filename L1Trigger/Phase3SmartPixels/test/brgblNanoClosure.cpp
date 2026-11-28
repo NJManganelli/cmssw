@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
   UShort_t status;
   Int_t nwin[8], cross[8], outerChoice[8], innerTop[8], innerSecond[8], kept[8], nskip[27];
   Float_t scoreTop[8], scoreSecond[8], fit[5], proj[5], removal[2], postU[8], postV[8], cost[27], chi2All[27],
-      radii[6];
+      radii[6], cxxU[8], cxxV[8], setVar[5];
   Int_t mvaWindow;
   Float_t mvaClean, mvaLogSig[5], mvaStart[3], mvaKnots[13], mvaRaw[10], mvaCorr[5];
   std::vector<float> sixIn, corrIn;
@@ -96,6 +96,9 @@ int main(int argc, char** argv) {
   tree.Branch("post_v", postV, "post_v[8]/F");
   tree.Branch("set_number", &setNumber);
   tree.Branch("set_code", &setCode);
+  tree.Branch("cxx_u", cxxU, "cxx_u[8]/F");
+  tree.Branch("cxx_v", cxxV, "cxx_v[8]/F");
+  tree.Branch("set_var", setVar, "set_var[5]/F");
   tree.Branch("radii", radii, "radii[6]/F");
   tree.Branch("s1_surface", &s1Surf);
   tree.Branch("s1_cidx", &s1C);
@@ -153,8 +156,8 @@ int main(int argc, char** argv) {
       const Projection p = chain.project(t, outer, made);
       const Windows w5 = chain.innerWindows(t, p, store);
       const Rankings inner = chain.rankInner(t, p, w5);
-      const Combinations cb = chain.combine(t, outer, inner, made);
-      const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb, made);
+      const Combinations cb = chain.combine(t, Chain::crossedPattern(w1, w5), outer, inner, made);
+      const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb);
       madeTracks += (res.info.status & smartpixels::brgblstatus::kSetMadeOnTheFly) != 0;
       oRun = *run;
       oLumi = *lumi;
@@ -175,6 +178,8 @@ int main(int argc, char** argv) {
         kept[s] = si.clusterIndex;
         postU[s] = si.postU;
         postV[s] = si.postV;
+        cxxU[s] = si.cxxU;
+        cxxV[s] = si.cxxV;
       }
       nOuter1 = res.info.nOuterStep1;
       chi2Step1 = res.info.chi2Step1;
@@ -184,6 +189,7 @@ int main(int argc, char** argv) {
       for (int k = 0; k < kNPar; ++k) {
         proj[k] = res.info.stepCorrection[k];
         fit[k] = res.fit[k];
+        setVar[k] = res.info.setCovDiagonal[k];
       }
       chi2Proj = res.info.chi2Projection;
       nOuterProj = res.info.nOuterProjection;
