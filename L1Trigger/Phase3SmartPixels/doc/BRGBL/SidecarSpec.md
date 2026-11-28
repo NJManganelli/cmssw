@@ -11,14 +11,14 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 
 | field | meaning |
 |---|---|
-| `status` | bits: 0 fit performed, 1 outer check fired, 2 a set the fit reads (step 1 or a complete pattern's set) made on the fly, 3 a window with more clusters than slots, 4 a read width exceeded, 5 an invalid coefficient set avoided (see below), 6 a crossed inner surface without a cluster beyond the inner pair (removed exactly), 7 a skip unavailable because it would shift the inner pair |
+| `status` | bits: 0 fit performed, 1 outer check fired, 2 a set the fit reads (step 1 or a complete pattern's set) made on the fly, 3 a window with more clusters than slots, 4 a read width exceeded, 5 no step-1 fit or no combination available: an invalid coefficient set avoided, or no surface crossed (see below), 6 a crossed inner surface without a cluster beyond the inner pair (removed exactly), 7 a skip unavailable because it would shift the inner pair |
 | `nOuterStep1`, `nOuterProjection` | outer clusters in the step-1 fit and in the projection after the outer check |
 | `chi2Step1`, `chi2Projection` | their chi2; -1 without outer clusters |
 | `chi2`, `nCoordinates` | chi2 of the kept combination and the number of fitted coordinates (2 per cluster) |
 | `attachedPattern`, `crossedPattern` | bits IL1 ... ID4: cluster used; surface crossed |
 | `z0Class` | z0 class of the complete pattern's set, -1 without a crossed disc |
 | `setEtaBin`, `setPtBin`, `setCode` | the key of the complete pattern's set the fit read; `setCode` = ladder bits + 16 x (z0 class + 1) |
-| `setNumber` | that set's position in the payload's list of complete-pattern sets; -1 for none or a set made on the fly |
+| `setNumber` | that set's position in the payload's list of complete-pattern sets; -1 for none, a set made on the fly, or a training set outside the list |
 | `keptCombination`, `skipsByChoice` | the kept combination (0-26; -1 when none is available) and the surfaces it leaves empty |
 | `pairType`, `pairScore` | first crossed outer surface 0 barrel, 1 disc, -1 none; the best disc pair's score |
 | `stepCorrection[5]` | projection minus OT track |
@@ -29,8 +29,10 @@ A coefficient set is invalid when its P is not positive definite or, for a final
 positive; the check is made for every set when it is created (training-track sets, sets made at construction or on
 the fly). An invalid set is never used: with an invalid step-1 set there is no step-1 fit (no outer cluster in it,
 chi2 -1, the projection is the OT track); a combination is unavailable when its base fit's set (that of the complete
-crossed pattern) is invalid; with no combination available the track keeps the OT parameters without a fit. Each case
-sets status bit 5. The track producer lists the invalid sets of the payload at construction.
+crossed pattern) is invalid; with no combination available the track keeps the OT parameters without a fit. An
+invalid step-1 set and a track without any available combination set status bit 5; so does a track that crosses no
+surface and has no cluster, for which no set exists. The track producer lists the invalid sets of the payload at
+construction.
 
 Every fit reads the set of the track's complete crossed pattern (every surface crossed in stage 1 and stage 5). A
 crossed surface without a cluster enters with zero differences and is removed together with the combination's skips in

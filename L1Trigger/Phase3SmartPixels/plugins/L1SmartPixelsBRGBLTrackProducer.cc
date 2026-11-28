@@ -34,8 +34,10 @@ namespace {
     auto p = std::make_unique<const bg::Payload>(manifest);
     const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
     edm::LogInfo("SmartPixelsBRGBL") << "payload " << p->manifestPath << " (manifest md5 " << p->manifestMd5
-                                     << "): " << p->finalTable->size() << " final and " << p->step1Table->size()
-                                     << " step-1 coefficient sets, built in " << seconds.count() << " s";
+                                     << "): " << p->finalTable->numbered() << " numbered final sets and "
+                                     << p->finalTable->size() - p->finalTable->numbered()
+                                     << " training sets outside the list, " << p->step1Table->size()
+                                     << " step-1 sets, built in " << seconds.count() << " s";
     return p;
   }
 }  // namespace
@@ -157,9 +159,9 @@ void L1SmartPixelsBRGBLTrackProducer::endJob() {
   if (const auto made = madeTracks_.load())
     edm::LogWarning("SmartPixelsBRGBL") << made << " of " << tracks_.load()
                                         << " tracks used a coefficient set made on the fly for a key outside the "
-                                           "payload's reachable list";
+                                           "payload's list of complete patterns";
   else
-    edm::LogInfo("SmartPixelsBRGBL") << "no track used a coefficient set outside the payload's reachable list ("
+    edm::LogInfo("SmartPixelsBRGBL") << "no track used a coefficient set made on the fly ("
                                      << tracks_.load() << " tracks)";
 }
 

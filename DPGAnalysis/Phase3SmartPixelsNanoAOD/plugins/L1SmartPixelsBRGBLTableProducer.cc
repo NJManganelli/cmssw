@@ -110,9 +110,9 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   trk->addColumn<int32_t>("l1TrackIdx", otIdx, "index of the OT track in L1TTrack");
   trk->addColumn<uint16_t>("status", status,
                            "bits: 0 fit performed, 1 outer check fired, 2 a coefficient set made on the fly, 3 a "
-                           "window over its slots, 4 a read width exceeded, 5 an invalid coefficient set avoided, 6 a "
-                           "crossed inner surface without a cluster beyond the inner pair, 7 a skip unavailable because "
-                           "it would shift the inner pair");
+                           "window over its slots, 4 a read width exceeded, 5 no step-1 fit or no combination (an "
+                           "invalid set, or no surface crossed), 6 a crossed inner surface without a cluster beyond the "
+                           "inner pair, 7 a skip unavailable because it would shift the inner pair");
   trk->addColumn<uint8_t>("nOuterStep1", nOuter1, "outer clusters in the step-1 fit");
   trk->addColumn<uint8_t>("nOuterProjection", nOuterProj, "outer clusters in the projection after the outer check");
   trk->addColumn<float>("chi2Step1", chi2Step1, "step-1 chi2 (-1 without outer clusters)");
@@ -125,7 +125,7 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   trk->addColumn<uint8_t>("setEtaBin", etaBin, "|eta| bin of 0.1 of the complete pattern's set");
   trk->addColumn<uint8_t>("setPtBin", ptBin, "pT bin of the complete pattern's set");
   trk->addColumn<uint16_t>("setCode", setCode, "ladder bits + 16 x (z0 class + 1) of the complete pattern's set");
-  trk->addColumn<int32_t>("setNumber", setNumber, "complete pattern's set: position in the payload's list (-1 none)");
+  trk->addColumn<int32_t>("setNumber", setNumber, "complete pattern's set: position in the payload's list (-1 none or unnumbered)");
   trk->addColumn<int16_t>("keptCombination", kept, "kept combination, 0-26 (-1 none available)");
   trk->addColumn<uint8_t>("skipsByChoice", skips, "surfaces left empty by the price rule");
   trk->addColumn<int16_t>("pairType", pairType, "first crossed outer surface: 0 barrel, 1 disc, -1 none");
