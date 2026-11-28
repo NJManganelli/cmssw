@@ -348,6 +348,22 @@ namespace smartpixels::brgbl {
     dd = mirror.cwiseProduct(dd);
   }
 
+  namespace {
+    // K_R and P_RR of the coordinates `rows`.
+    std::pair<Eigen::MatrixXd, Eigen::MatrixXd> removalBlocks(const Eigen::MatrixXd& K,
+                                                              const Eigen::MatrixXd& P,
+                                                              const std::vector<int>& rows) {
+      const int n = rows.size();
+      Eigen::MatrixXd kr(kNPar, n), prr(n, n);
+      for (int a = 0; a < n; ++a) {
+        kr.col(a) = K.col(rows[a]);
+        for (int b = 0; b < n; ++b)
+          prr(a, b) = P(rows[a], rows[b]);
+      }
+      return {kr, prr};
+    }
+  }  // namespace
+
   void removeCoordinates(const Eigen::MatrixXd& K,
                          const Eigen::MatrixXd& P,
                          const Eigen::VectorXd& z,
@@ -358,15 +374,10 @@ namespace smartpixels::brgbl {
     dd.setZero();
     if (rows.empty())
       return;
-    const int n = rows.size();
-    Eigen::MatrixXd prr(n, n), kr(kNPar, n);
-    Eigen::VectorXd zr(n);
-    for (int a = 0; a < n; ++a) {
+    const auto [kr, prr] = removalBlocks(K, P, rows);
+    Eigen::VectorXd zr(rows.size());
+    for (size_t a = 0; a < rows.size(); ++a)
       zr(a) = z(rows[a]);
-      kr.col(a) = K.col(rows[a]);
-      for (int b = 0; b < n; ++b)
-        prr(a, b) = P(rows[a], rows[b]);
-    }
     const Eigen::VectorXd w = prr.ldlt().solve(zr);
     dchi2 = zr.dot(w);
     dd = kr * w;
@@ -375,13 +386,7 @@ namespace smartpixels::brgbl {
   Mat5 removedCovariance(const Eigen::MatrixXd& K, const Eigen::MatrixXd& P, const std::vector<int>& rows) {
     if (rows.empty())
       return Mat5::Zero();
-    const int n = rows.size();
-    Eigen::MatrixXd prr(n, n), kr(kNPar, n);
-    for (int a = 0; a < n; ++a) {
-      kr.col(a) = K.col(rows[a]);
-      for (int b = 0; b < n; ++b)
-        prr(a, b) = P(rows[a], rows[b]);
-    }
+    const auto [kr, prr] = removalBlocks(K, P, rows);
     return kr * prr.ldlt().solve(kr.transpose());
   }
 
@@ -634,34 +639,39 @@ namespace smartpixels::brgbl {
     return innerTop(inner[s]);
   }
 
-  // Every fit reads the set of the complete crossed pattern; a crossed surface without a cluster is removed with the
-  // chosen skips in one removal. Kept clusters lie on crossed surfaces only, so the crossed pattern is complete.
+  // Every fit reads the set of the complete pattern (the crossed surfaces and those with a cluster); a crossed surface
+  // without a cluster is removed with the chosen skips in one removal.
   Combinations Chain::combine(
       const OTTrack& t, int crossed, const OuterStage& outer, const Rankings& inner, MadeSets& made) const {
     Combinations cb;
     for (int s : kOuter)
       if (outer.kept[s].cluster && cb.outerPair.size() < 2)
         cb.outerPair.push_back(s);
-    for (int s : kInner) {
+    for (int s : kInner)
       if (innerTop(inner[s]) && cb.innerPair.size() < 2)
         cb.innerPair.push_back(s);
-      if ((crossed >> s & 1) && cb.crossedInnerPair.size() < 2)
-        cb.crossedInnerPair.push_back(s);
-    }
-    auto inCrossedInnerPair = [&](int s) {
-      return std::find(cb.crossedInnerPair.begin(), cb.crossedInnerPair.end(), s) != cb.crossedInnerPair.end();
-    };
     for (int b = 0; b < 4; ++b) {
       for (int s = 0; s < kNSurf; ++s) {
         if (const Candidate* c = clusterOf(s, innerOption(s, cb.innerPair, {{b / 2, b % 2}}), outer, inner))
           cb.basePoints[b].push_back({s, c->otU, c->otDz, c->c->r, c->c->z});
-        else if (crossed >> s & 1) {
+        else if (crossed >> s & 1)
           cb.basePoints[b].push_back({s, 0., 0., 0., 0., true});
-          cb.uncovered |= !isOuter(s) && !inCrossedInnerPair(s);
-        }
       }
       cb.bases[b] = fit(t, cb.basePoints[b], *pl_.finalTable, made);
     }
+    for (const auto& q : cb.basePoints[0])
+      if (!isOuter(q.surface) && cb.completeInnerPair.size() < 2)
+        cb.completeInnerPair.push_back(q.surface);
+    auto inCompleteInnerPair = [&](int s) {
+      return std::find(cb.completeInnerPair.begin(), cb.completeInnerPair.end(), s) != cb.completeInnerPair.end();
+    };
+    for (const auto& q : cb.basePoints[0])
+      cb.uncovered |= q.missing && !isOuter(q.surface) && !inCompleteInnerPair(q.surface);
+    cb.chi2.fill(std::numeric_limits<double>::infinity());
+    cb.cost.fill(std::numeric_limits<double>::infinity());
+    // No set exists for an empty complete pattern, so no combination is available.
+    if (cb.basePoints[0].empty())
+      return cb;
     constexpr std::array<std::array<int, 2>, 3> kOuterOptions{{{{0, 0}}, {{0, 2}}, {{2, 0}}}};
     double bestCost = std::numeric_limits<double>::infinity();
     for (int combination = 0; combination < kNCombinations; ++combination) {
@@ -685,7 +695,7 @@ namespace smartpixels::brgbl {
           drop(cb.outerPair[j]);
         if (io[j] == 2 && j < static_cast<int>(cb.innerPair.size())) {
           drop(cb.innerPair[j]);
-          pairShift |= !inCrossedInnerPair(cb.innerPair[j]);
+          pairShift |= !inCompleteInnerPair(cb.innerPair[j]);
         }
       }
       for (size_t i = 0; i < pts.size(); ++i)
@@ -694,20 +704,20 @@ namespace smartpixels::brgbl {
           removed.push_back(2 * i + 1);
         }
       cb.skips[combination] = skips;
-      cb.chi2[combination] = cb.cost[combination] = std::numeric_limits<double>::infinity();
       if (pairShift) {
         cb.pairShiftUnavailable = true;
         continue;
       }
-      if (base.set && !base.set->valid) {
-        cb.invalidSetAvoided = true;
+      if (!base.set->valid)
         continue;
-      }
       double dchi = 0;
       Vec5 dd = Vec5::Zero();
-      if (base.m > 0)
+      if (static_cast<int>(removed.size()) == base.m) {
+        dchi = base.chi2;
+        dd = base.d;
+      } else
         base.remove(removed, dchi, dd);
-      const double chi = (base.m > 0 ? base.chi2 : 0.) - dchi;
+      const double chi = base.chi2 - dchi;
       const double cost = chi + pl_.constants.price * skips;
       cb.chi2[combination] = chi;
       cb.cost[combination] = cost;
@@ -748,7 +758,7 @@ namespace smartpixels::brgbl {
     res.projection = p.track;
     res.info.keptCombination = cb.best;
     res.info.skipsByChoice = cb.skipsByChoice;
-    if (p.invalidSetAvoided || cb.invalidSetAvoided)
+    if (p.invalidSetAvoided || cb.best < 0)
       res.info.status |= brgblstatus::kInvalidSetAvoided;
     if (cb.uncovered)
       res.info.status |= brgblstatus::kUncoveredSurface;
@@ -832,10 +842,8 @@ namespace smartpixels::brgbl {
         si.postV = q.dz + D.row(1).dot(bestD);
       }
     }
-    for (int s = 0; s < kNSurf; ++s)
-      if (res.surfaces[s].flags & brgblflag::kCrossed)
-        res.info.crossedPattern |= 1 << s;
-    auto madeOnTheFly = [](const Fit& f) { return f.set && !f.set->number; };
+    res.info.crossedPattern = crossedPattern(w1, w5);
+    auto madeOnTheFly = [](const Fit& f) { return f.set && !f.set->number && !f.set->fromTraining; };
     if (madeOnTheFly(p.step1) || std::any_of(cb.bases.begin(), cb.bases.end(), madeOnTheFly))
       res.info.status |= brgblstatus::kSetMadeOnTheFly;
 

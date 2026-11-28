@@ -224,13 +224,13 @@ namespace smartpixels::brgbl {
   };
 
   struct Combinations {
-    std::vector<int> outerPair, innerPair, crossedInnerPair, bestRemoved;
+    std::vector<int> outerPair, innerPair, completeInnerPair, bestRemoved;
     std::array<Fit, 4> bases;
     std::array<std::vector<Point>, 4> basePoints;
     std::array<double, kNCombinations> chi2{}, cost{};
     std::array<int, kNCombinations> skips{};
     int best = -1, bestBase = -1, skipsByChoice = 0;
-    bool invalidSetAvoided = false, uncovered = false, pairShiftUnavailable = false;
+    bool uncovered = false, pairShiftUnavailable = false;
     double bestChi2 = 0;
     Vec5 correction = Vec5::Zero();
     std::array<int, 2> outerOption{}, innerOption{};
