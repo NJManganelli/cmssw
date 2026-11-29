@@ -105,6 +105,12 @@ if quant:
     for q in ("Truncfloat", "Trunc4744", "Trunc4444"):
         b = quant["brgbl"].get(f"l1tSmartPixelsBRGBLTrackProducerAAAA{q}")
         check(b is not None and any(q.lower() in v for v in b["inputs"]), f"the {q} set reads its rec hits")
+quanttest = driver("quanttest", BASE + ["@SPQuantTrackSetsSlim", "@SPBRGBL"],
+                   NP + "smartPixelsNanoParams(process, quantCollections=['prompt'], quantTestOutputs=True, "
+                   + ABSENT + ", brgbl={'testPayloads': True})")
+if quanttest:
+    check("testOutputs = cms.bool(True)" in quanttest["dumps"].get("spixSmartPixelsOutputs", ""),
+          "the emulator's test tables stay on when the BR-GBL trunc sets also use the emulator")
 driver("badquant", BASE + ["@SPBRGBL"], NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc9999']})",
        expect_fail="unknown quantization scenario")
 driver("badangle", BASE + ["@SPBRGBL"], NP + "smartPixelsNanoParams(process, brgbl={'angleScenario': 'alpha'})",

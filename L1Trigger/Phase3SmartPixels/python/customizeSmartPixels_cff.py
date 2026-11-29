@@ -350,7 +350,8 @@ def quantScenarioSuffix(scenario):
 
 def ensureSmartPixelsOutputs(process, testOutputs=False):
   """The SmartPixels output emulator (one instance for every detector scenario), reading spixSmartPixelsRecHits,
-  which must have angleSource 'emu'; idempotent."""
+  which must have angleSource 'emu'; idempotent. testOutputs switches its TEST-ONLY tables on; a later call without
+  it (another consumer of the emulator) leaves them on."""
   if not hasattr(process, "spixSmartPixelsRecHits"):
     raise RuntimeError("the quantization scenarios need spixSmartPixelsRecHits (a seedless refit variant)")
   source = process.spixSmartPixelsRecHits.angleSource.value()
@@ -366,8 +367,10 @@ def ensureSmartPixelsOutputs(process, testOutputs=False):
     process.spixSmartPixelsOutputsTask = cms.Task(getattr(process, QUANT_EMULATOR_LABEL))
     if hasattr(process, "l1tPh2NanoTask"):
       process.l1tPh2NanoTask.add(process.spixSmartPixelsOutputsTask)
-  getattr(process, QUANT_EMULATOR_LABEL).testOutputs = cms.bool(bool(testOutputs))
-  return getattr(process, QUANT_EMULATOR_LABEL)
+  emulator = getattr(process, QUANT_EMULATOR_LABEL)
+  if testOutputs:
+    emulator.testOutputs = True
+  return emulator
 
 
 def _copyParameters(dst, src):
