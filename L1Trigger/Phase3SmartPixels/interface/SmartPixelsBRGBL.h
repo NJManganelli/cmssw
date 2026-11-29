@@ -48,7 +48,6 @@ namespace smartpixels::brgbl {
     kOTHitBit0,
     kNOTInputs = kOTHitBit0 + 7
   };
-  constexpr std::array<int, kNPar> kOTVariance{{kOTVarD0, kOTVarZ0, kOTVarRInv, kOTVarPhi, kOTVarTanL}};
 
   class OTWindowTable {
   public:
@@ -99,7 +98,11 @@ namespace smartpixels::brgbl {
     std::array<std::array<double, 2>, 4> crossingR{};
     double discRMin = 3.0, discRMax = 16.5;
     std::array<int, kNSurf> keepNearest{}, readWidth{}, innerSlots{};
-    double scoreThreshold = 0.1, pairThreshold = 0.3, price = 50, outerCheck = 100, dctClip = 50;
+    double scoreThreshold = 0.1, pairThreshold = 0.3, outerCheck = 100, dctClip = 50;
+    int64_t priceWord = 0;
+    IntegerFormat integer;
+    MoveFormat move;
+    std::array<double, kNPar> outputRange{}, varianceUnit{};
   };
 
   class Payload {
@@ -112,7 +115,8 @@ namespace smartpixels::brgbl {
     std::array<std::unique_ptr<Forest>, kNSurf> rankers;
     std::unique_ptr<Forest> pairRanker;
     std::unique_ptr<Model> model;
-    std::unique_ptr<CoefTable> finalTable, step1Table;
+    std::unique_ptr<FinalTable> finalTable;
+    std::unique_ptr<Step1Table> step1Table;
     std::string manifestPath, manifestMd5;
   };
 
@@ -161,7 +165,7 @@ namespace smartpixels::brgbl {
   struct Window {
     bool crossed = false;
     int count = 0;
-    bool readExceeded = false;
+    bool readExceeded = false, notReached = false;
     std::vector<Candidate> slots;
   };
   using Windows = std::array<Window, kNSurf>;
@@ -192,18 +196,16 @@ namespace smartpixels::brgbl {
     int pairType = -1;
     float pairScore = -999.f;
     std::array<Kept, kNSurf> kept;
+    std::array<bool, kNSurf> notReached{};
   };
 
-  // A crossed surface without a cluster enters the complete pattern's set with zero differences (a forced skip).
   struct Point {
     int surface;
     double u, dz, r, z;
-    bool missing = false;
   };
 
   struct Fit {
-    std::shared_ptr<const CoefSet> set;
-    SetKey key;
+    const Step1Set* set = nullptr;
     int m = 0;
     Vec5 mirror = Vec5::Ones();
     Eigen::VectorXd z;
@@ -217,23 +219,26 @@ namespace smartpixels::brgbl {
     int nOuter = 0, nProjection = 0;
     double chi2Step1 = -1, chi2 = -1;
     std::array<double, 2> removalChi2{{-1, -1}};
-    bool checkFired = false, invalidSetAvoided = false;
+    bool checkFired = false, invalidSetAvoided = false, firstSurfaceOnly = false;
     int checkedSurface = -1;
     Vec5 correction = Vec5::Zero();
     Params track{};
   };
 
-  struct Combinations {
-    std::vector<int> outerPair, innerPair, completeInnerPair, bestRemoved;
-    std::array<Fit, 4> bases;
-    std::array<std::vector<Point>, 4> basePoints;
-    std::array<double, kNCombinations> chi2{}, cost{};
+  // Stage 7: the four surfaces, the entry the address table sends them to, and the 27 combinations in integers.
+  struct FinalFit {
+    std::vector<int> outerPair, innerPair;
+    int chosenPattern = 0, fitSurfaces = 0;
+    FinalTable::Address address;
+    int entry = -1;
+    std::array<int64_t, kNCombinations> chi2{}, cost{};
     std::array<int, kNCombinations> skips{};
-    int best = -1, bestBase = -1, skipsByChoice = 0;
-    bool uncovered = false, pairShiftUnavailable = false;
-    double bestChi2 = 0;
+    std::array<bool, kNCombinations> atMaximumCost{};
+    int best = -1, skipsByChoice = 0;
     Vec5 correction = Vec5::Zero();
     std::array<int, 2> outerOption{}, innerOption{};
+    std::array<bool, kNSurf> moved{};
+    bool moveSaturated = false;
   };
 
   struct TrackResult {
@@ -242,7 +247,6 @@ namespace smartpixels::brgbl {
     bool fitPerformed = false;
     BRGBLTrackInfo info;
     std::array<BRGBLSurfaceInfo, kNSurf> surfaces;
-    Mat5 covariance = Mat5::Zero();
   };
 
   // The chi2 decrease and the parameter change when the coordinates `rows` leave a fit with correction K x,
@@ -253,8 +257,9 @@ namespace smartpixels::brgbl {
                          const std::vector<int>& rows,
                          double& dchi2,
                          Vec5& dd);
-  // What the removal of the coordinates `rows` adds to the set's covariance: K_R (P_RR)^-1 K_R^T.
-  Mat5 removedCovariance(const Eigen::MatrixXd& K, const Eigen::MatrixXd& P, const std::vector<int>& rows);
+
+  // The OT helix reaches a cluster at (r, z) on the surface: the differences of the fit are defined there.
+  bool reaches(int surface, double r, double z, const Params& ot);
 
   class Chain {
   public:
@@ -264,22 +269,21 @@ namespace smartpixels::brgbl {
 
     Windows otWindows(const OTTrack& t, const ClusterStore& store) const;
     OuterStage rankOuter(const OTTrack& t, const Windows& w) const;
-    Projection project(const OTTrack& t, const OuterStage& outer, MadeSets& made) const;
+    Projection project(const OTTrack& t, const OuterStage& outer) const;
     Windows innerWindows(const OTTrack& t, const Projection& p, const ClusterStore& store) const;
     Rankings rankInner(const OTTrack& t, const Projection& p, const Windows& w) const;
-    Combinations combine(
-        const OTTrack& t, int crossed, const OuterStage& outer, const Rankings& inner, MadeSets& made) const;
+    FinalFit finalFit(const OTTrack& t, const OuterStage& outer, const Rankings& inner) const;
     TrackResult result(const OTTrack& t,
                        const Windows& w1,
                        const OuterStage& outer,
                        const Projection& p,
                        const Windows& w5,
                        const Rankings& inner,
-                       const Combinations& c) const;
+                       const FinalFit& f) const;
 
     std::optional<double> crossing(int surface, const Params& p) const;
     static int crossedPattern(const Windows& w1, const Windows& w5);
-    Fit fit(const OTTrack& t, const std::vector<Point>& pts, const CoefTable& table, MadeSets& made) const;
+    Fit step1Fit(const OTTrack& t, const std::vector<Point>& pts) const;
 
   private:
     Window fetch(int surface,
@@ -295,9 +299,8 @@ namespace smartpixels::brgbl {
                  size_t keep) const;
     void rankPairs(const OTTrack& t, const Windows& w, OuterStage& out) const;
     const Candidate* innerTop(const Ranking& r) const;
-    const Candidate* clusterOf(int s, int option, const OuterStage& outer, const Rankings& inner) const;
-    static int innerOption(int s, const std::vector<int>& innerPair, const std::array<int, 2>& options);
-    SetKey key(const OTTrack& t, const std::vector<Point>& pts) const;
+    const Candidate* top(int s, const OuterStage& outer, const Rankings& inner) const;
+    int ladderBit(int s, double r) const { return r > pl_.constants.ladderSplit[s] ? 1 << s : 0; }
     static void appendNext(std::vector<float>& x, const Candidate& c, const Windows& w, int next);
 
     const Payload& pl_;

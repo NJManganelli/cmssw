@@ -34,10 +34,9 @@ namespace {
     auto p = std::make_unique<const bg::Payload>(manifest);
     const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
     edm::LogInfo("SmartPixelsBRGBL") << "payload " << p->manifestPath << " (manifest md5 " << p->manifestMd5
-                                     << "): " << p->finalTable->numbered() << " numbered final sets and "
-                                     << p->finalTable->size() - p->finalTable->numbered()
-                                     << " training sets outside the list, " << p->step1Table->size()
-                                     << " step-1 sets, built in " << seconds.count() << " s";
+                                     << "): " << p->finalTable->size() << " final-fit entries, "
+                                     << p->step1Table->size() << " step-1 keys (" << p->step1Table->invalid()
+                                     << " invalid), built in " << seconds.count() << " s";
     return p;
   }
 }  // namespace
@@ -62,7 +61,7 @@ private:
   const edm::EDPutTokenT<L1TrackCollection> tracksPut_;
   const edm::EDPutTokenT<std::vector<TTTrackRef>> otPut_;
   const edm::EDPutTokenT<smartpixels::BRGBLSidecar> sidecarPut_;
-  mutable std::atomic<unsigned long long> tracks_{0}, madeTracks_{0};
+  mutable std::atomic<unsigned long long> tracks_{0}, notReached_{0}, maximumCost_{0};
 };
 
 L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::ParameterSet& cfg)
@@ -78,15 +77,7 @@ L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::Para
       chain_(*payload_, cfg.getParameter<bool>("readWidths")),
       tracksPut_(produces<L1TrackCollection>("Level1TTTracks")),
       otPut_(produces<std::vector<TTTrackRef>>("Level1TTTracks")),
-      sidecarPut_(produces<smartpixels::BRGBLSidecar>()) {
-  for (const auto& [name, table] : {std::make_pair("final", payload_->finalTable.get()),
-                                    std::make_pair("step-1", payload_->step1Table.get())}) {
-    edm::LogInfo log("SmartPixelsBRGBL");
-    log << table->invalidKeys().size() << " invalid " << name << " sets (eta bin, code, pT bin, pattern):";
-    for (const auto& k : table->invalidKeys())
-      log << " (" << k.etaBin << ", " << k.code() << ", " << k.ptBin << ", " << k.pattern << ")";
-  }
-}
+      sidecarPut_(produces<smartpixels::BRGBLSidecar>()) {}
 
 void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {
   const auto tracksHandle = iEvent.getHandle(tracksToken_);
@@ -99,8 +90,8 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
   // not send keeps its index unused.
   const auto order = smartpixels::clusterTableOrder(recHits, topo, maxLayer_, maxDisk_);
   if (order.size() != recHits.size())
-    throw cms::Exception("Configuration") << recHits.size() - order.size()
-                                             << " rec-hit modules lie outside the cluster table's scope";
+    throw cms::Exception("Configuration")
+        << recHits.size() - order.size() << " rec-hit modules lie outside the cluster table's scope";
   bg::ClusterStore store;
   int index = 0;
   for (const auto& [dsv, surf] : order) {
@@ -112,9 +103,8 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
         continue;
       const auto gc = smartpixels::toGlobalCylindrical(pdu->toGlobal(rh.localPosition()));
       const auto gd = smartpixels::toGlobalDirection(*pdu, rh.cotAlpha(), rh.cotBeta(), rh.sigAlpha(), rh.sigBeta());
-      store.add(s,
-                gc.z,
-                bg::Cluster{gc.r, gc.phi, gc.z, gd.valid ? gd.dirPhi : -999., gd.valid ? gd.dirCotTheta : -999., i});
+      store.add(
+          s, gc.z, bg::Cluster{gc.r, gc.phi, gc.z, gd.valid ? gd.dirPhi : -999., gd.valid ? gd.dirCotTheta : -999., i});
     }
   }
   store.finalize();
@@ -130,22 +120,18 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
   for (size_t it = 0; it < ot.size(); ++it) {
     const L1Track& trk = ot[it];
     if (trk.nFitPars() != expectedOTFitParameters_)
-      throw cms::Exception("Configuration") << "OT track with " << trk.nFitPars() << " fit parameters; "
-                                               << expectedOTFitParameters_ << " expected";
+      throw cms::Exception("Configuration")
+          << "OT track with " << trk.nFitPars() << " fit parameters; " << expectedOTFitParameters_ << " expected";
     const bg::OTTrack t = bg::otTrack(trk);
     const bg::TrackResult res = chain_.run(t, store);
 
     L1Track::CovMat outCov;
-    if (res.fitPerformed) {
-      for (int a = 0; a < bg::kNPar; ++a)
-        for (int b = a; b < bg::kNPar; ++b)
-          outCov(a, b) = res.covariance(bg::kTTTrackOrder[a], bg::kTTTrackOrder[b]);
-    } else
-      outCov = trk.helixCovMat();
+    for (int a = 0; a < bg::kNPar; ++a)
+      outCov(a, a) = res.info.variance[bg::kTTTrackOrder[a]];
     out.push_back(bg::withParameters(trk, res.fit, bField, outCov));
     refs.emplace_back(tracksHandle, it);
-    if (res.info.status & smartpixels::brgblstatus::kSetMadeOnTheFly)
-      ++madeTracks_;
+    notReached_ += (res.info.status & smartpixels::brgblstatus::kClusterNotReached) != 0;
+    maximumCost_ += (res.info.status & smartpixels::brgblstatus::kMaximumCost) != 0;
     sidecar.trackInfo.push_back(res.info);
     sidecar.surfaceInfo.insert(sidecar.surfaceInfo.end(), res.surfaces.begin(), res.surfaces.end());
   }
@@ -156,20 +142,17 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
 }
 
 void L1SmartPixelsBRGBLTrackProducer::endJob() {
-  if (const auto made = madeTracks_.load())
-    edm::LogWarning("SmartPixelsBRGBL") << made << " of " << tracks_.load()
-                                        << " tracks used a coefficient set made on the fly for a key outside the "
-                                           "payload's list of complete patterns";
-  else
-    edm::LogInfo("SmartPixelsBRGBL") << "no track used a coefficient set made on the fly ("
-                                     << tracks_.load() << " tracks)";
+  edm::LogInfo("SmartPixelsBRGBL") << tracks_.load() << " tracks; " << notReached_.load()
+                                   << " with a cluster the OT helix does not reach, " << maximumCost_.load()
+                                   << " whose kept combination is at the maximum cost";
 }
 
 void L1SmartPixelsBRGBLTrackProducer::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks"));
   desc.add<edm::InputTag>("recHits", edm::InputTag("spixSmartPixelsRecHits"));
-  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json")
+  desc.add<std::string>("payloadManifest",
+                        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json")
       ->setComment("plain path or FileInPath of the payload manifest");
   desc.add<bool>("readWidths", true)->setComment("the board's read widths on the outer surfaces");
   desc.add<int>("expectedOTFitParameters", 5);

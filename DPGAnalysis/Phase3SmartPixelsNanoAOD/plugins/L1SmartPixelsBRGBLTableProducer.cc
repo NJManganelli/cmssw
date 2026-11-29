@@ -73,12 +73,13 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
     throw cms::Exception("SmartPixelsSyncBroken") << trackTable_ << ": the tracks and the sidecar disagree";
 
   auto trk = std::make_unique<nanoaod::FlatTable>(n, trackTable_, false, true);
-  std::vector<int32_t> otIdx, setNumber;
-  std::vector<uint16_t> status, setCode;
-  std::vector<uint8_t> nOuter1, nOuterProj, nCoord, attached, crossed, etaBin, ptBin, skips;
-  std::vector<int16_t> z0Class, kept, pairType;
+  std::vector<int32_t> otIdx;
+  std::vector<int16_t> entryNumber, kept, pairType, entryZ0Class, addressRule;
+  std::vector<uint16_t> status;
+  std::vector<uint8_t> nOuter1, nOuterProj, nCoord, attached, fitPattern, fitLadder, crossed, entryPattern, etaBin,
+      ptBin, entryLadder, skips;
   std::vector<float> chi2Step1, chi2Proj, chi2, pairScore;
-  std::vector<std::vector<float>> step(5), cov(5), radii(bg::kNRadii);
+  std::vector<std::vector<float>> step(5), var(5), radii(bg::kNRadii);
   for (size_t i = 0; i < n; ++i) {
     const auto& t = sc.trackInfo[i];
     otIdx.push_back(ot[i].key());
@@ -90,49 +91,64 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
     chi2.push_back(t.chi2);
     nCoord.push_back(t.nCoordinates);
     attached.push_back(t.attachedPattern);
+    fitPattern.push_back(t.fitPattern);
+    fitLadder.push_back(t.fitLadder);
     crossed.push_back(t.crossedPattern);
-    z0Class.push_back(t.z0Class);
-    etaBin.push_back(t.setEtaBin);
-    ptBin.push_back(t.setPtBin);
-    setCode.push_back(t.setCode);
-    setNumber.push_back(t.setNumber);
+    entryNumber.push_back(t.entryNumber);
+    entryPattern.push_back(t.entryPattern);
+    etaBin.push_back(t.entryEtaBin);
+    ptBin.push_back(t.entryPtBin);
+    entryZ0Class.push_back(t.entryZ0Class);
+    entryLadder.push_back(t.entryLadder);
+    addressRule.push_back(t.addressRule);
     kept.push_back(t.keptCombination);
     skips.push_back(t.skipsByChoice);
     pairType.push_back(t.pairType);
     pairScore.push_back(t.pairScore);
     for (int k = 0; k < 5; ++k) {
       step[k].push_back(t.stepCorrection[k]);
-      cov[k].push_back(t.setCovDiagonal[k]);
+      var[k].push_back(t.variance[k]);
     }
     for (int k = 0; k < bg::kNRadii; ++k)
       radii[k].push_back(t.radii[k]);
   }
   trk->addColumn<int32_t>("l1TrackIdx", otIdx, "index of the OT track in L1TTrack");
-  trk->addColumn<uint16_t>("status", status,
-                           "bits: 0 fit performed, 1 outer check fired, 2 a coefficient set made on the fly, 3 a "
-                           "window over its slots, 4 a read width exceeded, 5 no step-1 fit or no combination (an "
-                           "invalid set, or no surface crossed), 6 a crossed inner surface without a cluster beyond the "
-                           "inner pair, 7 a skip unavailable because it would shift the inner pair");
+  trk->addColumn<uint16_t>("status",
+                           status,
+                           "bits: 0 fit performed, 1 outer check fired, 2 step 1 on its first surface alone, 3 a "
+                           "window over its slots, 4 a read width exceeded, 5 no step-1 fit or no combination, 6 kept "
+                           "combination at the maximum cost, 7 a fitted parameter at the output range, 8 a word of "
+                           "the other-ladder move saturated, 9 a cluster the OT helix does not reach");
   trk->addColumn<uint8_t>("nOuterStep1", nOuter1, "outer clusters in the step-1 fit");
   trk->addColumn<uint8_t>("nOuterProjection", nOuterProj, "outer clusters in the projection after the outer check");
   trk->addColumn<float>("chi2Step1", chi2Step1, "step-1 chi2 (-1 without outer clusters)");
   trk->addColumn<float>("chi2Projection", chi2Proj, "chi2 of the projection (-1 without outer clusters)");
-  trk->addColumn<float>("chi2", chi2, "chi2 of the kept combination (-999 without a fit)");
+  trk->addColumn<float>("chi2", chi2, "chi2 word of the kept combination (-999 without a combination)");
   trk->addColumn<uint8_t>("nCoordinates", nCoord, "fitted coordinates (2 per cluster)");
-  trk->addColumn<uint8_t>("attachedPattern", attached, "bits IL1-IL4, ID1-ID4: cluster used");
+  trk->addColumn<uint8_t>("attachedPattern", attached, "bits IL1-IL4, ID1-ID4: cluster attached, in the fit or not");
+  trk->addColumn<uint8_t>("fitPattern", fitPattern, "bits IL1-IL4, ID1-ID4: cluster in the fit");
+  trk->addColumn<uint8_t>("fitLadder", fitLadder, "bits IL1-IL4: fitted cluster on the outer ladder");
   trk->addColumn<uint8_t>("crossedPattern", crossed, "bits IL1-IL4, ID1-ID4: surface crossed");
-  trk->addColumn<int16_t>("z0Class", z0Class, "z0 class of the complete pattern's set (-1 none)");
-  trk->addColumn<uint8_t>("setEtaBin", etaBin, "|eta| bin of 0.1 of the complete pattern's set");
-  trk->addColumn<uint8_t>("setPtBin", ptBin, "pT bin of the complete pattern's set");
-  trk->addColumn<uint16_t>("setCode", setCode, "ladder bits + 16 x (z0 class + 1) of the complete pattern's set");
-  trk->addColumn<int32_t>("setNumber", setNumber, "complete pattern's set: position in the payload's list (-1 none or unnumbered)");
+  trk->addColumn<int16_t>("entryNumber", entryNumber, "final-fit entry read (-1 none)");
+  trk->addColumn<uint8_t>("entryPattern", entryPattern, "surfaces of the entry read");
+  trk->addColumn<uint8_t>("entryEtaBin", etaBin, "|eta| bin of 0.1 of the entry read");
+  trk->addColumn<uint8_t>("entryPtBin", ptBin, "pT bin of the entry read");
+  trk->addColumn<int16_t>("entryZ0Class", entryZ0Class, "z0 class of the entry read (-1 none)");
+  trk->addColumn<uint8_t>("entryLadder", entryLadder, "ladder bits of the entry read");
+  trk->addColumn<int16_t>(
+      "addressRule",
+      addressRule,
+      "address-table rule: 0 own pattern, 1 a containing one, 2 of a neighbouring place, 3 the most "
+      "surfaces shared (-1 none)");
   trk->addColumn<int16_t>("keptCombination", kept, "kept combination, 0-26 (-1 none available)");
   trk->addColumn<uint8_t>("skipsByChoice", skips, "surfaces left empty by the price rule");
   trk->addColumn<int16_t>("pairType", pairType, "first crossed outer surface: 0 barrel, 1 disc, -1 none");
   trk->addColumn<float>("pairScore", pairScore, "best disc pair score (-999 none)");
   for (int k = 0; k < 5; ++k) {
     trk->addColumn<float>(std::string("stepCorrection_") + kParName[k], step[k], "projection minus OT track");
-    trk->addColumn<float>(std::string("setVar_") + kParName[k], cov[k], "model variance of the fit");
+    trk->addColumn<float>(std::string("variance_") + kParName[k],
+                          var[k],
+                          "variance of the stored fit used, or the prior's without a fitted cluster");
   }
   for (int k = 0; k < bg::kNRadii; ++k)
     trk->addColumn<float>("radius" + std::to_string(k), radii[k], "crossed surfaces of the fit, inward first (-999)");
@@ -165,14 +181,18 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
       for (size_t f = 0; f < cd.size(); ++f)
         codes[f].push_back(cd[f]);
     }
-    trk->addColumn<uint8_t>("mvaValid", valid, "bits: 0 six-output network, 1 corrections, 2 word");
+    trk->addColumn<uint8_t>(
+        "mvaValid",
+        valid,
+        "bits: 0 six-output network, 1 corrections, 2 word, 3 clean logit from the passthrough tree");
     trk->addColumn<uint8_t>("mvaWindow", window, "0 prompt, 1 displaced (|fit d0| beyond the payload's window)");
-    trk->addColumn<float>("mvaClean", clean, "clean-track logit");
+    trk->addColumn<float>("mvaClean", clean, "clean-track logit (the passthrough tree without a fitted cluster)");
     for (int k = 0; k < bg::kNPar; ++k)
       trk->addColumn<float>(std::string("mvaLogSigma_") + kParName[k], logSig[k], "predicted log width");
     const char* thr[3] = {"0p01", "0p1", "first"};
     for (int k = 0; k < 3; ++k)
-      trk->addColumn<float>(std::string("mvaStart_") + thr[k], start[k],
+      trk->addColumn<float>(std::string("mvaStart_") + thr[k],
+                            start[k],
                             "logit of a production radius beyond 0.01 cm, 0.1 cm or the first crossing");
     for (int k = 0; k < 5; ++k) {
       trk->addColumn<float>(std::string("mvaCorrection_") + kParName[k], dcorr[k], "correction added to the fit");
@@ -219,24 +239,26 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   auto surf = std::make_unique<nanoaod::FlatTable>(sTrack.size(), surfaceTable_, false, false);
   surf->addColumn<int32_t>("trackIdx", sTrack, "index of the track in " + trackTable_);
   surf->addColumn<uint8_t>("surface", sSurface, "0-7: IL1-IL4, ID1-ID4");
-  surf->addColumn<uint8_t>("flags", sFlags,
-                           "bits: 0 crossed, 1 used, 2 left empty by the price rule, 3 window over its slots, 4 read "
-                           "width exceeded");
+  surf->addColumn<uint8_t>("flags",
+                           sFlags,
+                           "bits: 0 crossed, 1 cluster attached, 2 left empty by the price rule, 3 window over its "
+                           "slots, 4 read width exceeded, 5 in the fit, 6 second candidate moved to the entry's ladder "
+                           "radius, 7 a cluster the OT helix does not reach");
   surf->addColumn<uint8_t>("choice", sChoice, "0 none, 1 top, 2 second");
   surf->addColumn<uint16_t>("windowCount", sWin, "clusters in the window");
-  surf->addColumn<int32_t>("clusterIdx", sCluster, "index of the kept cluster in " + clusterTable_ + " (-1 none)");
+  surf->addColumn<int32_t>("clusterIdx", sCluster, "index of the attached cluster in " + clusterTable_ + " (-1 none)");
   surf->addColumn<float>("scoreTop", sTop, "top score (a pair-chosen disc member: 1; -999 none)");
   surf->addColumn<float>("scoreSecond", sSecond, "second score (-999 none)");
-  surf->addColumn<float>("u", su, "kept cluster: r dphi against the OT helix [cm]");
-  surf->addColumn<float>("v", sv, "kept cluster: z difference at its radius against the OT helix [cm]");
-  surf->addColumn<float>("r", sr, "kept cluster radius [cm]");
-  surf->addColumn<float>("z", sz, "kept cluster z [cm]");
-  surf->addColumn<float>("dCotTheta", sdct, "kept cluster direction cot(theta) minus the fit's tanL");
-  surf->addColumn<float>("dPhi", sdph, "kept cluster direction azimuth minus the fit's at its radius");
+  surf->addColumn<float>("u", su, "attached cluster: r dphi against the OT helix [cm]");
+  surf->addColumn<float>("v", sv, "attached cluster: z difference at its radius against the OT helix [cm]");
+  surf->addColumn<float>("r", sr, "attached cluster radius [cm]");
+  surf->addColumn<float>("z", sz, "attached cluster z [cm]");
+  surf->addColumn<float>("dCotTheta", sdct, "attached cluster direction cot(theta) minus the fit's tanL");
+  surf->addColumn<float>("dPhi", sdph, "attached cluster direction azimuth minus the fit's at its radius");
   surf->addColumn<float>("postU", spu, "linearized post-fit residual u [cm]");
   surf->addColumn<float>("postV", spv, "linearized post-fit residual v [cm]");
-  surf->addColumn<float>("cxxU", scu, "complete pattern's set: Cov(x, x) diagonal, u [cm^2]");
-  surf->addColumn<float>("cxxV", scv, "complete pattern's set: Cov(x, x) diagonal, v [cm^2]");
+  surf->addColumn<float>("cxxU", scu, "Cov(x, x) diagonal, u [cm^2]: the entry's, or sigma^2 outside the fit");
+  surf->addColumn<float>("cxxV", scv, "Cov(x, x) diagonal, v [cm^2]: the entry's, or sigma^2 outside the fit");
   surf->setDoc("BR-GBL per surface of each track, 8 entries per track");
 
   auto link = std::make_unique<nanoaod::FlatTable>(lTrack.size(), linkTable_, false, false);

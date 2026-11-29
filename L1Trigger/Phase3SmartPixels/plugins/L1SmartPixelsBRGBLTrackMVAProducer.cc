@@ -57,29 +57,11 @@ namespace {
     kWSkipsByChoice,
     kNWordValues
   };
-  const std::array<std::string, kNWordValues> kWordValueName{{"valid",
-                                                              "rInv",
-                                                              "phi0",
-                                                              "tanL",
-                                                              "z0",
-                                                              "d0",
-                                                              "clean",
-                                                              "logsig_d0",
-                                                              "logsig_z0",
-                                                              "logsig_tanL",
-                                                              "logsig_rInv",
-                                                              "logsig_phi0",
-                                                              "start_0p01",
-                                                              "start_0p1",
-                                                              "start_first",
-                                                              "pattern",
-                                                              "otChi2RPhi",
-                                                              "otChi2RZ",
-                                                              "otBendChi2",
-                                                              "otHitPattern",
-                                                              "fitChi2",
-                                                              "crossed",
-                                                              "skipsByChoice"}};
+  const std::array<std::string, kNWordValues> kWordValueName{
+      {"valid",      "rInv",         "phi0",        "tanL",        "z0",           "d0",
+       "clean",      "logsig_d0",    "logsig_z0",   "logsig_tanL", "logsig_rInv",  "logsig_phi0",
+       "start_0p01", "start_0p1",    "start_first", "pattern",     "otChi2RPhi",   "otChi2RZ",
+       "otBendChi2", "otHitPattern", "fitChi2",     "crossed",     "skipsByChoice"}};
 
   std::vector<int> wordValues(const bg::mva::Word& word) {
     std::vector<int> out;
@@ -148,13 +130,15 @@ L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm
   if (sets > mvas_->word.outOfRangeCode())
     edm::LogWarning("SmartPixelsBRGBLTrackMVA")
         << sets - mvas_->word.outOfRangeCode() << " of the payload's " << sets
-        << " numbered sets are out of range of the " << cfg.getParameter<int>("setNumberBits")
+        << " final-fit entries are out of range of the " << cfg.getParameter<int>("setNumberBits")
         << "-bit set number; their tracks get the out-of-range code";
   if (manifest.contains("mva_label"))
     edm::LogInfo("SmartPixelsBRGBLTrackMVA") << manifest.at("mva_label").get<std::string>();
 }
 
-void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {
+void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID,
+                                                 edm::Event& iEvent,
+                                                 const edm::EventSetup& iSetup) const {
   const double bField = iSetup.getData(fieldToken_).inTesla(GlobalPoint(0, 0, 0)).z();
   if (mvas_) {
     const double k = CLHEP::c_light * (CLHEP::second / CLHEP::meter) / 1e11 * std::abs(bField);
@@ -186,7 +170,8 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
     const auto r = mvas_->mvas.evaluate(t);
 
     auto& m = out[i];
-    m.valid = smartpixels::brgblmva::kSix | (r.hasCorrections ? smartpixels::brgblmva::kCorrections : 0);
+    m.valid = smartpixels::brgblmva::kSix | (r.hasCorrections ? smartpixels::brgblmva::kCorrections : 0) |
+              (r.passthrough ? smartpixels::brgblmva::kPassthroughTree : 0);
     m.window = r.window;
     m.clean = r.clean;
     for (int k = 0; k < bg::kNPar; ++k) {
@@ -227,7 +212,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID, edm::Event& iEve
     v[kWFitChi2] = fitted && info.nCoordinates > 0 ? info.chi2 / info.nCoordinates : 0.;
     v[kWCrossed] = info.crossedPattern;
     v[kWSkipsByChoice] = info.skipsByChoice;
-    const int64_t setCode = fitted ? mvas_->word.setNumberCode(info.setNumber) : mvas_->word.noSetCode();
+    const int64_t setCode = fitted ? mvas_->word.setNumberCode(info.entryNumber) : mvas_->word.noSetCode();
     if (setCode == mvas_->word.outOfRangeCode())
       ++outOfRange_;
     std::vector<int64_t> codes(mvas_->wordValue.size(), 0);
@@ -256,11 +241,13 @@ void L1SmartPixelsBRGBLTrackMVAProducer::fillDescriptions(edm::ConfigurationDesc
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tSmartPixelsBRGBLTrackProducer", "Level1TTTracks"))
       ->setComment("the BR-GBL tracks; their OT-track references and sidecar come from the same module");
-  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json");
+  desc.add<std::string>("payloadManifest",
+                        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
   desc.add<int>("setNumberBits", 16)
       ->setComment("width of the set number; all ones: no set, all ones - 1: out of range");
-  desc.add<bool>("corrections", true)->setComment("the correction network; without it the corrected tracks are the fit");
+  desc.add<bool>("corrections", true)
+      ->setComment("the correction network; without it the corrected tracks are the fit");
   desc.add<bool>("mvaAbsent", false)->setComment("no model for this track set: empty MVA records");
   descriptions.add("l1tSmartPixelsBRGBLTrackMVAProducer", desc);
 }
