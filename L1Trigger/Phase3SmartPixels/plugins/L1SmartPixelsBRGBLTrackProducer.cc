@@ -61,7 +61,7 @@ private:
   const edm::EDPutTokenT<L1TrackCollection> tracksPut_;
   const edm::EDPutTokenT<std::vector<TTTrackRef>> otPut_;
   const edm::EDPutTokenT<smartpixels::BRGBLSidecar> sidecarPut_;
-  mutable std::atomic<unsigned long long> tracks_{0}, notReached_{0}, maximumCost_{0};
+  mutable std::atomic<unsigned long long> tracks_{0}, notReached_{0}, maximumCost_{0}, nonFinite_{0};
 };
 
 L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::ParameterSet& cfg)
@@ -103,8 +103,14 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
         continue;
       const auto gc = smartpixels::toGlobalCylindrical(pdu->toGlobal(rh.localPosition()));
       const auto gd = smartpixels::toGlobalDirection(*pdu, rh.cotAlpha(), rh.cotBeta(), rh.sigAlpha(), rh.sigBeta());
-      store.add(
-          s, gc.z, bg::Cluster{gc.r, gc.phi, gc.z, gd.valid ? gd.dirPhi : -999., gd.valid ? gd.dirCotTheta : -999., i});
+      store.add(s,
+                gc.z,
+                bg::Cluster{gc.r,
+                            gc.phi,
+                            gc.z,
+                            gd.valid ? gd.dirPhi : bg::kNoDirection,
+                            gd.valid ? gd.dirCotTheta : bg::kNoDirection,
+                            i});
     }
   }
   store.finalize();
@@ -125,10 +131,15 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
     const bg::OTTrack t = bg::otTrack(trk);
     const bg::TrackResult res = chain_.run(t, store);
 
-    L1Track::CovMat outCov;
-    for (int a = 0; a < bg::kNPar; ++a)
-      outCov(a, a) = res.info.variance[bg::kTTTrackOrder[a]];
-    out.push_back(bg::withParameters(trk, res.fit, bField, outCov));
+    if (t.finite) {
+      L1Track::CovMat outCov;
+      for (int a = 0; a < bg::kNPar; ++a)
+        outCov(a, a) = res.info.variance[bg::kTTTrackOrder[a]];
+      out.push_back(bg::withParameters(trk, res.fit, bField, outCov));
+    } else {
+      out.push_back(trk);
+      ++nonFinite_;
+    }
     refs.emplace_back(tracksHandle, it);
     notReached_ += (res.info.status & smartpixels::brgblstatus::kClusterNotReached) != 0;
     maximumCost_ += (res.info.status & smartpixels::brgblstatus::kMaximumCost) != 0;
@@ -144,7 +155,8 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
 void L1SmartPixelsBRGBLTrackProducer::endJob() {
   edm::LogInfo("SmartPixelsBRGBL") << tracks_.load() << " tracks; " << notReached_.load()
                                    << " with a cluster the OT helix does not reach, " << maximumCost_.load()
-                                   << " whose kept combination is at the maximum cost";
+                                   << " whose kept combination is at the maximum cost, " << nonFinite_.load()
+                                   << " passed through with a non-finite field";
 }
 
 void L1SmartPixelsBRGBLTrackProducer::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {

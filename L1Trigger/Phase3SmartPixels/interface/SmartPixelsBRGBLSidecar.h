@@ -76,7 +76,7 @@ namespace smartpixels {
     inline constexpr uint16_t kFitPerformed = 0x1, kOuterCheckFired = 0x2, kStep1FirstSurfaceOnly = 0x4,
                               kAnyWindowOverSlots = 0x8, kAnyReadWidthExceeded = 0x10, kInvalidSetAvoided = 0x20,
                               kMaximumCost = 0x40, kOutputSaturated = 0x80, kMoveSaturated = 0x100,
-                              kClusterNotReached = 0x200;
+                              kClusterNotReached = 0x200, kNonFiniteInput = 0x400;
   }
 
 }  // namespace smartpixels
