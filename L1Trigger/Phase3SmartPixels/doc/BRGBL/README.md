@@ -55,10 +55,15 @@ SmartPixels refit producer and never a truth product.
    candidates) is made first: a second candidate on the other ladder of IL1 or IL2 has its differences moved to the
    entry's ladder radius along that fit, in the move's integer words. The combinations are defined on the clusters
    that exist, so the board's relabelling by the no-cluster pattern is implicit.
-8. **Output:** the fitted track (saturated at the output word's ranges of d0, z0, 1/R and tanL; phi0 not wrapped); as
+8. **Output:** the fitted track (saturated at the output word's ranges of d0, z0, 1/R and tanL; phi0 is not wrapped
+   by the core, the TTTrack and the output word wrap it); as
    the helix covariance, the five variances of the stored fit the winner used (diagonal), or the prior's at the
    track's |eta| and pT without a fitted cluster; the per-surface record with the linearized post-fit residuals, for
    the fitted clusters and for the attached ones outside the fit.
+
+A track with a non-finite parameter, pT or ranking input passes through: the OT track unchanged, no MVAs, a status
+bit, and the prior's variances at |eta| 0 and pT 2 GeV in the sidecar. A cluster with a non-finite direction is one
+without a valid direction.
 
 The entries are stored in the eta > 0 frame and mirrored for eta < 0 (the v coordinates and the z0 and tanL rows change
 sign). Disc coordinates are the z difference at the cluster's radius. Every entry, its stored fits and the step-1 keys
@@ -104,7 +109,7 @@ installed into the area's external data area.
   arithmetic of one combination (rounding, the shift's tie, the chi2 word, the maximum cost, the mirror), the
   other-ladder move, the totality of the final-fit and step-1 tables, the reach rule, step 1 on its first surface
   alone, stage 7 on a constructed track, crossings and the z0 class, the window across +-pi, the disc side, the read
-  width and keep-nearest ties, the pair ranker's rows, the chord clamp, a track without clusters, the manifest
+  width and keep-nearest ties, the pair ranker's candidates, the chord clamp, a track without clusters, the manifest
   refusals, the forests' splitting convention and split values, the encoders, the fixed-point layer and its
   rounding, and the output word. The cases that need the payload skip when it is not installed.
 - `test/testBRGBLConfig.py`: the configuration checks and refusals (`scram b runtests`).

@@ -12,7 +12,7 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 
 | field | meaning |
 |---|---|
-| `status` | bits: 0 fit performed (a fitted cluster), 1 outer check fired, 2 step 1 on its first surface alone (the pair's entry invalid), 3 a window with more clusters than slots, 4 a read width exceeded, 5 no step-1 fit or no combination available (an invalid step-1 entry, or no cluster for the fit), 6 the kept combination at the maximum cost, 7 a fitted parameter saturated at the output range, 8 a word of the other-ladder move saturated, 9 a cluster the OT helix does not reach removed |
+| `status` | bits: 0 fit performed (a fitted cluster), 1 outer check fired, 2 step 1 on its first surface alone (the pair's entry invalid), 3 a window with more clusters than slots, 4 a read width exceeded, 5 no step-1 fit or no combination available (an invalid step-1 entry, or no cluster for the fit), 6 the kept combination at the maximum cost, 7 a fitted parameter saturated at the output range, 8 a word of the other-ladder move saturated, 9 a cluster the OT helix does not reach removed, 10 a non-finite parameter, pT or ranking input (the track passes through; its variances are the prior's at |eta| 0 and pT 2 GeV) |
 | `nOuterStep1`, `nOuterProjection` | outer clusters in the step-1 fit and in the projection after the outer check |
 | `chi2Step1`, `chi2Projection` | their chi2; -1 without outer clusters |
 | `chi2`, `nCoordinates` | the kept combination's chi2 word (in units of 1, a multiple of 2^-10; -999 without a combination) and the number of fitted coordinates (2 per fitted cluster) |
@@ -27,11 +27,11 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 | `variance[5]` | the five variances of the stored fit the kept combination used; without a fitted cluster the prior's at the track's |eta| and pT, in the same stored format; the helix covariance is their diagonal |
 | `radii[6]` | the fitted helix's crossing radii of the crossed surfaces, inward first |
 
-A stored entry is invalid when its P is not positive definite or a variance is not positive; the payload has none.
-With an invalid step-1 entry for two outer clusters, step 1 takes the first of them alone (bit 2); with that invalid
-too there is no step-1 fit (no outer cluster in it, chi2 -1, the projection is the OT track). With an invalid final
-entry no combination is available and the track keeps the OT parameters without a fit (bit 5, as for a track with no
-cluster for the fit).
+A stored entry is invalid when its P is not positive definite or a variance is not positive. The payload is refused
+when the address table sends any address to an invalid entry, a missing one or another key's. With an invalid step-1
+entry for two outer clusters, step 1 takes the first of them alone (bit 2); with that invalid too there is no step-1
+fit (no outer cluster in it, chi2 -1, the projection is the OT track). A track with no cluster for the fit keeps the
+OT parameters without a combination (bit 5).
 
 ## BRGBLSurfaceInfo
 

@@ -25,6 +25,8 @@ namespace smartpixels::brgbl {
   constexpr std::array<int, 4> kInner{{kIL1, kIL2, kID1, kID2}};
   constexpr int kNCombinations = 27;
   constexpr float kMissing = -1e9f;
+  // The direction of a cluster without a valid one.
+  constexpr double kNoDirection = -999.;
   constexpr bool isOuter(int s) { return std::find(kOuter.begin(), kOuter.end(), s) != kOuter.end(); }
   inline int zSide(const Params& p) { return p[kTanL] >= 0 ? 1 : -1; }
   inline double chordDr(double dr) { return std::abs(dr) > 0.05 ? dr : (dr >= 0 ? 0.05 : -0.05); }
@@ -125,6 +127,8 @@ namespace smartpixels::brgbl {
     double pt = 0, eta = 0;
     unsigned hitPattern = 0;
     std::array<float, kNOTInputs> inputs{};
+    // Every parameter, pT and ranking input finite (and pT positive); otherwise the track passes through.
+    bool finite = true;
   };
 
   OTTrack makeOTTrack(const Params& p,
@@ -144,7 +148,8 @@ namespace smartpixels::brgbl {
 
   class ClusterStore {
   public:
-    void add(int surface, double z, const Cluster& c) { lists_[slot(surface, z >= 0 ? 1 : -1)].push_back(c); }
+    // A non-finite direction becomes kNoDirection, as a cluster without a valid direction.
+    void add(int surface, double z, Cluster c);
     void finalize();
     const std::vector<Cluster>& clusters(int surface, int zSide) const { return lists_[slot(surface, zSide)]; }
 
@@ -206,7 +211,6 @@ namespace smartpixels::brgbl {
 
   struct Fit {
     const Step1Set* set = nullptr;
-    int m = 0;
     Vec5 mirror = Vec5::Ones();
     Eigen::VectorXd z;
     Vec5 d = Vec5::Zero();
@@ -227,16 +231,16 @@ namespace smartpixels::brgbl {
 
   // Stage 7: the four surfaces, the entry the address table sends them to, and the 27 combinations in integers.
   struct FinalFit {
-    std::vector<int> outerPair, innerPair;
     int chosenPattern = 0, fitSurfaces = 0;
     FinalTable::Address address;
     int entry = -1;
     std::array<int64_t, kNCombinations> chi2{}, cost{};
     std::array<int, kNCombinations> skips{};
     std::array<bool, kNCombinations> atMaximumCost{};
-    int best = -1, skipsByChoice = 0;
+    int best = -1, skipsByChoice = 0, group = -1;
     Vec5 correction = Vec5::Zero();
-    std::array<int, 2> outerOption{}, innerOption{};
+    // The kept combination's choice per surface of the fit: 0 top, 1 second, 2 left out; -1 elsewhere.
+    std::array<int, kNSurf> option{};
     std::array<bool, kNSurf> moved{};
     bool moveSaturated = false;
   };
@@ -244,7 +248,6 @@ namespace smartpixels::brgbl {
   struct TrackResult {
     Params fit{};
     Params projection{};
-    bool fitPerformed = false;
     BRGBLTrackInfo info;
     std::array<BRGBLSurfaceInfo, kNSurf> surfaces;
   };
@@ -300,6 +303,8 @@ namespace smartpixels::brgbl {
     void rankPairs(const OTTrack& t, const Windows& w, OuterStage& out) const;
     const Candidate* innerTop(const Ranking& r) const;
     const Candidate* top(int s, const OuterStage& outer, const Rankings& inner) const;
+    TrackResult passThrough(const OTTrack& t) const;
+    void priorVariances(double absEta, double pt, BRGBLTrackInfo& info) const;
     int ladderBit(int s, double r) const { return r > pl_.constants.ladderSplit[s] ? 1 << s : 0; }
     static void appendNext(std::vector<float>& x, const Candidate& c, const Windows& w, int next);
 

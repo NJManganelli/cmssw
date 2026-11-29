@@ -119,7 +119,7 @@ namespace smartpixels::brgbl {
   }
 
   Mat5 Model::prior(double absEta, double pt) const {
-    const int eb = std::min(static_cast<int>(absEta / 0.1), 25);
+    const int eb = binIndex(absEta, 0.1, 26);
     Mat5 c = priorA_[eb] + priorB_[eb] / (pt * pt);
     if (pt >= levelPtMin_) {
       c.row(kRInv) *= level_[eb];
@@ -129,7 +129,7 @@ namespace smartpixels::brgbl {
   }
 
   double Model::sigma(int surface, double absEta, int coordinate) const {
-    return sigma_[surface][std::min(static_cast<int>(absEta / 0.4), 6)][coordinate];
+    return sigma_[surface][binIndex(absEta, 0.4, 7)][coordinate];
   }
 
   Eigen::Matrix<double, 2, kNPar> Model::jacobian(const Params& p, double r) const {
@@ -183,7 +183,14 @@ namespace smartpixels::brgbl {
     return set ? &*set : nullptr;
   }
 
-  FinalTable::FinalTable(const nlohmann::json& entries, const nlohmann::json& addressTable) {
+  FinalTable::FinalTable(const nlohmann::json& entries,
+                         const nlohmann::json& addressTable,
+                         const IntegerFormat& format) {
+    const int64_t storedLim = (int64_t(1) << (format.storedBits - 1)) - 1,
+                  varianceLim = (int64_t(1) << format.varianceBits) - 1;
+    auto inWord = [&](const std::vector<int64_t>& v) {
+      return std::all_of(v.begin(), v.end(), [&](int64_t x) { return std::abs(x) <= storedLim; });
+    };
     if (entries.at("schema").get<std::string>() != "brgbl-final-entries-1" ||
         addressTable.at("schema").get<std::string>() != "brgbl-final-address-1")
       throw cms::Exception("Configuration") << "unknown final-fit table schema";
@@ -196,6 +203,9 @@ namespace smartpixels::brgbl {
       e.pattern = k[3];
       e.ladder = k[4];
       e.surfaces = surfacesOf(e.pattern);
+      if (e.surfaces.empty() || e.surfaces.size() > size_t(kMaxFitSurfaces))
+        throw cms::Exception("Configuration")
+            << "final-fit entry " << entries_.size() << " has " << e.surfaces.size() << " surfaces";
       e.valid = r.at("valid").get<bool>();
       const uint32_t key = storedKey(e.etaBin, e.ptBin, e.z0ClassPlusOne, e.pattern);
       const int n = entries_.size();
@@ -223,12 +233,16 @@ namespace smartpixels::brgbl {
           const auto pu = f.at("P").get<std::vector<int64_t>>();
           if (int(s.K.size()) != kNPar * na || int(pu.size()) != na * (na + 1) / 2)
             throw cms::Exception("Configuration") << "final-fit entry " << n << ": a stored fit of the wrong size";
+          if (!inWord(s.K) || !inWord(pu))
+            throw cms::Exception("Configuration") << "final-fit entry " << n << ": a stored number beyond its word";
           s.P.assign(na * na, 0);
           size_t q = 0;
           for (int a = 0; a < na; ++a)
             for (int b = a; b < na; ++b)
               s.P[a * na + b] = s.P[b * na + a] = pu[q++];
           s.variance = f.at("var").get<std::array<int64_t, kNPar>>();
+          if (std::any_of(s.variance.begin(), s.variance.end(), [&](int64_t v) { return v < 1 || v > varianceLim; }))
+            throw cms::Exception("Configuration") << "final-fit entry " << n << ": a variance beyond its word";
           e.fits.push_back(std::move(s));
         }
       }
@@ -254,9 +268,16 @@ namespace smartpixels::brgbl {
             const Address a = address(etaBin, ptBin, cls, pattern);
             if (!(a.pattern & pattern))
               throw cms::Exception("Configuration") << "the address table loses every cluster of pattern " << pattern;
-            for (int ladder : ladderCodes(a.pattern))
-              if (size_t(entryNumber(a, ladder)) >= entries_.size())
-                throw cms::Exception("Configuration") << "the address table points beyond the stored entries";
+            const int cf = a.pattern & 0xF0 ? a.z0Class + 1 : 0;
+            for (int ladder : ladderCodes(a.pattern)) {
+              const int n = entryNumber(a, ladder);
+              const Entry* e = size_t(n) < entries_.size() ? &entries_[n] : nullptr;
+              if (!e || e->pattern != a.pattern || e->etaBin != a.etaBin || e->ptBin != a.ptBin ||
+                  e->z0ClassPlusOne != cf || e->ladder != ladder || !e->valid)
+                throw cms::Exception("Configuration")
+                    << "the address table sends pattern " << pattern << " at (" << etaBin << ", " << ptBin << ", "
+                    << cls << ") to an entry that is missing, another key's or invalid";
+            }
           }
     }
   }
@@ -279,7 +300,7 @@ namespace smartpixels::brgbl {
     const StoredFit& s = e.fits.at(group);
     const int n = s.positions.size();
     const int64_t sLim = (int64_t(1) << (f.intBits + f.fracBits)) - 1, zLim = (int64_t(1) << (f.zBits - 1)) - 1;
-    std::vector<int64_t> sc(n), sf(n);
+    std::array<int64_t, 2 * kMaxFitSurfaces> sc{}, sf{};
     for (int i = 0; i < n; ++i) {
       const int j = s.positions[i];
       double v = x[j];
@@ -287,6 +308,7 @@ namespace smartpixels::brgbl {
         out.undefined = true;
         v = 0;
       }
+      // nearbyint rounds in the default mode, to the nearest with a tie to even: the board's rounding of s
       double q = std::nearbyint(std::ldexp(v, f.fracBits - e.unitExponent[j]));
       if (std::abs(q) > double(sLim)) {
         out.clipped = true;
