@@ -113,8 +113,6 @@ namespace smartpixels::brgbl::mva {
       return out;
     }
 
-    int64_t roundHalfUp(double v) { return int64_t(std::floor(v + 0.5)); }
-
     std::vector<double> pick(const Quantities& q, const std::vector<int>& idx, const std::vector<Encoder>& inputs) {
       std::vector<double> out(idx.size());
       for (size_t i = 0; i < idx.size(); ++i) {

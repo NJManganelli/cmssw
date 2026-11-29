@@ -9,11 +9,12 @@
 
 namespace smartpixels::brgbl::mva {
 
-  int64_t roundHalfEven(double v) {
-    const double low = std::floor(v);
-    const double rest = v - low;
-    const int64_t i = static_cast<int64_t>(low);
-    return rest > 0.5 || (rest == 0.5 && (i & 1)) ? i + 1 : i;
+  int inFitMask(int entryPattern, int fitPattern) {
+    int mask = 0, j = 0;
+    for (int s = 0; s < 8; ++s)
+      if (entryPattern >> s & 1)
+        mask |= ((fitPattern >> s) & 1) << j++;
+    return mask;
   }
 
   Word::Word(const nlohmann::json& layout, int setNumberBits, int totalBits) {
@@ -38,9 +39,11 @@ namespace smartpixels::brgbl::mva {
                                                           {"bins", Field::kBins},
                                                           {"set", Field::kSetNumber},
                                                           {"zero", Field::kZero}};
+    if (layout.value("rounding", "") != "half_up")
+      throw cms::Exception("Configuration") << "the word layout's rounding is not half_up";
     if (setNumberBits < 1 || setNumberBits > 62)
-      throw cms::Exception("Configuration") << "setNumberBits " << setNumberBits
-                                            << " cannot hold the set number's two reserved codes";
+      throw cms::Exception("Configuration")
+          << "setNumberBits " << setNumberBits << " cannot hold the set number's two reserved codes";
     hasRanges_ = mvaRanges != nullptr;
     int used = 0, reserved = -1, setFields = 0;
     for (const auto& f : layout.at("fields")) {
@@ -98,7 +101,7 @@ namespace smartpixels::brgbl::mva {
       case Field::kSigned: {
         const double lsb = 2 * f.signedRange / std::ldexp(1., f.bits);
         const int64_t half = int64_t(1) << (f.bits - 1);
-        return std::clamp(roundHalfEven(v / lsb), -half, half - 1) & top;
+        return std::clamp(roundHalfUp(v / lsb), -half, half - 1) & top;
       }
       case Field::kRange: {
         if (!hasRanges_)

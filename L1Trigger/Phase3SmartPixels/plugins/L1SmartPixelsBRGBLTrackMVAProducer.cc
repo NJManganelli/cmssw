@@ -55,13 +55,14 @@ namespace {
     kWFitChi2,
     kWCrossed,
     kWSkipsByChoice,
+    kWInFit,
     kNWordValues
   };
   const std::array<std::string, kNWordValues> kWordValueName{
-      {"valid",      "rInv",         "phi0",        "tanL",        "z0",           "d0",
-       "clean",      "logsig_d0",    "logsig_z0",   "logsig_tanL", "logsig_rInv",  "logsig_phi0",
-       "start_0p01", "start_0p1",    "start_first", "pattern",     "otChi2RPhi",   "otChi2RZ",
-       "otBendChi2", "otHitPattern", "fitChi2",     "crossed",     "skipsByChoice"}};
+      {"valid",       "rInv",          "phi0",        "tanL",        "z0",          "d0",           "clean",
+       "logsig_d0",   "logsig_z0",     "logsig_tanL", "logsig_rInv", "logsig_phi0", "start_0p01",   "start_0p1",
+       "start_first", "pattern",       "otChi2RPhi",  "otChi2RZ",    "otBendChi2",  "otHitPattern", "fitChi2",
+       "crossed",     "skipsByChoice", "inFit"}};
 
   std::vector<int> wordValues(const bg::mva::Word& word) {
     std::vector<int> out;
@@ -212,6 +213,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID,
     v[kWFitChi2] = fitted && info.nCoordinates > 0 ? info.chi2 / info.nCoordinates : 0.;
     v[kWCrossed] = info.crossedPattern;
     v[kWSkipsByChoice] = info.skipsByChoice;
+    v[kWInFit] = bg::mva::inFitMask(info.entryPattern, info.fitPattern);
     const int64_t setCode = fitted ? mvas_->word.setNumberCode(info.entryNumber) : mvas_->word.noSetCode();
     if (setCode == mvas_->word.outOfRangeCode())
       ++outOfRange_;
@@ -244,7 +246,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::fillDescriptions(edm::ConfigurationDesc
   desc.add<std::string>("payloadManifest",
                         "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
-  desc.add<int>("setNumberBits", 16)
+  desc.add<int>("setNumberBits", 12)
       ->setComment("width of the set number; all ones: no set, all ones - 1: out of range");
   desc.add<bool>("corrections", true)
       ->setComment("the correction network; without it the corrected tracks are the fit");
