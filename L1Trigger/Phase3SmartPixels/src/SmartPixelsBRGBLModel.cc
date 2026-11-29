@@ -6,8 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
-#include <utility>
 
 namespace smartpixels::brgbl {
 
@@ -20,18 +18,77 @@ namespace smartpixels::brgbl {
       return m;
     }
 
-    void finish(CoefSet& set, bool withCov) {
-      set.valid = Eigen::LLT<Eigen::MatrixXd>(set.P).info() == Eigen::Success &&
-                  (!withCov || (set.cov.diagonal().array() > 0).all());
-      set.cxxDiagonal = set.P.inverse().diagonal();
-    }
-
-    Eigen::MatrixXd symmetricFromUpper(const std::vector<double>& u, int m) {
+    template <class T>
+    Eigen::MatrixXd symmetricFromUpper(const std::vector<T>& u, int m) {
+      if (u.size() != size_t(m * (m + 1) / 2))
+        throw cms::Exception("Configuration")
+            << "a stored symmetric matrix of " << m << " rows has " << u.size() << " numbers";
       Eigen::MatrixXd out(m, m);
       size_t k = 0;
       for (int a = 0; a < m; ++a)
         for (int b = a; b < m; ++b)
-          out(a, b) = out(b, a) = u.at(k++);
+          out(a, b) = out(b, a) = u[k++];
+      return out;
+    }
+
+    std::vector<int> surfacesOf(int pattern) {
+      std::vector<int> out;
+      for (int s = 0; s < kNSurf; ++s)
+        if (pattern >> s & 1)
+          out.push_back(s);
+      return out;
+    }
+
+    uint32_t step1Key(int etaBin, int ptBin, int code, int pattern) {
+      return uint32_t(etaBin) << 24 | uint32_t(ptBin) << 16 | uint32_t(code) << 8 | uint32_t(pattern);
+    }
+
+    uint32_t storedKey(int etaBin, int ptBin, int z0ClassPlusOne, int pattern) {
+      return uint32_t(etaBin) << 24 | uint32_t(ptBin) << 16 | uint32_t(z0ClassPlusOne) << 8 | uint32_t(pattern);
+    }
+
+    // The ladder bits of the pattern's barrel surfaces, packed in surface order.
+    int packedLadder(int pattern, int ladder) {
+      int packed = 0, j = 0;
+      for (int s = kIL1; s <= kIL4; ++s)
+        if (pattern >> s & 1)
+          packed |= ((ladder >> s) & 1) << j++;
+      return packed;
+    }
+
+    int64_t roundWord(double x, int exponent, int bits, bool isSigned, bool& saturated) {
+      const double lim = isSigned ? std::ldexp(1., bits - 1) - 1 : std::ldexp(1., bits) - 1;
+      const double lo = isSigned ? -lim : 0.;
+      const double w = std::nearbyint(std::ldexp(std::isfinite(x) ? x : 0., -exponent));
+      if (w > lim || w < lo)
+        saturated = true;
+      return int64_t(std::clamp(w, lo, lim));
+    }
+
+    // Add half, then an arithmetic shift: a tie upwards.
+    int64_t shiftRound(int64_t x, int shift) { return (x + (int64_t(1) << (shift - 1))) >> shift; }
+
+    int count(int pattern, int first, int last) {
+      int n = 0;
+      for (int s = first; s <= last; ++s)
+        n += pattern >> s & 1;
+      return n;
+    }
+
+    // At most two outer and two inner surfaces: the patterns a track's fit can form.
+    bool fourSurfacePattern(int pattern) {
+      const int outer = (pattern >> kIL3 & 1) + (pattern >> kIL4 & 1) + (pattern >> kID3 & 1) + (pattern >> kID4 & 1);
+      const int inner = count(pattern, kIL1, kIL2) + count(pattern, kID1, kID2);
+      return pattern > 0 && outer <= 2 && inner <= 2;
+    }
+
+    // Every ladder code over the pattern's barrel surfaces.
+    std::vector<int> ladderCodes(int pattern) {
+      std::vector<int> out{0};
+      for (int s = kIL1; s <= kIL4; ++s)
+        if (pattern >> s & 1)
+          for (size_t i = 0, n = out.size(); i < n; ++i)
+            out.push_back(out[i] | 1 << s);
       return out;
     }
   }  // namespace
@@ -48,35 +105,12 @@ namespace smartpixels::brgbl {
       for (int b = 0; b < 7; ++b)
         for (int c = 0; c < 4; ++c)
           sigma_[s][b][c] = sig.at(s).at(b).at(c).get<double>();
-    c0_ = j.at("highland").at("c0").get<double>();
-    c1_ = j.at("highland").at("c1").get<double>();
-    scatterScale_ = j.at("scattering_scale").get<double>();
-    for (const auto& p : j.at("planes")) {
-      Plane pl{};
-      pl.disc = p.at("disc").get<bool>();
-      pl.xx0 = p.at("xx0").get<double>();
-      pl.surface = p.at("surface_index").get<int>();
-      if (pl.disc) {
-        pl.z = p.at("z").get<double>();
-        pl.rMin = p.at("r_min").get<double>();
-        pl.rMax = p.at("r_max").get<double>();
-      } else {
-        pl.r = p.at("r").get<double>();
-        pl.halfZ = p.at("half_z").get<double>();
-      }
-      planes_.push_back(pl);
-    }
     for (int i = 0; i < kNPar; ++i)
       step_[i] = j.at("jacobian_steps").at(i).get<double>();
-    for (int s = 0; s < 4; ++s) {
+    for (int s = 0; s < 4; ++s)
       ladderR_[s] = {j.at("ladder_median_radius").at(s).at(0).get<double>(),
                      j.at("ladder_median_radius").at(s).at(1).get<double>()};
-      discZ_[s] = j.at("disc_mean_abs_z").at(s).get<double>();
-      setPt_[s] = j.at("set_pt").at(s).get<double>();
-    }
     z0Edges_ = j.at("z0_class").at("edges").get<std::vector<double>>();
-    z0Set_ = j.at("z0_class").at("set_z0").get<std::vector<double>>();
-    z0SetNoClass_ = j.at("z0_class").at("set_z0_without_class").get<double>();
     kBend_ = j.at("k_bend").get<double>();
   }
 
@@ -110,176 +144,213 @@ namespace smartpixels::brgbl {
     return d;
   }
 
-  Model::Kinks Model::kinks(const Params& p, double pt) const {
-    const size_t n = planes_.size();
-    const double tl = p[kTanL], sec2 = 1 + tl * tl, sec = std::sqrt(sec2), mom = pt * sec;
-    Kinks k;
-    k.on.assign(n, false);
-    k.rad.assign(n, 0.);
-    k.th2.assign(n, 0.);
-    k.gT.assign(n, Vec5::Zero());
-    k.gL.assign(n, Vec5::Zero());
-    std::vector<double> x(n, 0.);
-    for (size_t i = 0; i < n; ++i) {
-      const Plane& pl = planes_[i];
-      double r, path = 1.;
-      if (pl.disc) {
-        r = rAtZ((tl > 0 ? 1. : (tl < 0 ? -1. : 0.)) * pl.z, p);
-        if (!(r >= pl.rMin && r <= pl.rMax))
-          continue;
-        path = 1. / std::max(std::abs(tl), 1e-6);
-      } else {
-        r = pl.r;
-        if (!(std::abs(zAtR(r, p)) <= pl.halfZ))
-          continue;
-      }
-      k.on[i] = true;
-      k.rad[i] = r;
-      x[i] = std::max(pl.xx0 * path * sec, 1e-12);
-      const auto d = jacobian(p, r);
-      k.gT[i](kPhi0) = sec;
-      k.gT[i](kD0) = -sec * d(0, kPhi0) / (std::abs(d(0, kD0)) > 1e-9 ? d(0, kD0) : 1.);
-      k.gL[i](kTanL) = sec2;
-      k.gL[i](kZ0) = -sec2 * d(1, kTanL) / (std::abs(d(1, kZ0)) > 1e-9 ? d(1, kZ0) : 1.);
+  Step1Table::Step1Table(const nlohmann::json& j) {
+    if (j.at("schema").get<std::string>() != "brgbl-step1-table-1")
+      throw cms::Exception("Configuration") << "unknown step-1 table schema";
+    for (const auto& r : j.at("keys")) {
+      const auto k = r.at("key").get<std::array<int, 4>>();
+      std::optional<Step1Set> set;
+      if (r.at("valid").get<bool>()) {
+        const int m = 2 * surfacesOf(k[3]).size();
+        const auto kk = r.at("K").get<std::vector<double>>();
+        if (kk.size() != size_t(kNPar * m))
+          throw cms::Exception("Configuration")
+              << "a step-1 K of " << kk.size() << " numbers for " << m << " coordinates";
+        set = Step1Set{Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(
+                           kk.data(), kNPar, m),
+                       symmetricFromUpper(r.at("P").get<std::vector<double>>(), m)};
+      } else
+        ++invalid_;
+      sets_.emplace(step1Key(k[0], k[1], k[2], k[3]), std::move(set));
     }
-    // Highland's log term on the thickness crossed so far, in crossing order.
-    std::vector<size_t> order(n);
-    std::iota(order.begin(), order.end(), 0);
-    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-      return (k.on[a] ? k.rad[a] : HUGE_VAL) < (k.on[b] ? k.rad[b] : HUGE_VAL);
-    });
-    const double c = c0_ / mom;
-    auto f = [&](double t) { return t > 0 ? c * c * t * std::pow(1 + c1_ * std::log(std::max(t, 1e-12)), 2) : 0.; };
-    double cum = 0;
-    for (size_t i : order) {
-      if (!k.on[i])
+    const std::array<int, 4> outer{{kIL3, kIL4, kID3, kID4}};
+    for (int a = 0; a < 4; ++a)
+      for (int b = a; b < 4; ++b) {
+        const int pattern = 1 << outer[a] | 1 << outer[b];
+        const bool disc = pattern & 0xF0;
+        for (int etaBin = 0; etaBin < 26; ++etaBin)
+          for (int ptBin = 0; ptBin < 4; ++ptBin)
+            for (int ladder : ladderCodes(pattern))
+              for (int cls = disc ? 1 : 0; cls <= (disc ? 8 : 0); ++cls)
+                if (!sets_.count(step1Key(etaBin, ptBin, ladder + 16 * cls, pattern)))
+                  throw cms::Exception("Configuration") << "the step-1 table lacks the key (" << etaBin << ", " << ptBin
+                                                        << ", " << ladder + 16 * cls << ", " << pattern << ")";
+      }
+  }
+
+  const Step1Set* Step1Table::find(int etaBin, int ptBin, int code, int pattern) const {
+    const auto& set = sets_.at(step1Key(etaBin, ptBin, code, pattern));
+    return set ? &*set : nullptr;
+  }
+
+  FinalTable::FinalTable(const nlohmann::json& entries, const nlohmann::json& addressTable) {
+    if (entries.at("schema").get<std::string>() != "brgbl-final-entries-1" ||
+        addressTable.at("schema").get<std::string>() != "brgbl-final-address-1")
+      throw cms::Exception("Configuration") << "unknown final-fit table schema";
+    for (const auto& r : entries.at("entries")) {
+      const auto k = r.at("key").get<std::array<int, 5>>();
+      Entry e;
+      e.etaBin = k[0];
+      e.ptBin = k[1];
+      e.z0ClassPlusOne = k[2];
+      e.pattern = k[3];
+      e.ladder = k[4];
+      e.surfaces = surfacesOf(e.pattern);
+      e.valid = r.at("valid").get<bool>();
+      const uint32_t key = storedKey(e.etaBin, e.ptBin, e.z0ClassPlusOne, e.pattern);
+      const int n = entries_.size();
+      if (!first_.count(key))
+        first_.emplace(key, n);
+      if (n - first_.at(key) != packedLadder(e.pattern, e.ladder))
+        throw cms::Exception("Configuration") << "final-fit entry " << n << " is not in bank order";
+      if (e.valid) {
+        const int ns = e.surfaces.size(), m = 2 * ns;
+        e.unitExponent = r.at("u").get<std::vector<int>>();
+        e.cxx = r.at("cxx").get<std::vector<double>>();
+        const auto& fits = r.at("fits");
+        if (int(e.unitExponent.size()) != m || int(e.cxx.size()) != m || int(fits.size()) != (1 << ns) - 1)
+          throw cms::Exception("Configuration") << "final-fit entry " << n << " is incomplete";
+        for (int g = 0; g < (1 << ns) - 1; ++g) {
+          const auto& f = fits.at(g);
+          StoredFit s;
+          for (int j = 0; j < ns; ++j)
+            if (!(g >> j & 1))
+              s.positions.insert(s.positions.end(), {2 * j, 2 * j + 1});
+          const int na = s.positions.size();
+          s.eK = f.at("eK").get<std::array<int, kNPar>>();
+          s.eP = f.at("eP").get<int>();
+          s.K = f.at("K").get<std::vector<int64_t>>();
+          const auto pu = f.at("P").get<std::vector<int64_t>>();
+          if (int(s.K.size()) != kNPar * na || int(pu.size()) != na * (na + 1) / 2)
+            throw cms::Exception("Configuration") << "final-fit entry " << n << ": a stored fit of the wrong size";
+          s.P.assign(na * na, 0);
+          size_t q = 0;
+          for (int a = 0; a < na; ++a)
+            for (int b = a; b < na; ++b)
+              s.P[a * na + b] = s.P[b * na + a] = pu[q++];
+          s.variance = f.at("var").get<std::array<int64_t, kNPar>>();
+          e.fits.push_back(std::move(s));
+        }
+      }
+      entries_.push_back(std::move(e));
+    }
+    const auto shape = addressTable.at("shape").get<std::vector<int>>();
+    if (shape != std::vector<int>{26, 4, 8, 256})
+      throw cms::Exception("Configuration") << "the address table is not 26 x 4 x 8 x 256";
+    pattern_ = addressTable.at("pat").get<std::vector<int>>();
+    etaBin_ = addressTable.at("e").get<std::vector<int>>();
+    z0Class_ = addressTable.at("c").get<std::vector<int>>();
+    ptBin_ = addressTable.at("p").get<std::vector<int>>();
+    rule_ = addressTable.at("rule").get<std::vector<int>>();
+    for (const auto* a : {&pattern_, &etaBin_, &z0Class_, &ptBin_, &rule_})
+      if (a->size() != 26 * 4 * 8 * 256)
+        throw cms::Exception("Configuration") << "the address table is incomplete";
+    for (int pattern = 1; pattern < 256; ++pattern) {
+      if (!fourSurfacePattern(pattern))
         continue;
-      k.th2[i] = scatterScale_ * std::max(f(cum + x[i]) - f(cum), 0.);
-      cum += x[i];
+      for (int etaBin = 0; etaBin < 26; ++etaBin)
+        for (int ptBin = 0; ptBin < 4; ++ptBin)
+          for (int cls = 0; cls < 8; ++cls) {
+            const Address a = address(etaBin, ptBin, cls, pattern);
+            if (!(a.pattern & pattern))
+              throw cms::Exception("Configuration") << "the address table loses every cluster of pattern " << pattern;
+            for (int ladder : ladderCodes(a.pattern))
+              if (size_t(entryNumber(a, ladder)) >= entries_.size())
+                throw cms::Exception("Configuration") << "the address table points beyond the stored entries";
+          }
     }
-    return k;
   }
 
-  void Model::coefficients(const Params& p, double absEta, double pt, const std::vector<int>& surfaces,
-                           const std::vector<double>& radii, Eigen::MatrixXd& K, Eigen::MatrixXd& Pinv) const {
-    const Mat5 ce = prior(absEta, pt);
-    const Kinks kk = kinks(p, pt);
-    const int ns = surfaces.size(), m = 2 * ns;
-    std::vector<Eigen::Matrix<double, 2, kNPar>> d(ns);
-    std::vector<Mat5> inside(ns, Mat5::Zero());
-    for (int i = 0; i < ns; ++i) {
-      d[i] = jacobian(p, radii[i]);
-      for (size_t k = 0; k < planes_.size(); ++k)
-        if (kk.on[k] && kk.rad[k] < radii[i] && planes_[k].surface != surfaces[i])
-          inside[i] += kk.th2[k] * (kk.gT[k] * kk.gT[k].transpose() + kk.gL[k] * kk.gL[k].transpose());
-    }
-    Eigen::MatrixXd cxx(m, m), cpx(kNPar, m);
-    for (int a = 0; a < m; ++a) {
-      const int i = a / 2;
-      const auto da = d[i].row(a % 2);
-      cpx.col(a) = -(ce - inside[i]) * da.transpose();
-      for (int b = a; b < m; ++b) {
-        const int j = b / 2;
-        const int outer = radii[i] >= radii[j] ? i : j;
-        double v = da * (ce - inside[outer]) * d[j].row(b % 2).transpose();
-        if (a == b)
-          v += std::pow(sigma(surfaces[i], absEta, a % 2), 2);
-        cxx(a, b) = cxx(b, a) = v;
-      }
-    }
-    Pinv = cxx.inverse();
-    K = cpx * Pinv;
+  FinalTable::Address FinalTable::address(int etaBin, int ptBin, int z0Class, int pattern) const {
+    const int i = ((etaBin * 4 + ptBin) * 8 + z0Class) * 256 + pattern;
+    return Address{pattern_[i], etaBin_[i], ptBin_[i], z0Class_[i], rule_[i]};
   }
 
-  CoefSet Model::make(const SetKey& key, bool withCov) const {
-    const double eta = (key.etaBin + 0.5) * 0.1, tl = std::sinh(eta), pt = setPt_[key.ptBin];
-    const double z0 = key.z0Class ? z0Set_[std::min<int>(*key.z0Class, z0Set_.size() - 1)] : z0SetNoClass_;
-    std::vector<int> surfaces;
-    for (int s = 0; s < kNSurf; ++s)
-      if (key.pattern >> s & 1)
-        surfaces.push_back(s);
-    if (surfaces.empty())
-      throw cms::Exception("LogicError") << "coefficient set requested for an empty pattern";
-    std::array<Eigen::MatrixXd, 2> ks, ps;
-    for (int q = 0; q < 2; ++q) {
-      const Params p{0., z0, (q == 0 ? 1. : -1.) * kBend_ / pt, 0., tl};
-      std::vector<double> radii;
-      for (int s : surfaces) {
-        if (isDisc(s)) {
-          const double r = rAtZ(discZ_[s - kID1], p);
-          radii.push_back(std::isfinite(r) ? r : 8.);
-        } else
-          radii.push_back(ladderR_[s][key.ladder >> s & 1]);
+  int FinalTable::entryNumber(const Address& a, int ladder) const {
+    const bool disc = a.pattern & 0xF0;
+    const auto it = first_.find(storedKey(a.etaBin, a.ptBin, disc ? a.z0Class + 1 : 0, a.pattern));
+    if (it == first_.end())
+      throw cms::Exception("SmartPixelsBRGBL") << "the address table points at an entry that is not stored";
+    return it->second + packedLadder(a.pattern, ladder);
+  }
+
+  IntegerFit integerFit(const Entry& e, int group, const std::vector<double>& x, bool mirror, const IntegerFormat& f) {
+    IntegerFit out;
+    const StoredFit& s = e.fits.at(group);
+    const int n = s.positions.size();
+    const int64_t sLim = (int64_t(1) << (f.intBits + f.fracBits)) - 1, zLim = (int64_t(1) << (f.zBits - 1)) - 1;
+    std::vector<int64_t> sc(n), sf(n);
+    for (int i = 0; i < n; ++i) {
+      const int j = s.positions[i];
+      double v = x[j];
+      if (!std::isfinite(v)) {
+        out.undefined = true;
+        v = 0;
       }
-      coefficients(p, eta, pt, surfaces, radii, ks[q], ps[q]);
-    }
-    CoefSet out;
-    out.K = (ks[0] + ks[1]) / 2;
-    out.P = (ps[0] + ps[1]) / 2;
-    if (withCov) {
-      const Mat5 ce = prior(eta, pt);
-      for (int q = 0; q < 2; ++q) {
-        const Eigen::MatrixXd cxx = ps[q].inverse();
-        const Eigen::MatrixXd cpx = ks[q] * cxx;
-        out.cov += (ce - out.K * cpx.transpose() - cpx * out.K.transpose() + out.K * cxx * out.K.transpose()) / 2;
+      double q = std::nearbyint(std::ldexp(v, f.fracBits - e.unitExponent[j]));
+      if (std::abs(q) > double(sLim)) {
+        out.clipped = true;
+        q = std::clamp(q, -double(sLim), double(sLim));
       }
+      sc[i] = int64_t(q);
+      sf[i] = mirror && (j & 1) ? -sc[i] : sc[i];
     }
-    finish(out, withCov);
+    int64_t sum = 0;
+    for (int a = 0; a < n; ++a) {
+      int64_t t = 0;
+      for (int b = 0; b < n; ++b)
+        t += s.P[a * n + b] * sf[b];
+      if (mirror && (s.positions[a] & 1))
+        t = -t;
+      int64_t z = shiftRound(t, f.zShift);
+      if (std::abs(z) > zLim) {
+        out.saturated = true;
+        z = std::clamp(z, -zLim, zLim);
+      }
+      sum += sc[a] * z;
+    }
+    const int64_t top = f.chi2Max();
+    const int shift = s.eP + f.zShift - 2 * f.fracBits + f.chi2FracBits;
+    if (sum > 0) {
+      if (shift >= 0)
+        out.chi2 = shift >= 62 || sum > (top >> shift) ? top : sum << shift;
+      else
+        out.chi2 = -shift >= 62 ? 0 : sum >> -shift;
+    }
+    out.chi2 = std::min(out.chi2, top);
+    if (out.atMaximumCost())
+      out.chi2 = top;
+    for (int p = 0; p < kNPar; ++p) {
+      int64_t ks = 0;
+      for (int b = 0; b < n; ++b)
+        ks += s.K[p * n + b] * sf[b];
+      const bool flip = mirror && (p == kZ0 || p == kTanL);
+      out.d(p) = std::ldexp(double(flip ? -ks : ks), s.eK[p] - f.fracBits);
+    }
     return out;
   }
 
-  CoefTable::CoefTable(const Model& model, const nlohmann::json& training, const nlohmann::json& keys, bool withCov)
-      : model_(model), withCov_(withCov) {
-    std::unordered_map<uint64_t, std::pair<SetKey, CoefSet>> trained;
-    for (const auto& t : training.at("sets")) {
-      const SetKey key = SetKey::fromCode(
-          t.at("eta_bin").get<int>(), t.at("code").get<int>(), t.at("pt_bin").get<int>(), t.at("pattern").get<int>());
-      const int m = t.at("m").get<int>();
-      CoefSet set;
-      const auto k = t.at("K").get<std::vector<double>>();
-      set.K = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(k.data(), kNPar, m);
-      set.P = symmetricFromUpper(t.at("P").get<std::vector<double>>(), m);
-      if (withCov)
-        set.cov = symmetricFromUpper(t.at("cov").get<std::vector<double>>(), kNPar);
-      set.fromTraining = true;
-      finish(set, withCov);
-      trained.emplace(key.packed(), std::make_pair(key, std::move(set)));
-    }
-    const auto& rows = keys.at("keys");
-    numbered_ = rows.size();
-    for (size_t i = 0; i < rows.size(); ++i) {
-      const auto& r = rows[i];
-      const SetKey key = SetKey::fromCode(r.at(0).get<int>(), r.at(1).get<int>(), r.at(2).get<int>(), r.at(3).get<int>());
-      const auto t = trained.find(key.packed());
-      CoefSet set = t != trained.end() ? std::move(t->second.second) : model_.make(key, withCov_);
-      if (t != trained.end())
-        trained.erase(t);
-      set.number = i;
-      if (!set.valid)
-        invalid_.push_back(key);
-      sets_.emplace(key.packed(), std::make_shared<const CoefSet>(std::move(set)));
-    }
-    for (auto& [packed, keyed] : trained) {
-      if (!keyed.second.valid)
-        invalid_.push_back(keyed.first);
-      sets_.emplace(packed, std::make_shared<const CoefSet>(std::move(keyed.second)));
-    }
-    std::sort(invalid_.begin(), invalid_.end(), [](const SetKey& a, const SetKey& b) { return a.packed() < b.packed(); });
-  }
-
-  std::shared_ptr<const CoefSet> CoefTable::find(const SetKey& key) const {
-    const auto it = sets_.find(key.packed());
-    return it != sets_.end() ? it->second : nullptr;
-  }
-
-  std::shared_ptr<const CoefSet> MadeSets::get(const CoefTable& table, const SetKey& key) {
-    if (auto set = table.find(key))
-      return set;
-    for (const auto& [t, k, set] : sets_)
-      if (t == &table && k == key.packed())
-        return set;
-    sets_.emplace_back(&table, key.packed(), std::make_shared<const CoefSet>(table.make(key)));
-    return std::get<2>(sets_.back());
+  std::pair<double, double> moveDifferences(
+      double rOwn, double rEntry, const Vec5& d, const MoveFormat& f, bool& saturated) {
+    using W = MoveFormat;
+    auto word = [&](double x, W::Word w, bool isSigned) {
+      return roundWord(x, f.words[w].first, f.words[w].second, isSigned, saturated);
+    };
+    const int64_t dr = word(rEntry - rOwn, W::kRadiusDifference, true);
+    const int64_t rm = word((rEntry + rOwn) / 2, W::kMiddleRadius, false);
+    const int64_t dph = word(d(kPhi0), W::kPhi0, true);
+    const int64_t drh = word(d(kRInv), W::kRInv, true);
+    const int64_t dtl = word(d(kTanL), W::kTanL, true);
+    const auto e = [&](W::Word w) { return f.words[w].first; };
+    const int64_t direction = dph - shiftRound(rm * drh, e(W::kPhi0) - e(W::kMiddleRadius) - e(W::kRInv));
+    const int64_t lim = (int64_t(1) << (f.words[W::kMoved].second - 1)) - 1;
+    int64_t du = shiftRound(dr * direction, e(W::kMoved) - e(W::kRadiusDifference) - e(W::kPhi0));
+    int64_t dv = shiftRound(dr * dtl, e(W::kMoved) - e(W::kRadiusDifference) - e(W::kTanL));
+    if (std::abs(du) > lim || std::abs(dv) > lim)
+      saturated = true;
+    du = std::clamp(du, -lim, lim);
+    dv = std::clamp(dv, -lim, lim);
+    return {std::ldexp(double(du), e(W::kMoved)), std::ldexp(double(dv), e(W::kMoved))};
   }
 
 }  // namespace smartpixels::brgbl

@@ -26,7 +26,8 @@
   <class name="smartpixels::BRGBLSurfaceInfo" ClassVersion="3">
     <version ClassVersion="3" checksum="516614566"/>
   </class>
-  <class name="smartpixels::BRGBLTrackInfo" ClassVersion="3">
+  <class name="smartpixels::BRGBLTrackInfo" ClassVersion="4">
+    <version ClassVersion="4" checksum="1083890541"/>
     <version ClassVersion="3" checksum="792522562"/>
   </class>
   <class name="std::vector<smartpixels::BRGBLSurfaceInfo>"/>
