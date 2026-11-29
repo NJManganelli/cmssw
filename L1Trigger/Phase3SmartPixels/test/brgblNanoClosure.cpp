@@ -53,13 +53,16 @@ int main(int argc, char** argv) {
   TTree tree("tracks", "BR-GBL core per track");
   UInt_t oRun, oLumi;
   ULong64_t oEvent;
-  Int_t track, pairType, best, checked, setNumber, setCode, nOuter1, nOuterProj;
+  Int_t track, pairType, best, checked, entryNumber, entryPattern, entryLadder, addressRule, chosenPattern, fitSurfaces,
+      fitPattern, nOuter1, nOuterProj;
   Float_t pairScore, chi2Step1, chi2Proj, chi2;
   UShort_t status;
-  Int_t nwin[8], cross[8], outerChoice[8], innerTop[8], innerSecond[8], kept[8], nskip[27];
-  Float_t scoreTop[8], scoreSecond[8], fit[5], proj[5], removal[2], postU[8], postV[8], cost[27], chi2All[27],
-      radii[6], cxxU[8], cxxV[8], setVar[5];
-  Int_t mvaWindow;
+  Int_t nwin[8], cross[8], outerChoice[8], innerTop[8], innerSecond[8], kept[8], flags[8], nskip[27];
+  Long64_t chi2Word[27], cost[27];
+  Float_t scoreTop[8], scoreSecond[8], fit[5], proj[5], removal[2], postU[8], postV[8], radii[6], cxxU[8], cxxV[8],
+      fitVariance[5], correction[5];
+  Double_t topU[8], topV[8], secondU[8], secondV[8];
+  Int_t mvaWindow, mvaPassthrough;
   Float_t mvaClean, mvaLogSig[5], mvaStart[3], mvaKnots[13], mvaRaw[10], mvaCorr[5];
   std::vector<float> sixIn, corrIn;
   std::vector<int> s1Surf, s1C, s5Surf, s5C, prA, prB;
@@ -85,20 +88,31 @@ int main(int argc, char** argv) {
   tree.Branch("proj_nouter", &nOuterProj);
   tree.Branch("inner_top", innerTop, "inner_top[8]/I");
   tree.Branch("inner_second", innerSecond, "inner_second[8]/I");
-  tree.Branch("cost", cost, "cost[27]/F");
-  tree.Branch("chi2_all", chi2All, "chi2_all[27]/F");
+  tree.Branch("chosen_pattern", &chosenPattern);
+  tree.Branch("fit_surfaces", &fitSurfaces);
+  tree.Branch("entry_number", &entryNumber);
+  tree.Branch("entry_pattern", &entryPattern);
+  tree.Branch("entry_ladder", &entryLadder);
+  tree.Branch("address_rule", &addressRule);
+  tree.Branch("chi2_word", chi2Word, "chi2_word[27]/L");
+  tree.Branch("cost", cost, "cost[27]/L");
   tree.Branch("nskip_all", nskip, "nskip_all[27]/I");
   tree.Branch("best", &best);
   tree.Branch("chi2", &chi2);
+  tree.Branch("correction", correction, "correction[5]/F");
   tree.Branch("fit", fit, "fit[5]/F");
+  tree.Branch("fit_pattern", &fitPattern);
   tree.Branch("kept_cidx", kept, "kept_cidx[8]/I");
+  tree.Branch("flags", flags, "flags[8]/I");
   tree.Branch("post_u", postU, "post_u[8]/F");
   tree.Branch("post_v", postV, "post_v[8]/F");
-  tree.Branch("set_number", &setNumber);
-  tree.Branch("set_code", &setCode);
   tree.Branch("cxx_u", cxxU, "cxx_u[8]/F");
   tree.Branch("cxx_v", cxxV, "cxx_v[8]/F");
-  tree.Branch("set_var", setVar, "set_var[5]/F");
+  tree.Branch("variance", fitVariance, "variance[5]/F");
+  tree.Branch("top_u", topU, "top_u[8]/D");
+  tree.Branch("top_v", topV, "top_v[8]/D");
+  tree.Branch("second_u", secondU, "second_u[8]/D");
+  tree.Branch("second_v", secondV, "second_v[8]/D");
   tree.Branch("radii", radii, "radii[6]/F");
   tree.Branch("s1_surface", &s1Surf);
   tree.Branch("s1_cidx", &s1C);
@@ -111,6 +125,7 @@ int main(int argc, char** argv) {
   tree.Branch("pr_score", &prScore);
   if (mvas) {
     tree.Branch("mva_window", &mvaWindow);
+    tree.Branch("mva_passthrough", &mvaPassthrough);
     tree.Branch("mva_clean", &mvaClean);
     tree.Branch("mva_logsig", mvaLogSig, "mva_logsig[5]/F");
     tree.Branch("mva_start", mvaStart, "mva_start[3]/F");
@@ -122,7 +137,6 @@ int main(int argc, char** argv) {
   }
 
   auto clusterIndex = [](const Candidate* c) { return c ? c->c->index : -1; };
-  unsigned long long madeTracks = 0;
   long ev = 0;
   while (r.Next() && (nEvents < 0 || ev < nEvents)) {
     ++ev;
@@ -150,15 +164,13 @@ int main(int argc, char** argv) {
                                     nStubs[i],
                                     mva[i],
                                     hitPattern[i]);
-      MadeSets made;
       const Windows w1 = chain.otWindows(t, store);
       const OuterStage outer = chain.rankOuter(t, w1);
-      const Projection p = chain.project(t, outer, made);
+      const Projection p = chain.project(t, outer);
       const Windows w5 = chain.innerWindows(t, p, store);
       const Rankings inner = chain.rankInner(t, p, w5);
-      const Combinations cb = chain.combine(t, Chain::crossedPattern(w1, w5), outer, inner, made);
-      const TrackResult res = chain.result(t, w1, outer, p, w5, inner, cb);
-      madeTracks += (res.info.status & smartpixels::brgblstatus::kSetMadeOnTheFly) != 0;
+      const FinalFit ff = chain.finalFit(t, outer, inner);
+      const TrackResult res = chain.result(t, w1, outer, p, w5, inner, ff);
       oRun = *run;
       oLumi = *lumi;
       oEvent = *event;
@@ -176,6 +188,13 @@ int main(int argc, char** argv) {
         scoreTop[s] = si.scoreTop;
         scoreSecond[s] = si.scoreSecond;
         kept[s] = si.clusterIndex;
+        flags[s] = si.flags;
+        const Candidate* top = isOuter(s) ? outer.kept[s].cluster : inner[s].best;
+        const Candidate* second = isOuter(s) ? nullptr : inner[s].second;
+        topU[s] = top ? top->otU : -999.;
+        topV[s] = top ? top->otDz : -999.;
+        secondU[s] = second ? second->otU : -999.;
+        secondV[s] = second ? second->otDz : -999.;
         postU[s] = si.postU;
         postV[s] = si.postV;
         cxxU[s] = si.cxxU;
@@ -189,19 +208,25 @@ int main(int argc, char** argv) {
       for (int k = 0; k < kNPar; ++k) {
         proj[k] = res.info.stepCorrection[k];
         fit[k] = res.fit[k];
-        setVar[k] = res.info.setCovDiagonal[k];
+        fitVariance[k] = res.info.variance[k];
+        correction[k] = ff.correction(k);
       }
       chi2Proj = res.info.chi2Projection;
       nOuterProj = res.info.nOuterProjection;
       for (int k = 0; k < kNCombinations; ++k) {
-        cost[k] = cb.cost[k];
-        chi2All[k] = cb.chi2[k];
-        nskip[k] = cb.skips[k];
+        cost[k] = ff.cost[k];
+        chi2Word[k] = ff.chi2[k];
+        nskip[k] = ff.skips[k];
       }
       best = res.info.keptCombination;
       chi2 = res.info.chi2;
-      setNumber = res.info.setNumber;
-      setCode = res.info.setCode;
+      chosenPattern = ff.chosenPattern;
+      fitSurfaces = ff.fitSurfaces;
+      fitPattern = res.info.fitPattern;
+      entryNumber = res.info.entryNumber;
+      entryPattern = res.info.entryPattern;
+      entryLadder = res.info.entryLadder;
+      addressRule = res.info.addressRule;
       for (int k = 0; k < kNRadii; ++k)
         radii[k] = res.info.radii[k];
       s1Surf.clear();
@@ -243,7 +268,8 @@ int main(int argc, char** argv) {
         const mva::SixOutputs six = mvas->six(x6, q, window, res.info.radii[0]);
         const mva::CorrectionOutputs corr = mvas->corrections(q, window);
         mvaWindow = window;
-        mvaClean = mvas->clean(x6, window);
+        mvaPassthrough = res.info.fitPattern == 0;
+        mvaClean = mvas->clean(x6, window, mvaPassthrough);
         for (int k = 0; k < 5; ++k) {
           mvaLogSig[k] = six.logSigma[k];
           mvaCorr[k] = corr.correction(k);
@@ -262,9 +288,8 @@ int main(int argc, char** argv) {
     }
   }
   tree.Write();
-  std::cout << ev << " events, " << tree.GetEntries() << " tracks; " << madeTracks
-            << " tracks with a coefficient set made on the fly; invalid sets: final " << payload.finalTable->invalidKeys().size()
-            << ", step 1 " << payload.step1Table->invalidKeys().size() << "; payload built in " << built.count()
-            << " s\n";
+  std::cout << ev << " events, " << tree.GetEntries() << " tracks; " << payload.finalTable->size()
+            << " final-fit entries, " << payload.step1Table->size() << " step-1 keys (" << payload.step1Table->invalid()
+            << " invalid); payload built in " << built.count() << " s\n";
   return 0;
 }

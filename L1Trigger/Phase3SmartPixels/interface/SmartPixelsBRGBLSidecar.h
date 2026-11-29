@@ -30,17 +30,16 @@ namespace smartpixels {
     float chi2Step1 = -1.f, chi2Projection = -1.f;
     float chi2 = -999.f;
     uint8_t nCoordinates = 0;
-    uint8_t attachedPattern = 0, crossedPattern = 0;
-    int8_t z0Class = -1;
-    uint8_t setEtaBin = 0, setPtBin = 0;
-    uint16_t setCode = 0;
-    int32_t setNumber = -1;
+    uint8_t attachedPattern = 0, fitPattern = 0, fitLadder = 0, crossedPattern = 0;
+    uint8_t entryPattern = 0, entryEtaBin = 0, entryPtBin = 0, entryLadder = 0;
+    int8_t entryZ0Class = -1, addressRule = -1;
+    int16_t entryNumber = -1;
     int8_t keptCombination = -1;
     uint8_t skipsByChoice = 0;
     int8_t pairType = -1;
     float pairScore = -999.f;
     float stepCorrection[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
-    float setCovDiagonal[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
+    float variance[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
     float radii[brgbl::kNRadii] = {-999.f, -999.f, -999.f, -999.f, -999.f, -999.f};
   };
 
@@ -60,7 +59,7 @@ namespace smartpixels {
   };
 
   namespace brgblmva {
-    inline constexpr uint8_t kSix = 0x1, kCorrections = 0x2, kWord = 0x4;
+    inline constexpr uint8_t kSix = 0x1, kCorrections = 0x2, kWord = 0x4, kPassthroughTree = 0x8;
   }
   namespace brgblwindow {
     inline constexpr uint8_t kPrompt = 0, kDisplaced = 1;
@@ -71,12 +70,13 @@ namespace smartpixels {
 
   namespace brgblflag {
     inline constexpr uint8_t kCrossed = 0x1, kUsed = 0x2, kLeftEmptyByPrice = 0x4, kWindowOverSlots = 0x8,
-                             kReadWidthExceeded = 0x10;
+                             kReadWidthExceeded = 0x10, kInFit = 0x20, kMoved = 0x40, kNotReached = 0x80;
   }
   namespace brgblstatus {
-    inline constexpr uint16_t kFitPerformed = 0x1, kOuterCheckFired = 0x2, kSetMadeOnTheFly = 0x4,
+    inline constexpr uint16_t kFitPerformed = 0x1, kOuterCheckFired = 0x2, kStep1FirstSurfaceOnly = 0x4,
                               kAnyWindowOverSlots = 0x8, kAnyReadWidthExceeded = 0x10, kInvalidSetAvoided = 0x20,
-                              kUncoveredSurface = 0x40, kPairShiftUnavailable = 0x80;
+                              kMaximumCost = 0x40, kOutputSaturated = 0x80, kMoveSaturated = 0x100,
+                              kClusterNotReached = 0x200;
   }
 
 }  // namespace smartpixels
