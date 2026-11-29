@@ -247,7 +247,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::fillDescriptions(edm::ConfigurationDesc
                         "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
   desc.add<int>("setNumberBits", 12)
-      ->setComment("width of the set number; all ones: no set, all ones - 1: out of range");
+      ->setComment("width of the set number, at least the layout's; all ones: no set, all ones - 1: out of range");
   desc.add<bool>("corrections", true)
       ->setComment("the correction network; without it the corrected tracks are the fit");
   desc.add<bool>("mvaAbsent", false)->setComment("no model for this track set: empty MVA records");

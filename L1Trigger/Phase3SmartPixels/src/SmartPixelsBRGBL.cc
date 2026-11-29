@@ -124,7 +124,8 @@ namespace smartpixels::brgbl {
     void checkFormats(const Constants& c) {
       const IntegerFormat& f = c.integer;
       auto refuse = [](const char* what) { throw cms::Exception("Configuration") << "integer format: " << what; };
-      if (f.zShift < 1 || f.storedBits < 2 || f.varianceBits < 1 || f.chi2Bits < 1 || f.chi2Bits > 62)
+      if (f.zShift < 1 || f.storedBits < 2 || f.intBits < 1 || f.fracBits < 1 || f.zBits < 1 || f.varianceBits < 1 ||
+          f.chi2Bits < 1 || f.chi2Bits > 62)
         refuse("a width or shift out of range");
       if (f.intBits + f.fracBits + f.storedBits + 3 > 62 || f.intBits + f.fracBits + f.zBits + 3 > 62)
         refuse("the sums do not fit 64 bits");
@@ -223,6 +224,8 @@ namespace smartpixels::brgbl {
   }
 
   void ClusterStore::add(int surface, double z, Cluster c) {
+    if (!std::isfinite(c.r) || !std::isfinite(c.phi) || !std::isfinite(c.z))
+      return;
     if (!std::isfinite(c.dirPhi) || !std::isfinite(c.dirCotTheta))
       c.dirPhi = c.dirCotTheta = kNoDirection;
     lists_[slot(surface, z >= 0 ? 1 : -1)].push_back(c);
@@ -694,7 +697,7 @@ namespace smartpixels::brgbl {
   }
 
   // A track with a non-finite field keeps its parameters; its variances are the prior's at |eta| 0 and the lowest pT
-  // bin edge, the widest the variance unit was chosen for.
+  // bin edge, a fixed place.
   TrackResult Chain::passThrough(const OTTrack& t) const {
     TrackResult res;
     res.fit = t.p;
@@ -890,8 +893,6 @@ namespace smartpixels::brgbl {
         continue;
       const bool inFitSurfaces = f.fitSurfaces >> s & 1;
       if (inFitSurfaces) {
-        if (!entry)
-          continue;
         if (f.option[s] == 2) {
           si.flags |= brgblflag::kLeftEmptyByPrice;
           continue;
