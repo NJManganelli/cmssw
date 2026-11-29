@@ -118,7 +118,8 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
                            "bits: 0 fit performed, 1 outer check fired, 2 step 1 on its first surface alone, 3 a "
                            "window over its slots, 4 a read width exceeded, 5 no step-1 fit or no combination, 6 kept "
                            "combination at the maximum cost, 7 a fitted parameter at the output range, 8 a word of "
-                           "the other-ladder move saturated, 9 a cluster the OT helix does not reach");
+                           "the other-ladder move saturated, 9 a cluster the OT helix does not reach, 10 a non-finite "
+                           "field (the OT track passed through)");
   trk->addColumn<uint8_t>("nOuterStep1", nOuter1, "outer clusters in the step-1 fit");
   trk->addColumn<uint8_t>("nOuterProjection", nOuterProj, "outer clusters in the projection after the outer check");
   trk->addColumn<float>("chi2Step1", chi2Step1, "step-1 chi2 (-1 without outer clusters)");
@@ -265,7 +266,7 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   link->addColumn<int32_t>("trackIdx", lTrack, "index of the track in " + trackTable_);
   link->addColumn<uint8_t>("surface", lSurface, "0-7: IL1-IL4, ID1-ID4");
   link->addColumn<int32_t>("clusterIdx", lCluster, "index of the cluster in " + clusterTable_);
-  link->setDoc("clusters kept by the BR-GBL fit, one entry per track-cluster pair");
+  link->setDoc("clusters attached to the BR-GBL track, in the fit or not, one entry per track-cluster pair");
 
   iEvent.put(std::move(trk), "track");
   iEvent.put(std::move(surf), "surface");
@@ -276,7 +277,8 @@ void L1SmartPixelsBRGBLTableProducer::fillDescriptions(edm::ConfigurationDescrip
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tSmartPixelsBRGBLTrackProducer", "Level1TTTracks"));
   desc.add<std::string>("mvas", "")->setComment("label of the BR-GBL MVA producer; empty: no MVA columns");
-  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json");
+  desc.add<std::string>("payloadManifest",
+                        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
   desc.add<int>("setNumberBits", 16);
   desc.add<std::string>("trackTableName", "L1TSmartPixelsBRGBLTrack");

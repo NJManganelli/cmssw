@@ -23,7 +23,7 @@ namespace smartpixels::brgbl {
       return std::clamp(b, 0, 3);
     }
 
-    int etaBin(double absEta) { return std::min(static_cast<int>(absEta / 0.1), 25); }
+    int etaBin(double absEta) { return binIndex(absEta, 0.1, 26); }
 
     std::pair<double, double> residuals(int s, const Cluster& c, const Params& p) {
       const double u = c.r * wrapPhi(c.phi - phiAtR(c.r, p));
@@ -95,7 +95,7 @@ namespace smartpixels::brgbl {
   }
 
   std::pair<double, double> NarrowedWindowTable::window(int surface, int nOuter, double pt, double absEta) const {
-    const int eb = std::min(static_cast<int>(absEta / 0.2), kNEtaBins - 1);
+    const int eb = binIndex(absEta, 0.2, kNEtaBins);
     const int pb = pt < 3. ? 0 : (pt < 5. ? 1 : 2);
     return tab_[surface][std::min(nOuter, kNOuter - 1)][eb][pb];
   }
@@ -118,6 +118,27 @@ namespace smartpixels::brgbl {
         throw cms::Exception("SmartPixelsBRGBL") << path_ << ": non-finite input";
     return bdt_->decision_function(x).at(0);
   }
+
+  namespace {
+    // The words of the integer format must leave positive shifts and fit 64-bit sums of at most eight products.
+    void checkFormats(const Constants& c) {
+      const IntegerFormat& f = c.integer;
+      auto refuse = [](const char* what) { throw cms::Exception("Configuration") << "integer format: " << what; };
+      if (f.zShift < 1 || f.storedBits < 2 || f.varianceBits < 1 || f.chi2Bits < 1 || f.chi2Bits > 62)
+        refuse("a width or shift out of range");
+      if (f.intBits + f.fracBits + f.storedBits + 3 > 62 || f.intBits + f.fracBits + f.zBits + 3 > 62)
+        refuse("the sums do not fit 64 bits");
+      using W = MoveFormat;
+      const auto e = [&](W::Word w) { return c.move.words[w].first; };
+      if (e(W::kPhi0) - e(W::kMiddleRadius) - e(W::kRInv) < 1 ||
+          e(W::kMoved) - e(W::kRadiusDifference) - e(W::kPhi0) < 1 ||
+          e(W::kMoved) - e(W::kRadiusDifference) - e(W::kTanL) < 1)
+        refuse("a shift of the other-ladder move is not positive");
+      for (const auto& [exponent, bits] : c.move.words)
+        if (bits < 2 || bits > 30)
+          refuse("a word of the other-ladder move out of range");
+    }
+  }  // namespace
 
   Payload::Payload(const std::string& manifest) {
     const PayloadFiles files(manifest);
@@ -184,6 +205,7 @@ namespace smartpixels::brgbl {
                                                                   "moved amount"}};
     for (int w = 0; w < MoveFormat::kNWords; ++w)
       constants.move.words[w] = {mw.at(moveWords[w]).at(0).get<int>(), mw.at(moveWords[w]).at(1).get<int>()};
+    checkFormats(constants);
 
     outerWindows = std::make_unique<OTWindowTable>(json("common_windows_outer99.json"), "0.99");
     innerWindows = std::make_unique<OTWindowTable>(json("common_windows_inner98.json"), "0.98");
@@ -192,8 +214,18 @@ namespace smartpixels::brgbl {
       rankers[s] = forest(prefix + "rank_" + kSurfaceName[s] + ".json");
     pairRanker = forest(prefix + "pair_ID3ID4.json");
     model = std::make_unique<Model>(json(prefix + "model.json"));
-    finalTable = std::make_unique<FinalTable>(json(prefix + "final_entries.json"), json(prefix + "final_address.json"));
+    if (model->nZ0Classes() != 8)
+      throw cms::Exception("Configuration")
+          << "the model has " << model->nZ0Classes() << " z0 classes; the address table has 8";
+    finalTable = std::make_unique<FinalTable>(
+        json(prefix + "final_entries.json"), json(prefix + "final_address.json"), constants.integer);
     step1Table = std::make_unique<Step1Table>(json(prefix + "step1_table.json"));
+  }
+
+  void ClusterStore::add(int surface, double z, Cluster c) {
+    if (!std::isfinite(c.dirPhi) || !std::isfinite(c.dirCotTheta))
+      c.dirPhi = c.dirCotTheta = kNoDirection;
+    lists_[slot(surface, z >= 0 ? 1 : -1)].push_back(c);
   }
 
   void ClusterStore::finalize() {
@@ -235,6 +267,9 @@ namespace smartpixels::brgbl {
     in[kOTMVA1] = trkMVA1;
     for (int b = 0; b < 7; ++b)
       in[kOTHitBit0 + b] = (hitPattern >> b) & 1;
+    t.finite = std::isfinite(pt) && pt > 0 &&
+               std::all_of(p.begin(), p.end(), [](double x) { return std::isfinite(x); }) &&
+               std::all_of(in.begin(), in.end(), [](float x) { return std::isfinite(x); });
     return t;
   }
 
@@ -349,8 +384,7 @@ namespace smartpixels::brgbl {
     f.set = pl_.step1Table->find(etaBin(std::abs(t.eta)), ptBin4(t.pt), code, pattern);
     if (!f.set)
       return f;
-    f.m = 2 * pts.size();
-    Eigen::VectorXd x(f.m);
+    Eigen::VectorXd x(2 * pts.size());
     for (size_t i = 0; i < pts.size(); ++i) {
       x(2 * i) = pts[i].u;
       x(2 * i + 1) = sg * pts[i].dz;
@@ -398,6 +432,8 @@ namespace smartpixels::brgbl {
   }
 
   TrackResult Chain::run(const OTTrack& t, const ClusterStore& store) const {
+    if (!t.finite)
+      return passThrough(t);
     const Windows w1 = otWindows(t, store);
     const OuterStage outer = rankOuter(t, w1);
     const Projection p = project(t, outer);
@@ -649,18 +685,38 @@ namespace smartpixels::brgbl {
     return r.bestScore >= pl_.constants.scoreThreshold ? r.best : nullptr;
   }
 
+  void Chain::priorVariances(double absEta, double pt, BRGBLTrackInfo& info) const {
+    const Constants& k = pl_.constants;
+    const Mat5 prior = pl_.model->prior(absEta, pt);
+    const double lim = std::ldexp(1., k.integer.varianceBits) - 1;
+    for (int i = 0; i < kNPar; ++i)
+      info.variance[i] = std::clamp(std::nearbyint(prior(i, i) / k.varianceUnit[i]), 1., lim) * k.varianceUnit[i];
+  }
+
+  // A track with a non-finite field keeps its parameters; its variances are the prior's at |eta| 0 and the lowest pT
+  // bin edge, the widest the variance unit was chosen for.
+  TrackResult Chain::passThrough(const OTTrack& t) const {
+    TrackResult res;
+    res.fit = t.p;
+    res.projection = t.p;
+    res.info.status = brgblstatus::kNonFiniteInput;
+    priorVariances(0., 2., res.info);
+    return res;
+  }
+
   const Candidate* Chain::top(int s, const OuterStage& outer, const Rankings& inner) const {
     return isOuter(s) ? outer.kept[s].cluster : innerTop(inner[s]);
   }
 
-  // The combinations are defined on the clusters that exist: "leave the first outer cluster out" is the first outer
-  // surface of the fit with a cluster, so no relabelling by the entry's positions is needed here.
+  // The pairs are the surfaces of the fit that have a cluster, in surface order; a combination's leave-out options
+  // index into them, and a surface of the entry without a cluster joins the left-out group at no price.
   FinalFit Chain::finalFit(const OTTrack& t, const OuterStage& outer, const Rankings& inner) const {
     const Constants& k = pl_.constants;
     const FinalTable& table = *pl_.finalTable;
     FinalFit f;
     f.chi2.fill(k.integer.chi2Max());
     f.cost.fill(std::numeric_limits<int64_t>::max());
+    f.option.fill(-1);
     for (const auto& surfaces : {kOuter, kInner}) {
       int n = 0;
       for (int s : surfaces)
@@ -675,23 +731,24 @@ namespace smartpixels::brgbl {
     f.address =
         table.address(etaBin(std::abs(t.eta)), ptBin4(t.pt), pl_.model->z0Class(t.p[kZ0] * sg), f.chosenPattern);
     f.fitSurfaces = f.chosenPattern & f.address.pattern;
+    std::array<int, kNSurf> pairIndex{};
+    std::vector<int> outerPair, innerPair;
     int ladder = 0;
     for (int s = 0; s < kNSurf; ++s)
       if (f.fitSurfaces >> s & 1) {
-        (isOuter(s) ? f.outerPair : f.innerPair).push_back(s);
+        auto& pair = isOuter(s) ? outerPair : innerPair;
+        pairIndex[s] = pair.size();
+        pair.push_back(s);
         if (!isDisc(s))
           ladder |= ladderBit(s, top(s, outer, inner)->c->r);
       }
     f.entry = table.entryNumber(f.address, ladder);
     const Entry& e = table.entry(f.entry);
-    if (!e.valid)
-      return f;
-
     const int ns = e.surfaces.size();
-    auto pairIndex = [](const std::vector<int>& pair, int s) {
-      return int(std::find(pair.begin(), pair.end(), s) - pair.begin());
-    };
     constexpr std::array<std::array<int, 2>, 3> kOuterOptions{{{{0, 0}}, {{0, 2}}, {{2, 0}}}};
+    auto option = [&](int c, int s) {
+      return isOuter(s) ? kOuterOptions[c / 9][pairIndex[s]] : std::array<int, 2>{{c % 9 / 3, c % 3}}[pairIndex[s]];
+    };
     std::array<std::pair<double, double>, kNSurf> move{};
     std::array<bool, kNSurf> otherLadder{}, moveSaturated{};
     std::array<Vec5, kNCombinations> d;
@@ -700,7 +757,7 @@ namespace smartpixels::brgbl {
     for (int c = 0; c < kNCombinations; ++c) {
       if (c == 1) {
         const Vec5 direction = f.chi2[0] < k.integer.chi2Max() ? d[0] : Vec5::Zero();
-        for (int s : f.innerPair) {
+        for (int s : innerPair) {
           const Candidate *a = top(s, outer, inner), *b = inner[s].second;
           if (isDisc(s) || !b || ladderBit(s, a->c->r) == ladderBit(s, b->c->r))
             continue;
@@ -711,8 +768,6 @@ namespace smartpixels::brgbl {
           moveSaturated[s] = saturated;
         }
       }
-      const auto& oo = kOuterOptions[c / 9];
-      const std::array<int, 2> io{{c % 9 / 3, c % 3}};
       int skips = 0;
       for (int j = 0; j < ns; ++j) {
         const int s = e.surfaces[j];
@@ -721,13 +776,12 @@ namespace smartpixels::brgbl {
           group[c] |= 1 << j;
           continue;
         }
-        const int option = isOuter(s) ? oo[pairIndex(f.outerPair, s)] : io[pairIndex(f.innerPair, s)];
-        if (option == 2) {
+        if (option(c, s) == 2) {
           group[c] |= 1 << j;
           ++skips;
           continue;
         }
-        const bool second = option == 1 && inner[s].second;
+        const bool second = option(c, s) == 1 && inner[s].second;
         const Candidate* cl = second ? inner[s].second : top(s, outer, inner);
         x[2 * j] = cl->otU + (second ? move[s].first : 0.);
         x[2 * j + 1] = cl->otDz + (second ? move[s].second : 0.);
@@ -744,13 +798,15 @@ namespace smartpixels::brgbl {
         f.best = c;
     }
     f.correction = d[f.best];
-    f.outerOption = kOuterOptions[f.best / 9];
-    f.innerOption = {{f.best % 9 / 3, f.best % 3}};
+    f.group = group[f.best];
     f.skipsByChoice = f.skips[f.best];
-    for (int s : f.innerPair)
-      if (otherLadder[s] && f.innerOption[pairIndex(f.innerPair, s)] == 1) {
-        f.moved[s] = true;
-        f.moveSaturated |= moveSaturated[s];
+    for (int s = 0; s < kNSurf; ++s)
+      if (f.fitSurfaces >> s & 1) {
+        f.option[s] = option(f.best, s) == 1 && !inner[s].second ? 0 : option(f.best, s);
+        if (otherLadder[s] && f.option[s] == 1) {
+          f.moved[s] = true;
+          f.moveSaturated |= moveSaturated[s];
+        }
       }
     return f;
   }
@@ -836,14 +892,11 @@ namespace smartpixels::brgbl {
       if (inFitSurfaces) {
         if (!entry)
           continue;
-        const int option =
-            isOuter(s) ? f.outerOption[std::find(f.outerPair.begin(), f.outerPair.end(), s) - f.outerPair.begin()]
-                       : f.innerOption[std::find(f.innerPair.begin(), f.innerPair.end(), s) - f.innerPair.begin()];
-        if (option == 2) {
+        if (f.option[s] == 2) {
           si.flags |= brgblflag::kLeftEmptyByPrice;
           continue;
         }
-        if (option == 1 && inner[s].second) {
+        if (f.option[s] == 1) {
           c = inner[s].second;
           si.choice = brgblchoice::kSecond;
         } else
@@ -876,25 +929,16 @@ namespace smartpixels::brgbl {
       si.postU = c->otU + D.row(0).dot(shift);
       si.postV = c->otDz + D.row(1).dot(shift);
     }
-    res.fitPerformed = info.fitPattern != 0;
     for (int s = 0; s < kNSurf; ++s)
       info.nCoordinates += 2 * (info.fitPattern >> s & 1);
     if (f.best >= 0)
       info.chi2 = std::ldexp(double(f.chi2[f.best]), -k.integer.chi2FracBits);
-    if (res.fitPerformed) {
+    if (info.fitPattern) {
       info.status |= brgblstatus::kFitPerformed;
-      int group = 0;
-      for (size_t j = 0; j < entry->surfaces.size(); ++j)
-        if (!(info.fitPattern >> entry->surfaces[j] & 1))
-          group |= 1 << j;
       for (int i = 0; i < kNPar; ++i)
-        info.variance[i] = double(entry->fits[group].variance[i]) * k.varianceUnit[i];
-    } else {
-      const Mat5 prior = pl_.model->prior(absEta, t.pt);
-      const double lim = std::ldexp(1., k.integer.varianceBits) - 1;
-      for (int i = 0; i < kNPar; ++i)
-        info.variance[i] = std::clamp(std::nearbyint(prior(i, i) / k.varianceUnit[i]), 1., lim) * k.varianceUnit[i];
-    }
+        info.variance[i] = double(entry->fits[f.group].variance[i]) * k.varianceUnit[i];
+    } else
+      priorVariances(absEta, t.pt, info);
     info.crossedPattern = crossedPattern(w1, w5);
 
     std::array<double, kNSurf> radii;

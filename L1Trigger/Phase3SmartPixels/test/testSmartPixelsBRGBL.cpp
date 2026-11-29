@@ -11,10 +11,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <unistd.h>
@@ -234,14 +238,14 @@ TEST_CASE("brgbl track MVAs: the fixed-point layer rounds half up and saturates"
   CHECK_THROWS(net.layer("p"));
   CHECK_THROWS(Network(nlohmann::json::parse(R"({"q":8,"inputs":[],"layers":{}})")));
   CHECK_THROWS(Network(nlohmann::json::parse(R"({"q":8,"rounding":"half_to_even","inputs":[],"layers":{}})")));
-  for (const auto& [v, r] : std::vector<std::pair<double, int64_t>>{
-           {0.5, 0}, {1.5, 2}, {2.5, 2}, {2.4999, 2}, {2.5001, 3}, {-0.5, 0}, {-1.5, -2}, {-2.5, -2}, {-2.6, -3}})
-    CHECK(roundHalfEven(v) == r);
   CHECK(o[0] == 2.0);
 }
 
 TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
   using namespace smartpixels::brgbl::mva;
+  for (const auto& [v, r] : std::vector<std::pair<double, int64_t>>{
+           {0.5, 0}, {1.5, 2}, {2.5, 2}, {2.4999, 2}, {2.5001, 3}, {-0.5, 0}, {-1.5, -2}, {-2.5, -2}, {-2.6, -3}})
+    CHECK(roundHalfEven(v) == r);
   const auto layout = nlohmann::json::parse(
       R"({"fields":[{"name":"valid","bits":1,"kind":"flag"},
                     {"name":"z0","bits":16,"kind":"signed","range":20.47},
@@ -346,7 +350,8 @@ TEST_CASE("brgbl chain: a track without clusters keeps the OT parameters", "[brg
   const Rankings inner = chain.rankInner(t, p, w5);
   const FinalFit f = chain.finalFit(t, outer, inner);
   const TrackResult res = chain.result(t, w1, outer, p, w5, inner, f);
-  CHECK(!res.fitPerformed);
+  CHECK(res.info.fitPattern == 0);
+  CHECK(!(res.info.status & smartpixels::brgblstatus::kFitPerformed));
   CHECK(res.fit == t.p);
   CHECK(f.chosenPattern == 0);
   CHECK(res.info.keptCombination == -1);
@@ -360,6 +365,14 @@ TEST_CASE("brgbl chain: a track without clusters keeps the OT parameters", "[brg
     CHECK(res.info.variance[i] == float(std::nearbyint(prior(i, i) / unit) * unit));
   }
   CHECK(chain.run(t, store).fit == t.p);
+  CHECK(!(chain.run(t, store).info.status & smartpixels::brgblstatus::kOutputSaturated));
+
+  // the output ranges apply to every track: z0 beyond 20.47 cm saturates
+  OTTrack far = t;
+  far.p[kZ0] = 21.;
+  const TrackResult sat = chain.run(far, store);
+  CHECK(sat.fit[kZ0] == pl.constants.outputRange[kZ0]);
+  CHECK(sat.info.status & smartpixels::brgblstatus::kOutputSaturated);
 }
 
 TEST_CASE("brgbl forest: the splitting convention and a split value", "[brgbl]") {
@@ -728,17 +741,411 @@ TEST_CASE("brgbl chain: stage 7 on a constructed track", "[brgbl]") {
   CHECK(res.info.entryNumber == f.entry);
   CHECK(res.info.entryPattern == e.pattern);
   CHECK(res.info.addressRule == a.rule);
-  CHECK(res.fitPerformed == (res.info.fitPattern != 0));
+  CHECK(bool(res.info.status & smartpixels::brgblstatus::kFitPerformed) == (res.info.fitPattern != 0));
   int group = 0;
   for (size_t j = 0; j < e.surfaces.size(); ++j)
     if (!(res.info.fitPattern >> e.surfaces[j] & 1))
       group |= 1 << j;
-  if (res.fitPerformed)
+  if (res.info.fitPattern)
     for (int i = 0; i < kNPar; ++i)
       CHECK(res.info.variance[i] == float(double(e.fits[group].variance[i]) * k.varianceUnit[i]));
   for (int i = 0; i < kNPar; ++i)
     CHECK(res.fit[i] == std::clamp(t.p[i] + f.correction(i), -k.outputRange[i], k.outputRange[i]));
-  CHECK(bool(res.surfaces[kIL1].flags & smartpixels::brgblflag::kMoved) == (f.innerOption[0] == 1));
+  CHECK(bool(res.surfaces[kIL1].flags & smartpixels::brgblflag::kMoved) == (f.option[kIL1] == 1));
   for (int s = kIL1; s <= kIL4; ++s)
     CHECK(bool(res.surfaces[s].flags & smartpixels::brgblflag::kInFit) == bool(res.info.fitPattern >> s & 1));
+}
+
+TEST_CASE("brgbl non-finite inputs: the track passes through, the bins are total", "[brgbl]") {
+  CHECK(binIndex(std::nan(""), 0.1, 26) == 0);
+  CHECK(binIndex(-1., 0.1, 26) == 0);
+  CHECK(binIndex(0.35, 0.1, 26) == 3);
+  CHECK(binIndex(2.55, 0.1, 26) == 25);
+  CHECK(binIndex(std::numeric_limits<double>::infinity(), 0.1, 26) == 25);
+  const Payload& pl = payload();
+  const Chain chain(pl, true);
+  CHECK(pl.model->sigma(kIL1, std::nan(""), 0) == pl.model->sigma(kIL1, 0., 0));
+  CHECK(pl.model->prior(std::nan(""), 3.).allFinite());
+
+  const Params p{0., 1., 3e-3, 0.3, 0.6};
+  const double pt = 0.0114257 / 3e-3, nan = std::nan(""), inf = std::numeric_limits<double>::infinity();
+  auto make = [&](Params q, double ptq, double var, double chi2, double mva) {
+    Params v{};
+    v.fill(var);
+    return makeOTTrack(q, ptq, v, chi2, 0.5, 0.5, 5, mva, 0x3f);
+  };
+  // the store: a cluster on IL3 and one on IL1 near the track, one with an undefined direction, one at NaN radius
+  ClusterStore store;
+  for (int s : {kIL1, kIL3}) {
+    const double r = s == kIL1 ? 2.9 : 10.3;
+    store.add(s, zAtR(r, p), Cluster{r, phiAtR(r, p), zAtR(r, p), dirPhiAtR(r, p), p[kTanL], s});
+  }
+  store.add(kIL2, zAtR(5.9, p), Cluster{5.9, phiAtR(5.9, p), zAtR(5.9, p), nan, inf, 7});
+  store.add(kIL4, 5., Cluster{nan, phiAtR(14.5, p), 5., 0., 0., 8});
+  store.finalize();
+  CHECK(store.clusters(kIL2, 1).front().dirPhi == kNoDirection);
+  CHECK(store.clusters(kIL2, 1).front().dirCotTheta == kNoDirection);
+  const OTTrack good = make(p, pt, 1e-6, 0.5, 0.5);
+  REQUIRE(good.finite);
+  REQUIRE_NOTHROW(chain.run(good, store));
+  CHECK(!(chain.run(good, store).info.status & smartpixels::brgblstatus::kNonFiniteInput));
+
+  std::vector<OTTrack> bad;
+  for (int i = 0; i < kNPar; ++i)
+    for (double x : {nan, inf}) {
+      Params q = p;
+      q[i] = x;
+      bad.push_back(make(q, pt, 1e-6, 0.5, 0.5));
+    }
+  for (double x : {nan, inf, 0., -1.})
+    bad.push_back(make(p, x, 1e-6, 0.5, 0.5));
+  for (double x : {nan, inf}) {
+    bad.push_back(make(p, pt, x, 0.5, 0.5));
+    bad.push_back(make(p, pt, 1e-6, x, 0.5));
+    bad.push_back(make(p, pt, 1e-6, 0.5, x));
+  }
+  Mat5 prior = pl.model->prior(0., 2.);
+  for (const auto& t : bad) {
+    CHECK(!t.finite);
+    TrackResult res;
+    REQUIRE_NOTHROW(res = chain.run(t, store));
+    CHECK(res.info.status == smartpixels::brgblstatus::kNonFiniteInput);
+    CHECK(res.info.keptCombination == -1);
+    CHECK(res.info.attachedPattern == 0);
+    for (int i = 0; i < kNPar; ++i) {
+      const double unit = pl.constants.varianceUnit[i];
+      CHECK(res.info.variance[i] == float(std::nearbyint(prior(i, i) / unit) * unit));
+      CHECK((std::isnan(t.p[i]) ? std::isnan(res.fit[i]) : res.fit[i] == t.p[i]));
+    }
+  }
+}
+
+namespace {
+  // A track at a given place of the address table with clusters placed by hand: the first cluster added to a surface
+  // is its top (outer: kept), the second the inner surface's second candidate.
+  struct Constructed {
+    OTTrack t;
+    std::deque<Cluster> clusters;
+    Windows w1{}, w5{};
+    OuterStage outer;
+    Rankings inner;
+
+    Constructed(const Model& m, int etaBin, int ptBin, int z0Class) {
+      const std::array<double, 4> pts{{2.5, 4., 7., 15.}};
+      t.eta = (etaBin + 0.5) * 0.1;
+      t.pt = pts[ptBin];
+      double z0 = -20;
+      while (z0 < 20 && m.z0Class(z0) != z0Class)
+        z0 += 0.05;
+      t.p = {0., z0, m.kBend() / t.pt, 0.3, std::sinh(t.eta)};
+    }
+    Constructed(const Constructed&) = delete;
+    void add(int s, double r, double u, double v) {
+      clusters.push_back(Cluster{r, 0.3, 1., 0.3, t.p[kTanL], int(clusters.size())});
+      Window& w = isOuter(s) ? w1[s] : w5[s];
+      w.crossed = true;
+      ++w.count;
+      w.slots.push_back(Candidate{&clusters.back(), u, v, 0., 0., 0., u, v, int(w.slots.size())});
+    }
+    void finish() {
+      for (int s = 0; s < kNSurf; ++s) {
+        if (isOuter(s) && !w1[s].slots.empty())
+          outer.kept[s] = {&w1[s].slots[0], 0.9, -999};
+        if (!isOuter(s) && !w5[s].slots.empty()) {
+          const bool second = w5[s].slots.size() > 1;
+          inner[s] = Ranking{second ? std::vector<double>{0.9, 0.4} : std::vector<double>{0.9},
+                             &w5[s].slots[0],
+                             second ? &w5[s].slots[1] : nullptr,
+                             0.9,
+                             second ? 0.4 : -999.};
+        }
+      }
+    }
+  };
+
+  constexpr std::array<double, 8> kSurfaceRadius{{2.78, 5.91, 10.23, 14.42, 8., 8., 8., 8.}};
+
+  // The first place where the address table sends `pattern` to a stored pattern accepted by `want`.
+  std::optional<std::array<int, 3>> findPlace(const FinalTable& table,
+                                              int pattern,
+                                              const std::function<bool(int)>& want) {
+    for (int e = 0; e < 26; ++e)
+      for (int p = 0; p < 4; ++p)
+        for (int c = 0; c < 8; ++c)
+          if (want(table.address(e, p, c, pattern).pattern))
+            return std::array<int, 3>{{e, p, c}};
+    return std::nullopt;
+  }
+
+  // The integer fit a combination should give: options per surface (0 top, 1 second, 2 left out), the second's move.
+  IntegerFit expectedFit(const Payload& pl,
+                         const Constructed& k,
+                         const FinalFit& f,
+                         const std::array<int, kNSurf>& options,
+                         const std::pair<double, double>& move = {0., 0.}) {
+    const Entry& e = pl.finalTable->entry(f.entry);
+    std::vector<double> x(2 * e.surfaces.size(), 0.);
+    int group = 0;
+    for (size_t j = 0; j < e.surfaces.size(); ++j) {
+      const int s = e.surfaces[j];
+      const int o = (f.fitSurfaces >> s & 1) ? options[s] : 2;
+      if (o == 2) {
+        group |= 1 << j;
+        continue;
+      }
+      const Candidate& c = isOuter(s) ? *k.outer.kept[s].cluster : k.w5[s].slots[o];
+      x[2 * j] = c.otU + (o == 1 ? move.first : 0.);
+      x[2 * j + 1] = c.otDz + (o == 1 ? move.second : 0.);
+    }
+    return group == (1 << e.surfaces.size()) - 1 ? IntegerFit() : integerFit(e, group, x, false, pl.constants.integer);
+  }
+}  // namespace
+
+TEST_CASE("brgbl chain: a pair with one cluster, ties, the maximum cost, the move at the maximum cost", "[brgbl]") {
+  const Payload& pl = payload();
+  const Chain chain(pl, true);
+  const int top = pl.constants.integer.chi2Max();
+  const int pattern = 1 << kIL4 | 1 << kIL1 | 1 << kIL2;
+  auto place = findPlace(*pl.finalTable, pattern, [](int stored) { return stored >> kIL3 & 1; });
+  if (!place)
+    place = findPlace(*pl.finalTable, pattern, [](int) { return true; });
+  REQUIRE(place);
+  const auto [e, pb, cls] = *place;
+  {
+    // the outer pair has one cluster (IL4): "(top, left out)" keeps it, "(left out, top)" leaves it out; the inner
+    // surfaces have no second, so every "second" option equals "top" and the earlier combination wins
+    Constructed k(*pl.model, e, pb, cls);
+    k.add(kIL4, 14.42, 2e-4, -3e-4);
+    k.add(kIL1, 2.78, 3e-4, 1e-3);
+    k.add(kIL2, 5.91, -2e-4, 5e-4);
+    k.finish();
+    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    REQUIRE(f.best >= 0);
+    CHECK(f.skips[9] == 0);
+    CHECK(f.cost[9] == f.cost[0]);
+    CHECK(f.skips[18] == 1);
+    CHECK(f.cost[18] == expectedFit(pl, k, f, {{0, 0, 0, 2}}).chi2 + pl.constants.priceWord);
+    CHECK(f.cost[1] == f.cost[0]);
+    CHECK(f.cost[3] == f.cost[0]);
+    int first = 0;
+    for (int c = 1; c < kNCombinations; ++c)
+      if (f.cost[c] < f.cost[first])
+        first = c;
+    CHECK(f.best == first);
+    CHECK(f.best != 1);
+    CHECK(f.best != 9);
+  }
+  {
+    // every cluster far off: every combination keeps an outer cluster at the maximum cost, the first is kept
+    Constructed k(*pl.model, 3, 1, 4);
+    for (auto [s, r] : {std::make_pair(kIL3, 10.23),
+                        std::make_pair(kIL4, 14.42),
+                        std::make_pair(kIL1, 2.78),
+                        std::make_pair(kIL2, 5.91)})
+      k.add(s, r, 50., 50.);
+    k.finish();
+    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    for (int c = 0; c < kNCombinations; ++c)
+      CHECK(f.atMaximumCost[c]);
+    CHECK(f.best == 0);
+    const TrackResult res = chain.result(k.t, k.w1, k.outer, Projection(), k.w5, k.inner, f);
+    CHECK(res.info.status & smartpixels::brgblstatus::kMaximumCost);
+    CHECK(res.info.chi2 == float(std::ldexp(double(top), -pl.constants.integer.chi2FracBits)));
+  }
+  {
+    // the top candidate on IL1 far off puts combination 0 at the maximum cost: the second on the other ladder is not
+    // moved
+    Constructed k(*pl.model, 3, 1, 4);
+    k.add(kIL3, 10.23, 2e-4, -3e-4);
+    k.add(kIL4, 14.42, -1e-4, 2e-4);
+    k.add(kIL1, 2.78, 50., 50.);
+    k.add(kIL1, 3.30, -2e-3, 4e-3);
+    k.add(kIL2, 5.91, -2e-4, 5e-4);
+    k.finish();
+    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    REQUIRE(f.chi2[0] == top);
+    const IntegerFit unmoved = expectedFit(pl, k, f, {{1, 0, 0, 0}});
+    CHECK(!unmoved.atMaximumCost());
+    CHECK(f.chi2[3] == unmoved.chi2);
+  }
+}
+
+TEST_CASE("brgbl chain: a cluster outside the stored pattern, and a third kept outer cluster, are attached unfitted",
+          "[brgbl]") {
+  const Payload& pl = payload();
+  const Chain chain(pl, true);
+  std::optional<std::array<int, 3>> place;
+  int pattern = 0;
+  for (int q = 1; q < 256 && !place; ++q) {
+    const int outer = (q >> kIL3 & 1) + (q >> kIL4 & 1) + (q >> kID3 & 1) + (q >> kID4 & 1);
+    const int inner = (q >> kIL1 & 1) + (q >> kIL2 & 1) + (q >> kID1 & 1) + (q >> kID2 & 1);
+    if (outer > 2 || inner > 2)
+      continue;
+    place = findPlace(*pl.finalTable, q, [q](int stored) { return (stored & q) != q; });
+    pattern = q;
+  }
+  REQUIRE(place);
+  {
+    Constructed k(*pl.model, (*place)[0], (*place)[1], (*place)[2]);
+    for (int s = 0; s < kNSurf; ++s)
+      if (pattern >> s & 1)
+        k.add(s, kSurfaceRadius[s], 1e-4, 1e-4);
+    k.finish();
+    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    CHECK(f.chosenPattern == pattern);
+    CHECK(f.fitSurfaces == (pattern & f.address.pattern));
+    const TrackResult res = chain.result(k.t, k.w1, k.outer, Projection(), k.w5, k.inner, f);
+    for (int s = 0; s < kNSurf; ++s)
+      if (pattern >> s & 1 && !(f.address.pattern >> s & 1)) {
+        const auto& si = res.surfaces[s];
+        CHECK(si.flags & smartpixels::brgblflag::kUsed);
+        CHECK(!(si.flags & smartpixels::brgblflag::kInFit));
+        CHECK(si.cxxU == float(std::pow(pl.model->sigma(s, std::abs(k.t.eta), 0), 2)));
+        CHECK(!(res.info.fitPattern >> s & 1));
+        CHECK(res.info.attachedPattern >> s & 1);
+      }
+  }
+  {
+    Constructed k(*pl.model, 3, 1, 4);
+    k.add(kIL3, 10.23, 2e-4, -3e-4);
+    k.add(kIL4, 14.42, -1e-4, 2e-4);
+    k.add(kID3, 8., 1e-4, 1e-4);
+    k.add(kIL1, 2.78, 3e-4, 1e-3);
+    k.finish();
+    const Projection p = chain.project(k.t, k.outer);
+    CHECK(p.nOuter == 2);
+    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    CHECK(!(f.chosenPattern >> kID3 & 1));
+    const TrackResult res = chain.result(k.t, k.w1, k.outer, p, k.w5, k.inner, f);
+    CHECK(res.surfaces[kID3].flags & smartpixels::brgblflag::kUsed);
+    CHECK(!(res.surfaces[kID3].flags & smartpixels::brgblflag::kInFit));
+  }
+}
+
+TEST_CASE("brgbl track MVAs: the passthrough tree for a track without a fitted cluster", "[brgbl]") {
+  const Payload& pl = payload();
+  const PayloadFiles files(kManifest);
+  const mva::TrackMVAs mvas(files, *pl.model, true);
+  const Chain chain(pl, true);
+  ClusterStore empty;
+  empty.finalize();
+  const OTTrack t = makeOTTrack(
+      {0.01, 2., 3e-3, -2.5, 0.7}, 0.0114257 / 3e-3, {1e-6, 1e-5, 1e-9, 1e-7, 1e-6}, 0.5, 0.5, 0.5, 5, 0.6, 0x3f);
+  const TrackResult res = chain.run(t, empty);
+  mva::TrackView v;
+  v.ot = t;
+  v.fit = res.fit;
+  v.info = &res.info;
+  v.surfaces = res.surfaces.data();
+  const mva::Outputs out = mvas.evaluate(v);
+  CHECK(out.passthrough);
+  const auto x = mvas.sixInputs(mvas.quantities(v));
+  CHECK(out.clean == mvas.clean(x, out.window, true));
+  CHECK(mvas.clean(x, out.window, true) != mvas.clean(x, out.window, false));
+  smartpixels::BRGBLTrackInfo fitted = res.info;
+  fitted.fitPattern = 1 << kIL3;
+  v.info = &fitted;
+  CHECK(!mvas.evaluate(v).passthrough);
+}
+
+namespace {
+  // A complete final-fit table of single-surface entries at (eta bin 0, pT bin 0), every address sent to the
+  // lowest surface of its pattern; `defect` plants one fault.
+  std::pair<nlohmann::json, nlohmann::json> tinyFinalTable(const std::string& defect) {
+    nlohmann::json entries = nlohmann::json::array();
+    auto entry = [&](int cf, int pattern, int ladder) {
+      nlohmann::json fit{{"eK", {0, 0, 0, 0, 0}},
+                         {"eP", 0},
+                         {"K", std::vector<int64_t>(10, 1)},
+                         {"P", {2, 0, 2}},
+                         {"var", {1, 1, 1, 1, 1}}};
+      entries.push_back({{"key", {0, 0, cf, pattern, ladder}},
+                         {"valid", true},
+                         {"u", {-8, -8}},
+                         {"cxx", {1., 1.}},
+                         {"fits", nlohmann::json::array({fit})}});
+    };
+    for (int s = kIL1; s <= kIL4; ++s) {
+      entry(0, 1 << s, 0);
+      entry(0, 1 << s, 1 << s);
+    }
+    for (int cf = 1; cf <= 8; ++cf)
+      for (int s = kID1; s <= kID4; ++s)
+        entry(cf, 1 << s, 0);
+    const int n = 26 * 4 * 8 * 256;
+    std::vector<int> pat(n, 0), e(n, 0), c(n, -1), p(n, 0), rule(n, 0);
+    for (int i = 0; i < n; ++i) {
+      const int q = i % 256, cls = i / 256 % 8;
+      for (int s = 0; s < kNSurf && !pat[i]; ++s)
+        if (q >> s & 1) {
+          pat[i] = 1 << s;
+          c[i] = isDisc(s) ? cls : -1;
+        }
+    }
+    if (defect == "missing ladder")
+      entries.erase(1);
+    if (defect == "out of order")
+      std::swap(entries[0], entries[1]);
+    if (defect == "not stored")
+      pat[3] = 0x03;
+    if (defect == "loses every cluster")
+      pat[1] = 0x02;
+    if (defect == "stored number beyond its word")
+      entries[0]["fits"][0]["K"][0] = int64_t(1) << 23;
+    if (defect == "variance beyond its word")
+      entries[0]["fits"][0]["var"][0] = 0;
+    if (defect == "invalid entry")
+      entries[0]["valid"] = false;
+    return {nlohmann::json{{"schema", "brgbl-final-entries-1"}, {"entries", entries}},
+            nlohmann::json{{"schema", "brgbl-final-address-1"},
+                           {"shape", {26, 4, 8, 256}},
+                           {"pat", pat},
+                           {"e", e},
+                           {"c", c},
+                           {"p", p},
+                           {"rule", rule}}};
+  }
+}  // namespace
+
+TEST_CASE("brgbl tables: planted defects are refused when the payload is read", "[brgbl]") {
+  const IntegerFormat format;
+  {
+    const auto [entries, address] = tinyFinalTable("");
+    REQUIRE_NOTHROW(FinalTable(entries, address, format));
+    const FinalTable table(entries, address, format);
+    const auto a = table.address(5, 2, 3, 0x24);
+    CHECK(a.pattern == 1 << kIL3);
+    CHECK(table.entry(table.entryNumber(a, 1 << kIL3)).ladder == 1 << kIL3);
+  }
+  for (const char* defect : {"missing ladder",
+                             "out of order",
+                             "not stored",
+                             "loses every cluster",
+                             "stored number beyond its word",
+                             "variance beyond its word",
+                             "invalid entry"}) {
+    INFO(defect);
+    const auto [entries, address] = tinyFinalTable(defect);
+    CHECK_THROWS(FinalTable(entries, address, format));
+  }
+
+  nlohmann::json keys = nlohmann::json::array();
+  const std::array<int, 4> outer{{kIL3, kIL4, kID3, kID4}};
+  for (int a = 0; a < 4; ++a)
+    for (int b = a; b < 4; ++b) {
+      const int pattern = 1 << outer[a] | 1 << outer[b];
+      const bool disc = pattern & 0xF0;
+      for (int e = 0; e < 26; ++e)
+        for (int p = 0; p < 4; ++p)
+          for (int ladder = 0; ladder < 16; ++ladder)
+            if ((ladder & ~pattern & 0x0F) == 0)
+              for (int cls = disc ? 1 : 0; cls <= (disc ? 8 : 0); ++cls)
+                keys.push_back({{"key", {e, p, ladder + 16 * cls, pattern}}, {"valid", false}});
+    }
+  const nlohmann::json step1{{"schema", "brgbl-step1-table-1"}, {"keys", keys}};
+  REQUIRE_NOTHROW(Step1Table(step1));
+  CHECK(Step1Table(step1).size() == 26 * 4 * 96);
+  nlohmann::json missing = step1;
+  missing["keys"].erase(17);
+  CHECK_THROWS(Step1Table(missing));
 }
