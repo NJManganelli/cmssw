@@ -81,10 +81,14 @@ come from the payload; nothing is computed from a fit model in the job.
   gives a k (TTTrack's convention, |1/R| pT = c B / 1e11 per cm) more than 1e-3 away from it, relatively.
 - The corrected track is the fit plus the five corrections.
 - The 192-bit word packs the fields of the payload's layout (`common_word192.json`) from bit 0 of `word[0]` upward;
-  the MVA fields use uniform steps between their training tracks' 0.1 % and 99.9 % points.
-- The set number carries the final-fit entry read; its width is a setting (`setNumberBits`, default 16). Two codes
+  the MVA fields use uniform steps between their training tracks' 0.1 % and 99.9 % points. The signed track
+  parameters round half up; a layout that does not say `"rounding": "half_up"` is refused.
+- The set number carries the final-fit entry read; its width is a setting (`setNumberBits`, default 12). Two codes
   are reserved: all ones for a track without a fit, all ones − 1 ("out of range"). The MVA producer warns at
   construction when entries would be out of range and counts the out-of-range tracks in its end-of-job message.
+- The surface pattern is the attached clusters' pattern. The "in the fit" mask (`inFit`) has bit j set when the j-th
+  surface of the entry read (surface order IL1 ... ID4) is fitted; it is zero without a fitted cluster.
+- The fit chi2 field is the bin of the chi2 word per fitted coordinate, on the payload's 16 edges; the top bin is open.
 
 ## Nano tables (per set)
 

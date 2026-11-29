@@ -4,6 +4,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -11,7 +12,10 @@
 
 namespace smartpixels::brgbl::mva {
 
-  int64_t roundHalfEven(double v);
+  inline int64_t roundHalfUp(double v) { return static_cast<int64_t>(std::floor(v + 0.5)); }
+
+  // The word's in-fit mask: bit j set when the j-th surface of the entry read (surface order IL1 ... ID4) is fitted.
+  int inFitMask(int entryPattern, int fitPattern);
 
   class Word {
   public:
