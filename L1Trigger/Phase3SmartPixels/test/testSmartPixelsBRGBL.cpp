@@ -244,10 +244,10 @@ TEST_CASE("brgbl track MVAs: the fixed-point layer rounds half up and saturates"
 TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
   using namespace smartpixels::brgbl::mva;
   for (const auto& [v, r] : std::vector<std::pair<double, int64_t>>{
-           {0.5, 0}, {1.5, 2}, {2.5, 2}, {2.4999, 2}, {2.5001, 3}, {-0.5, 0}, {-1.5, -2}, {-2.5, -2}, {-2.6, -3}})
-    CHECK(roundHalfEven(v) == r);
+           {0.5, 1}, {1.5, 2}, {2.5, 3}, {2.4999, 2}, {2.5001, 3}, {-0.5, 0}, {-1.5, -1}, {-2.5, -2}, {-2.6, -3}})
+    CHECK(roundHalfUp(v) == r);
   const auto layout = nlohmann::json::parse(
-      R"({"fields":[{"name":"valid","bits":1,"kind":"flag"},
+      R"({"rounding":"half_up","fields":[{"name":"valid","bits":1,"kind":"flag"},
                     {"name":"z0","bits":16,"kind":"signed","range":20.47},
                     {"name":"clean","bits":6,"kind":"range","range_from":"clean"},
                     {"name":"chi2","bits":4,"kind":"bins","edges":[0,1,2,4]},
@@ -286,7 +286,14 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
   CHECK(w.setNumberCode(70000) == 65534);
   CHECK(w.setNumberCode(-1) == 65534);
   CHECK(roundTrip(1, 0, 0, 0, w.setNumberCode(70000))[fSet] == 65534);
+  // a signed field rounds half up: half a step above zero is code 1, two and a half steps code 3
+  CHECK(roundTrip(1, lsb / 2, 0, 0, 0)[fZ0] == 1);
+  CHECK(roundTrip(1, 2.5 * lsb, 0, 0, 0)[fZ0] == 3);
+  CHECK(roundTrip(1, -lsb / 2, 0, 0, 0)[fZ0] == 0);
   CHECK_THROWS(Word(layout, ranges, 0));
+  auto halfEven = layout;
+  halfEven["rounding"] = "half_to_even";
+  CHECK_THROWS(Word(halfEven, ranges, 16));
   const Word layoutOnly(layout, 16);
   CHECK(layoutOnly.unpack(w.pack(std::vector<int64_t>(w.fields().size(), 1))) ==
         w.unpack(w.pack(std::vector<int64_t>(w.fields().size(), 1))));
@@ -1148,4 +1155,47 @@ TEST_CASE("brgbl tables: planted defects are refused when the payload is read", 
   nlohmann::json missing = step1;
   missing["keys"].erase(17);
   CHECK_THROWS(Step1Table(missing));
+}
+
+TEST_CASE("brgbl output word: the in-fit mask and the payload's layout", "[brgbl]") {
+  using namespace smartpixels::brgbl::mva;
+  // the mask follows the entry's surfaces in surface order, whatever their indices
+  CHECK(inFitMask(0x0F, 0x0F) == 0xF);
+  CHECK(inFitMask(0x0F, 0x05) == 0x5);
+  CHECK(inFitMask(0xC3, 1 << kIL2 | 1 << kID4) == 0xA);
+  CHECK(inFitMask(0x34, 1 << kID1) == 0x2);
+  CHECK(inFitMask(0x34, 1 << kIL1) == 0x0);
+  CHECK(inFitMask(0, 0) == 0);
+  CHECK(inFitMask(0xC3, 0) == 0);
+
+  const Payload& pl = payload();
+  const PayloadFiles files(kManifest);
+  const mva::TrackMVAs mvas(files, *pl.model, true);
+  const Word w(files.json("common_word192.json"), mvas.outputRanges(), 12);
+  int used = 0;
+  for (const auto& f : w.fields())
+    used += f.bits;
+  CHECK(used == 192);
+  CHECK(w.fields()[w.field("setNumber")].bits == 12);
+  CHECK(w.fields()[w.field("inFit")].bits == 4);
+  CHECK(w.fields()[w.field("reserved")].bits == 2);
+  CHECK(w.fields()[w.field("pattern")].bits == 8);
+  CHECK(w.noSetCode() == 4095);
+  CHECK(w.setNumberCode(int(pl.finalTable->size()) - 1) == int(pl.finalTable->size()) - 1);
+  const int fChi2 = w.field("fitChi2");
+  const auto& edges = w.fields()[fChi2].edges;
+  REQUIRE(edges.size() == 16);
+  CHECK(edges.front() == 0.);
+  for (size_t k = 0; k < edges.size(); ++k) {
+    CHECK(w.encode(fChi2, edges[k]) == int64_t(k));
+    if (k > 0)
+      CHECK(w.encode(fChi2, std::nextafter(edges[k], 0.)) == int64_t(k - 1));
+  }
+  // the top bin holds the maximum cost of a fit of two coordinates
+  CHECK(w.encode(fChi2, std::ldexp(double(pl.constants.integer.chi2Max()), -pl.constants.integer.chi2FracBits) / 2) ==
+        15);
+  const int fMask = w.field("inFit");
+  std::vector<int64_t> codes(w.fields().size(), 0);
+  codes[fMask] = w.encode(fMask, inFitMask(0xC3, 0xC3));
+  CHECK(w.unpack(w.pack(codes))[fMask] == 0xF);
 }
