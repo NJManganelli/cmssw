@@ -52,6 +52,9 @@ namespace smartpixels::brgbl::mva {
       x.bits = f.at("bits").get<int>();
       x.kind = kinds.at(f.at("kind").get<std::string>());
       if (x.kind == Field::kSetNumber) {
+        if (setNumberBits < x.bits)
+          throw cms::Exception("Configuration")
+              << "setNumberBits " << setNumberBits << " is below the layout's " << x.bits << "-bit set number";
         x.bits = setNumberBits;
         noSet_ = (int64_t(1) << setNumberBits) - 1;
         ++setFields;
