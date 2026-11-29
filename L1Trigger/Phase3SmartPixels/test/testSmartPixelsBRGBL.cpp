@@ -291,6 +291,7 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
   CHECK(roundTrip(1, 2.5 * lsb, 0, 0, 0)[fZ0] == 3);
   CHECK(roundTrip(1, -lsb / 2, 0, 0, 0)[fZ0] == 0);
   CHECK_THROWS(Word(layout, ranges, 0));
+  CHECK_THROWS_WITH(Word(layout, ranges, 14), Catch::Matchers::ContainsSubstring("below the layout's 15-bit"));
   auto halfEven = layout;
   halfEven["rounding"] = "half_to_even";
   CHECK_THROWS(Word(halfEven, ranges, 16));
@@ -781,7 +782,8 @@ TEST_CASE("brgbl non-finite inputs: the track passes through, the bins are total
     v.fill(var);
     return makeOTTrack(q, ptq, v, chi2, 0.5, 0.5, 5, mva, 0x3f);
   };
-  // the store: a cluster on IL3 and one on IL1 near the track, one with an undefined direction, one at NaN radius
+  // the store: a cluster on IL3 and one on IL1 near the track, one with an undefined direction, one at NaN radius and
+  // one at NaN azimuth (both dropped)
   ClusterStore store;
   for (int s : {kIL1, kIL3}) {
     const double r = s == kIL1 ? 2.9 : 10.3;
@@ -789,13 +791,18 @@ TEST_CASE("brgbl non-finite inputs: the track passes through, the bins are total
   }
   store.add(kIL2, zAtR(5.9, p), Cluster{5.9, phiAtR(5.9, p), zAtR(5.9, p), nan, inf, 7});
   store.add(kIL4, 5., Cluster{nan, phiAtR(14.5, p), 5., 0., 0., 8});
+  store.add(kIL4, 5., Cluster{14.5, nan, 5., 0., 0., 9});
   store.finalize();
+  CHECK(store.clusters(kIL4, 1).empty());
+  REQUIRE(store.clusters(kIL2, 1).size() == 1);
   CHECK(store.clusters(kIL2, 1).front().dirPhi == kNoDirection);
   CHECK(store.clusters(kIL2, 1).front().dirCotTheta == kNoDirection);
   const OTTrack good = make(p, pt, 1e-6, 0.5, 0.5);
   REQUIRE(good.finite);
   REQUIRE_NOTHROW(chain.run(good, store));
-  CHECK(!(chain.run(good, store).info.status & smartpixels::brgblstatus::kNonFiniteInput));
+  const TrackResult goodResult = chain.run(good, store);
+  CHECK(!(goodResult.info.status & smartpixels::brgblstatus::kNonFiniteInput));
+  CHECK(goodResult.surfaces[kIL2].windowCount == 1);
 
   std::vector<OTTrack> bad;
   for (int i = 0; i < kNPar; ++i)
@@ -913,9 +920,7 @@ TEST_CASE("brgbl chain: a pair with one cluster, ties, the maximum cost, the mov
   const Chain chain(pl, true);
   const int top = pl.constants.integer.chi2Max();
   const int pattern = 1 << kIL4 | 1 << kIL1 | 1 << kIL2;
-  auto place = findPlace(*pl.finalTable, pattern, [](int stored) { return stored >> kIL3 & 1; });
-  if (!place)
-    place = findPlace(*pl.finalTable, pattern, [](int) { return true; });
+  const auto place = findPlace(*pl.finalTable, pattern, [](int stored) { return stored >> kIL3 & 1; });
   REQUIRE(place);
   const auto [e, pb, cls] = *place;
   {
@@ -1124,16 +1129,17 @@ TEST_CASE("brgbl tables: planted defects are refused when the payload is read", 
     CHECK(a.pattern == 1 << kIL3);
     CHECK(table.entry(table.entryNumber(a, 1 << kIL3)).ladder == 1 << kIL3);
   }
-  for (const char* defect : {"missing ladder",
-                             "out of order",
-                             "not stored",
-                             "loses every cluster",
-                             "stored number beyond its word",
-                             "variance beyond its word",
-                             "invalid entry"}) {
+  for (const auto& [defect, reason] : std::vector<std::pair<std::string, std::string>>{
+           {"missing ladder", "an entry that is missing"},
+           {"out of order", "not in bank order"},
+           {"not stored", "not stored"},
+           {"loses every cluster", "loses every cluster"},
+           {"stored number beyond its word", "stored number beyond its word"},
+           {"variance beyond its word", "variance beyond its word"},
+           {"invalid entry", "an entry that is missing"}}) {
     INFO(defect);
     const auto [entries, address] = tinyFinalTable(defect);
-    CHECK_THROWS(FinalTable(entries, address, format));
+    CHECK_THROWS_WITH(FinalTable(entries, address, format), Catch::Matchers::ContainsSubstring(reason));
   }
 
   nlohmann::json keys = nlohmann::json::array();
@@ -1172,6 +1178,8 @@ TEST_CASE("brgbl output word: the in-fit mask and the payload's layout", "[brgbl
   const PayloadFiles files(kManifest);
   const mva::TrackMVAs mvas(files, *pl.model, true);
   const Word w(files.json("common_word192.json"), mvas.outputRanges(), 12);
+  CHECK_THROWS_WITH(Word(files.json("common_word192.json"), mvas.outputRanges(), 11),
+                    Catch::Matchers::ContainsSubstring("below the layout's 12-bit"));
   int used = 0;
   for (const auto& f : w.fields())
     used += f.bits;

@@ -148,7 +148,8 @@ namespace smartpixels::brgbl {
 
   class ClusterStore {
   public:
-    // A non-finite direction becomes kNoDirection, as a cluster without a valid direction.
+    // A cluster with a non-finite position is dropped; a non-finite direction becomes kNoDirection, as a cluster
+    // without a valid direction.
     void add(int surface, double z, Cluster c);
     void finalize();
     const std::vector<Cluster>& clusters(int surface, int zSide) const { return lists_[slot(surface, zSide)]; }
