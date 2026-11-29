@@ -40,7 +40,7 @@ namespace smartpixels::brgbl::mva {
 
   Fixed quantize(const std::vector<Encoder>& encoders, const std::vector<double>& raw, int q);
 
-  // The fixed-point network of the hardware: power-of-two weight exponents per input column, half-to-even rounding,
+  // The fixed-point network of the hardware: power-of-two weight exponents per input column, rounding half up,
   // biases at the accumulator's finest step, unsigned activations after ReLU, unrounded outputs.
   class Network {
   public:
@@ -153,6 +153,7 @@ namespace smartpixels::brgbl::mva {
 
   struct Outputs {
     int window = 0;
+    bool passthrough = false;
     double clean = -999;
     std::array<double, kNPar> logSigma{};
     std::array<double, kNStart> start{};
@@ -170,7 +171,8 @@ namespace smartpixels::brgbl::mva {
     std::vector<double> sixInputs(const Quantities& q) const;
     std::vector<double> correctionInputs(const Quantities& q) const;
     SixOutputs six(const std::vector<double>& sixInputs, const Quantities& q, int window, double firstRadius) const;
-    double clean(const std::vector<double>& sixInputs, int window) const;
+    // A track without a fitted cluster reads the passthrough tree instead of its window's clean trees.
+    double clean(const std::vector<double>& sixInputs, int window, bool passthrough) const;
     CorrectionOutputs corrections(const Quantities& q, int window) const;
 
     bool hasCorrections() const { return corr_ != nullptr; }
@@ -188,7 +190,7 @@ namespace smartpixels::brgbl::mva {
     std::array<std::array<double, 6>, 2> sixBase_{};
     std::vector<double> knotsLn_;
     double windowD0_ = 0.02;
-    std::array<std::unique_ptr<Forest>, 2> clean_;
+    std::array<std::unique_ptr<Forest>, 3> clean_;
     std::array<int, 5> corrParam_{};
     std::array<std::array<double, 5>, 2> corrScale_{};
     std::array<double, 5> corrUnit_{};

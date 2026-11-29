@@ -13,7 +13,8 @@ from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
     QUANT_EMULATOR_LABEL, QUANT_TRUNC_SCENARIOS, ensureSmartPixelsOutputs, quantScenarioSuffix)
 
 BRGBL_PAYLOADS = {
-    ("AAAA", "notruncfloat", "both-angles"): "L1Trigger/Phase3SmartPixels/data/brgbl_v1_complete/manifest.json"}
+    ("AAAA", "notruncfloat", "both-angles"):
+        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json"}
 BRGBL_QUANT_SCENARIOS = ("notruncfloat",) + QUANT_TRUNC_SCENARIOS
 BRGBL_ANGLE_SCENARIOS = ("both-angles",)
 BRGBL_MVAS = ("six+five", "six")
