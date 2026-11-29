@@ -158,7 +158,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID,
   for (size_t i = 0; i < tracks.size(); ++i) {
     const L1Track& fit = tracks[i];
     const L1Track& o = *ot[i];
-    if (mvaAbsent_) {
+    if (mvaAbsent_ || (sidecar.trackInfo[i].status & smartpixels::brgblstatus::kNonFiniteInput)) {
       corrected.push_back(fit);
       continue;
     }

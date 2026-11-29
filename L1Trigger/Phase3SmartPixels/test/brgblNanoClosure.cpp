@@ -137,7 +137,7 @@ int main(int argc, char** argv) {
   }
 
   auto clusterIndex = [](const Candidate* c) { return c ? c->c->index : -1; };
-  long ev = 0;
+  long ev = 0, nonFinite = 0;
   while (r.Next() && (nEvents < 0 || ev < nEvents)) {
     ++ev;
     ClusterStore store;
@@ -164,6 +164,10 @@ int main(int argc, char** argv) {
                                     nStubs[i],
                                     mva[i],
                                     hitPattern[i]);
+      if (!t.finite) {
+        ++nonFinite;
+        continue;
+      }
       const Windows w1 = chain.otWindows(t, store);
       const OuterStage outer = chain.rankOuter(t, w1);
       const Projection p = chain.project(t, outer);
@@ -290,6 +294,7 @@ int main(int argc, char** argv) {
   tree.Write();
   std::cout << ev << " events, " << tree.GetEntries() << " tracks; " << payload.finalTable->size()
             << " final-fit entries, " << payload.step1Table->size() << " step-1 keys (" << payload.step1Table->invalid()
-            << " invalid); payload built in " << built.count() << " s\n";
+            << " invalid); " << nonFinite << " tracks with a non-finite field left out; payload built in "
+            << built.count() << " s\n";
   return 0;
 }

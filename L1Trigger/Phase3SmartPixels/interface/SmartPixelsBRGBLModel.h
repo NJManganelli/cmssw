@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 #include <nlohmann/json_fwd.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -22,6 +23,14 @@ namespace smartpixels::brgbl {
   using Mat5 = Eigen::Matrix<double, kNPar, kNPar>;
   using Vec5 = Eigen::Matrix<double, kNPar, 1>;
 
+  // The bin of x among n bins of the given width from 0, total: a negative or non-finite x below the first bin gives
+  // bin 0, x beyond the last bin (or +inf) the last.
+  inline int binIndex(double x, double width, int n) {
+    if (!(x >= 0))
+      return 0;
+    return x < width * n ? std::min(static_cast<int>(x / width), n - 1) : n - 1;
+  }
+
   class Model {
   public:
     explicit Model(const nlohmann::json& j);
@@ -32,6 +41,7 @@ namespace smartpixels::brgbl {
     double sigma(int surface, double absEta, int coordinate) const;
 
     int z0Class(double w) const;
+    int nZ0Classes() const { return z0Edges_.size() + 1; }
     double ladderMedianRadius(int surface, int ladder) const { return ladderR_[surface][ladder]; }
     double kBend() const { return kBend_; }
 
@@ -63,6 +73,8 @@ namespace smartpixels::brgbl {
     std::unordered_map<uint32_t, std::optional<Step1Set>> sets_;
     size_t invalid_ = 0;
   };
+
+  constexpr int kMaxFitSurfaces = 4;
 
   struct IntegerFormat {
     int storedBits = 24, intBits = 12, fracBits = 8, zShift = 16, zBits = 27, chi2Bits = 30, chi2FracBits = 10,
@@ -113,7 +125,7 @@ namespace smartpixels::brgbl {
 
   class FinalTable {
   public:
-    FinalTable(const nlohmann::json& entries, const nlohmann::json& addressTable);
+    FinalTable(const nlohmann::json& entries, const nlohmann::json& addressTable, const IntegerFormat& format);
 
     struct Address {
       int pattern = 0, etaBin = 0, ptBin = 0, z0Class = -1, rule = 0;
