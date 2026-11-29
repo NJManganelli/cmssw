@@ -12,7 +12,7 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 
 | field | meaning |
 |---|---|
-| `status` | bits: 0 fit performed (a fitted cluster), 1 outer check fired, 2 step 1 on its first surface alone (the pair's entry invalid), 3 a window with more clusters than slots, 4 a read width exceeded, 5 no step-1 fit or no combination available (an invalid step-1 entry, or no cluster for the fit), 6 the kept combination at the maximum cost, 7 a fitted parameter saturated at the output range, 8 a word of the other-ladder move saturated, 9 a cluster the OT helix does not reach removed, 10 a non-finite parameter, pT or ranking input (the track passes through; its variances are the prior's at |eta| 0 and pT 2 GeV) |
+| `status` | bits: 0 fit performed (a fitted cluster), 1 outer check fired, 2 step 1 on its first surface alone (the pair's entry invalid), 3 a window with more clusters than slots, 4 a read width exceeded, 5 no step-1 fit or no combination available (an invalid step-1 entry, or no cluster for the fit), 6 the kept combination at the maximum cost, 7 a fitted parameter saturated at the output range, 8 a word of the other-ladder move saturated, 9 a cluster the OT helix does not reach removed, 10 a non-finite parameter, pT or ranking input (the track passes through; its variances are the prior's at |eta| 0 and pT 2 GeV; a track with 1/R exactly 0, which the track word cannot hold, has an infinite pT and passes through too) |
 | `nOuterStep1`, `nOuterProjection` | outer clusters in the step-1 fit and in the projection after the outer check |
 | `chi2Step1`, `chi2Projection` | their chi2; -1 without outer clusters |
 | `chi2`, `nCoordinates` | the kept combination's chi2 word (in units of 1, a multiple of 2^-10; -999 without a combination) and the number of fitted coordinates (2 per fitted cluster) |
@@ -24,7 +24,7 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 | `keptCombination`, `skipsByChoice` | the kept combination (0-26; -1 when none is available) and the clusters it leaves out by choice |
 | `pairType`, `pairScore` | first crossed outer surface 0 barrel, 1 disc, -1 none; the best disc pair's score |
 | `stepCorrection[5]` | projection minus OT track |
-| `variance[5]` | the five variances of the stored fit the kept combination used; without a fitted cluster the prior's at the track's |eta| and pT, in the same stored format; the helix covariance is their diagonal |
+| `variance[5]` | the five variances of the stored fit the kept combination used; without a fitted cluster the prior's at the track's |eta| and pT, in the same stored format; the helix covariance is their diagonal, except for a passed-through track (bit 10), whose TTTrack keeps the OT covariance |
 | `radii[6]` | the fitted helix's crossing radii of the crossed surfaces, inward first |
 
 A stored entry is invalid when its P is not positive definite or a variance is not positive. The payload is refused
