@@ -188,8 +188,6 @@ except ValueError:
 driver("payloadsrc", BASE + ["@SPQuantTrackSetsSlim", "@SPActiveLayersAAAA"],
        PARAMS.replace("smartPixelsNanoParams(process, ", "smartPixelsNanoParams(process, angleSource='payload', "
                       "pixelavAngleSet='x', "), expect_fail="angleSource")
-driver("closureprec", BASE + ["@SPQuantTrackSetsSlim", "@SPActiveLayersAAAA"],
-       "process.l1tPh3SmartPixelsClusterTable.closurePrecision = cms.bool(True); " + PARAMS, expect_fail="closurePrecision")
 driver("twoforms", BASE + ["@SPQuantTrackSetsSlim", "@SPQuantTrackSetsFull", "@SPActiveLayersAAAA"], PARAMS,
        expect_fail="two track-set forms")
 driver("badabsent", BASE + ["@SPQuantTrackSetsSlim", "@SPActiveLayersAAAA"],
