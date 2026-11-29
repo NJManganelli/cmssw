@@ -794,9 +794,6 @@ def _configureQuantTrackSets(process, st, variant, sched):
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import (
         l1tPh3SmartPixelsTracksTable, l1tPh3ExtSmartPixelsTracksTable, l1tPh3SmartPixelsOTTrackLinkTable,
         l1tPh3SmartPixelsRefitTable, l1tPh3SmartPixelsTrackClusterLinkTable, l1tPh3TrackStubLinkTable)
-    if _CLUSTER_TABLE in sched and getattr(getattr(process, _CLUSTER_TABLE), "closurePrecision", cms.bool(False)).value():
-        raise RuntimeError("the quantization scenarios read the cluster table's stored precision; its TEST-ONLY "
-                           "closurePrecision would break the Python's reproduction silently")
     slim = st.quantForm.value() == "slim"
     mask = variant[1].replace("1", "A").replace("0", "I")
     emulator = ensureSmartPixelsOutputs(process, st.quantTestOutputs.value())

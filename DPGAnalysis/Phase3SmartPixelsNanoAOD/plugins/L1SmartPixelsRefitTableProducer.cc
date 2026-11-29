@@ -304,8 +304,8 @@ public:
     hitTable->addColumn<float>("tpChargeFrac", tpChargeFrac, "TRUTH-ONLY dominant contributor share of the cluster charge (-999 if none)", bits(12));
     hitTable->addColumn<float>("projResX", projResX, "reco minus projected-crossing local x [cm] (-999 if none)");
     hitTable->addColumn<float>("projResY", projResY, "reco minus projected-crossing local y [cm] (-999 if none)");
-    hitTable->addColumn<float>("recoCotAlpha", recoCotAlpha, "reco cotAlpha of the selected hit (-999 if none)", bits(12));
-    hitTable->addColumn<float>("recoCotBeta", recoCotBeta, "reco cotBeta of the selected hit (-999 if none)", bits(12));
+    hitTable->addColumn<float>("recoCotAlpha", recoCotAlpha, "reco cotAlpha of the selected hit (-999 if none), full float as in the cluster table");
+    hitTable->addColumn<float>("recoCotBeta", recoCotBeta, "reco cotBeta of the selected hit (-999 if none), full float as in the cluster table");
     hitTable->addColumn<float>("sigAlpha", sigAlpha, "per-hit cotAlpha sigma from the PixelAV payload (-999 if none)", bits(12));
     hitTable->addColumn<float>("sigBeta", sigBeta, "per-hit cotBeta sigma from the PixelAV payload (-999 if none)", bits(12));
     hitTable->addColumn<float>("pullX", pullX, "KF pull x = r/sqrt(S) (-999 if none)");
@@ -319,8 +319,8 @@ public:
     hitTable->addColumn<float>("selChi2Margin", selChi2Margin, "runner-up minus best selection chi2 (>=0; -999 if <2 candidates or no accepted hit)", bits(12));
     hitTable->addColumn<int32_t>("selHitClass", selHitClass, "TRUTH-ONLY simlink class of the selected hit by its dominant charge contributor: 0 the OT track's "
         "loosely-genuine TP (L1TTrack_tpIdx, not the SmartPixels track's tpIdx), 1 another TP, 2 noise, -1 no hit accepted");
-    hitTable->addColumn<float>("tpLocalCotAlpha", tpLocalCotAlpha, "TRUTH-ONLY unsmeared parent local cotAlpha of the selected hit (-999 if none)", bits(12));
-    hitTable->addColumn<float>("tpLocalCotBeta", tpLocalCotBeta, "TRUTH-ONLY unsmeared parent local cotBeta of the selected hit (-999 if none)", bits(12));
+    hitTable->addColumn<float>("tpLocalCotAlpha", tpLocalCotAlpha, "TRUTH-ONLY unsmeared parent local cotAlpha of the selected hit (-999 if none), full float as in the cluster table");
+    hitTable->addColumn<float>("tpLocalCotBeta", tpLocalCotBeta, "TRUTH-ONLY unsmeared parent local cotBeta of the selected hit (-999 if none), full float as in the cluster table");
     hitTable->addColumn<int32_t>("kchoice", kchoice, "refit v3: the two-layer choice committed at the window this crossing opened (0 best, 1 runner-up, 2 skip; -1 none or v2)");
     hitTable->addColumn<float>("rankChi2", rankChi2, "refit v3: the chosen candidate's ranking innovation chi2 (-999 if none or v2)");
     hitTable->addColumn<float>("skipPrice", skipPrice, "refit v3: the skip price of the window opened at this crossing (-999 if none or v2)");
