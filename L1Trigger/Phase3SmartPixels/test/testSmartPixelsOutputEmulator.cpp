@@ -1,5 +1,6 @@
-// SmartPixels output emulation on inputs built in the test: the quantizers, pT from the bending angle, the cap and
-// the range groups. The payload cases need the output payload on the CMSSW search path and are skipped without it.
+// SmartPixels output emulation on inputs built in the test: the quantizers, pT from the bending angle, the cap,
+// the range groups and truncfloat's link-edge saturation. The payload cases need the output payload on the CMSSW
+// search path and are skipped without it.
 #include "catch2/catch_all.hpp"
 #include "FWCore/ParameterSet/interface/FileInPath.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsOutputEmulator.h"
@@ -19,7 +20,7 @@
 using namespace smartpixels::outputs;
 
 namespace {
-  constexpr const char* kManifest = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v1/manifest.json";
+  constexpr const char* kManifest = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v2/manifest.json";
   std::string payloadManifest() {
     try {
       return edm::FileInPath(kManifest).fullPath();
@@ -218,4 +219,58 @@ TEST_CASE("the range group comes from the cluster's own z side", "[outputs]") {
     REQUIRE(pool == payload().link(base[i].link).pool);
     (void)o;
   }
+}
+
+TEST_CASE("truncfloat saturates a slope outside its link range to the edge, flagged", "[outputs]") {
+  const auto [b, d] = twoModules();
+  const Emulator emu(payload());
+  std::vector<ClusterIn> in{cluster(*b, 0.01f, 0.01f, 0.1f)};
+  std::vector<ClusterBase> base;
+  emu.base(1, 1, 1, in, base);
+  ClusterBase x = base[0];
+  x.netHasA = x.netHasB = true;
+  const auto rA = payload().linkRange(x.pool, 0, x.sA), rB = payload().linkRange(x.pool, 1, x.sB);
+  REQUIRE((rA[0] < rA[1] && rB[0] < rB[1]));
+
+  // only truncfloat saturates; the no-truncation set never passes through the emulator
+  REQUIRE(payload().scenarios.count("notruncfloat") == 0);
+  for (const auto& [name, s] : payload().scenarios)
+    REQUIRE(s.saturateToLinkEdge == (name == "truncfloat"));
+  const auto& tf = payload().scenarios.at("truncfloat");
+  Scenario unsaturated = tf;
+  unsaturated.saturateToLinkEdge = false;
+
+  const double midA = 0.5 * (rA[0] + rA[1]), midB = 0.5 * (rB[0] + rB[1]);
+  const std::array<std::array<double, 2>, 4> cases{{{midA, midB},                               // in range
+                                                    {std::nextafter(rA[0], -10.), rB[1]},       // below, at top
+                                                    {rA[1] + 3., std::nextafter(rB[0], -10.)},  // above, below
+                                                    {rA[0], std::nextafter(rB[1], -10.)}}};     // the edges' own
+  const std::array<std::array<double, 2>, 4> want{
+      {{midA, midB}, {rA[0], rB[1]}, {rA[1], rB[0]}, {rA[0], std::nextafter(rB[1], -10.)}}};
+  const std::array<std::array<int, 2>, 4> flags{{{0, 0}, {-1, 1}, {1, -1}, {0, 0}}};
+  for (size_t i = 0; i < cases.size(); ++i) {
+    x.netA = cases[i][0];
+    x.netB = cases[i][1];
+    const auto o = emu.emulate(tf, in[0], x);
+    // CMS beta = SmartPixels A, CMS alpha = SmartPixels B
+    REQUIRE(o.cotBeta == want[i][0]);
+    REQUIRE(o.cotAlpha == want[i][1]);
+    REQUIRE(o.flagBeta == flags[i][0]);
+    REQUIRE(o.flagAlpha == flags[i][1]);
+    REQUIRE((o.codeBeta == 0 && o.codeAlpha == 0));
+    const auto u = emu.emulate(unsaturated, in[0], x);
+    REQUIRE((u.cotBeta == cases[i][0] && u.cotAlpha == cases[i][1] && u.flagBeta == 0 && u.flagAlpha == 0));
+    // the 4-bit path decodes the same edges for an under- or overflow
+    const auto q = emu.emulate(payload().scenarios.at("trunc4744"), in[0], x);
+    if (flags[i][0] != 0)
+      REQUIRE((q.cotBeta == o.cotBeta && q.flagBeta == o.flagBeta));
+    if (flags[i][1] != 0)
+      REQUIRE((q.cotAlpha == o.cotAlpha && q.flagAlpha == o.flagAlpha));
+  }
+
+  // a slope the network does not have is left alone
+  x.netHasA = false;
+  x.netA = rA[1] + 3.;
+  const auto o = emu.emulate(tf, in[0], x);
+  REQUIRE((o.cotBeta == rA[1] + 3. && o.flagBeta == 0 && !o.hasBeta));
 }

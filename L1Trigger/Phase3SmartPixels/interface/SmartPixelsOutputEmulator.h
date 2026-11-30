@@ -59,6 +59,8 @@ namespace smartpixels::outputs {
     std::string name, registryKey;
     double stepXum = 0., stepYum = 0.;  // SmartPixels x (CMS localY), y (CMS localX); 0 = float
     int bitsA = 0, bitsB = 0;
+    // a float slope outside its link range goes out as the range edge, flagged, as a 4-bit under- or overflow does
+    bool saturateToLinkEdge = false;
     bool cap = true;
     bool flagOneSided = false;
     bool windowAdd = true;
@@ -137,7 +139,7 @@ namespace smartpixels::outputs {
     double localX = 0., localY = 0.;
     double cotAlpha = 0., cotBeta = 0.;
     bool hasAlpha = false, hasBeta = false;
-    int flagAlpha = 0, flagBeta = 0;     // CMS: alpha = SmartPixels B, beta = SmartPixels A
+    int flagAlpha = 0, flagBeta = 0;  // CMS: alpha = SmartPixels B, beta = SmartPixels A
     int64_t ixLocalX = 0, iyLocalY = 0;
     int codeAlpha = 0, codeBeta = 0;
     bool sent = true;
