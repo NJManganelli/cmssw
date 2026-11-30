@@ -104,8 +104,9 @@ The cluster indices are entries of `L1TSmartPixelsCluster`. No BR-GBL table has 
 ## Payload
 
 One flat folder per payload set, found by `edm::FileInPath` (or a plain path), e.g.
-`L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json`. The manifest lists every file with its md5 (checked when
-the file is read), sha256 and role; only `payload` files are read. The folder is not part of the repository; it is
+`L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json` (the default: the
+four-surface integer design with the track MVAs retrained on canon_v6). The manifest lists every file with its md5
+(checked when the file is read), sha256 and role; only `payload` files are read. The folder is not part of the repository; it is
 installed into the area's external data area.
 
 ## Tests
