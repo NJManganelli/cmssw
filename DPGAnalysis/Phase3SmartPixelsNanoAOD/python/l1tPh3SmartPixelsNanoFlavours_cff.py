@@ -626,13 +626,15 @@ def _configureBRGBL(process, st):
         if not hasattr(process, extTable):
             setattr(process, extTable, l1tSmartPixelsBRGBLTable.clone(
                 tracks=cms.InputTag(trackLabel, "Level1TTTracks"),
-                mvas="" if mva.mvaAbsent.value() else mvaLabel,
-                payloadManifest=mva.payloadManifest.value(),
-                wordLayout=mva.wordLayout.value(),
-                setNumberBits=mva.setNumberBits.value(),
                 trackTableName=name,
                 surfaceTableName=name.replace("Track", "Surface", 1),
                 linkTableName=name + "Cluster"))
+        # every call: a later smartPixelsNanoParams(brgbl=...) changes the MVA producer after the table exists
+        table = getattr(process, extTable)
+        table.mvas = "" if mva.mvaAbsent.value() else mvaLabel
+        table.payloadManifest = mva.payloadManifest.value()
+        table.wordLayout = mva.wordLayout.value()
+        table.setNumberBits = mva.setNumberBits.value()
         labels += [ttTable, extTable]
     _addToNano(process, "p3L1SmartPixelsBRGBLTask", labels)
 

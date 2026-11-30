@@ -127,6 +127,13 @@ if given:
                                                                   "l1tSmartPixelsBRGBLTrackMVAProducer")]
     check(all(b is not None and GIVEN in b["inputs"] for b in sets),
           "a trunc set reads the manifest given through smartPixelsNanoParams(brgbl={'payloadManifests': ...})")
+OTHER = "L1Trigger/Phase3SmartPixels/data/brgbl_other/manifest.json"
+other = driver("otherpayload", BASE + ["@SPBRGBL"],
+               NP + f"smartPixelsNanoParams(process, brgbl={{'payloadManifests': {{'AAAA:notruncfloat': '{OTHER}'}}}})")
+if other:
+    labs = ("l1tSmartPixelsBRGBLTrackProducerAAAA", "l1tSmartPixelsBRGBLTrackMVAProducerAAAA", "l1tSmartPixelsBRGBLAAAATable")
+    check(all(other["brgbl"].get(lab) is not None and OTHER in other["brgbl"][lab]["inputs"] for lab in labs),
+          "a payload given after @SPBRGBL reaches both producers and the table")
 driver("hnpar", BASE + ["@SPBRGBL"], "process.l1tTTTracksFromTrackletEmulation.Hnpar = 4; " + NP +
        "smartPixelsNanoParams(process)", expect_fail="5 expected")
 driver("quantpending", BASE + ["@SPQuantTrackSetsSlim", "@SPBRGBL"],
