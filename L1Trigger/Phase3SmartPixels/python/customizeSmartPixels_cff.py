@@ -334,7 +334,7 @@ QUANT_SCENARIOS = {"notruncfloat": "implemented_now", "truncfloat": "network_flo
                    "trunc4444": "alloc_4444"}
 QUANT_TRUNC_SCENARIOS = ("truncfloat", "trunc4744", "trunc4444")
 QUANT_QUANTIZED_SCENARIOS = ("trunc4744", "trunc4444")
-QUANT_PAYLOAD_MANIFEST = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v1/manifest.json"
+QUANT_PAYLOAD_MANIFEST = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v2/manifest.json"
 QUANT_EMULATOR_LABEL = "spixSmartPixelsOutputs"
 QUANT_VARIANT_KEYS = ("smartPixelsRecHitInputTag", "smartPixelsRecHitTruthInputTag",
                       "seedlessRefitV3.quantScenario", "seedlessRefitV3.quantPayloadManifest",
