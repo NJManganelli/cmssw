@@ -14,7 +14,7 @@ from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
 
 BRGBL_PAYLOADS = {
     ("AAAA", "notruncfloat", "both-angles"):
-        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json"}
+        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json"}
 BRGBL_QUANT_SCENARIOS = ("notruncfloat",) + QUANT_TRUNC_SCENARIOS
 BRGBL_ANGLE_SCENARIOS = ("both-angles",)
 BRGBL_MVAS = ("six+five", "six")
