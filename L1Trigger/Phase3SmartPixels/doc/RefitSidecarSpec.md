@@ -19,8 +19,11 @@ loaded model's `n_features`) and the ROOT `ClassVersion`s in
 Changelog (the parenthesized version is the simulation version the change
 shipped in).
 
-**Status (2026-11-27): v2p6.** The physicist minted v2.6 with the v2p6 state of 2026-11-27; the next schema change
-becomes v2.7. Its nanos carry nanoMetadata `smartPixelsVersion` = "v2p6". Class versions at v2p6: SmartPixelsRefitHitInfo 8,
+**Status (2026-11-29): v2p6pre2.** The state of 2026-11-27 is the pre-release v2p6pre2, not v2p6 (the physicist,
+2026-11-29, correcting the earlier record). v2p6 is minted once the downstream networks (track, PF-candidate and jet
+inputs) are trained and frozen; the next schema change after that becomes v2.7. Its nanos carry nanoMetadata
+`smartPixelsVersion` = "v2p6pre2"; the canon_v6 productions were written before this correction and carry "v2p6".
+Class versions at v2p6pre2: SmartPixelsRefitHitInfo 8,
 SmartPixelsRefitTrackInfo 6, SmartPixelsRefitSidecar 8, SmartPixelsRecHit 4, SmartPixelsRecHitTruth 4.
 
 The pre-release v2p6pre1 (2026-10-26):
