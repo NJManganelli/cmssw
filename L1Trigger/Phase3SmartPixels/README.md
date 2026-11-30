@@ -58,8 +58,9 @@ Every other data file is in cms-data or in the release, except the optional trac
 
 ## Version
 
-The SmartPixels simulation version is **v2p6**. It is written to every SmartPixels nano as nanoMetadata
-`smartPixelsVersion`; the tag `smartpixels-phase3-digirefit-v2p6` (CMSSW_20) marks it. The pre-release v2p6pre1 is tagged
+The SmartPixels simulation version is the pre-release **v2p6pre2**. It is written to every SmartPixels nano as nanoMetadata
+`smartPixelsVersion`. v2p6 is minted only once the downstream networks (track, PF-candidate and jet inputs) are trained
+and frozen (the physicist, 2026-11-29). The pre-release v2p6pre1 is tagged
 `smartpixels-phase3-digirefit-v2p6pre1` (CMSSW_20) and `smartpixels-phase3-digirefit-v2p6pre1-17_0_0_pre4` (CMSSW_17).
 Changelog and class versions: `doc/RefitSidecarSpec.md`.
 
@@ -98,7 +99,7 @@ crab getoutput -d crab_projects/crab_<requestName> [--dump]
 - **What a good file shows:** about 0.35 MB/event; `L1TExtTrack`, `L1TSmartPixelsExtTrack`, `L1TSmartPixelsExtRefitHit`,
   `L1PFCand`, `L1puppiJetSC4NG`, `GenPart`, `GenJet`; no `L1TSmartPixelsCluster`, `L1TTP` or `L1TOTStub*`;
   `spixRefitVersion` = 3; with `--heads`, the twelve `*_head_*` columns; in the Runs tree, nanoMetadata `smartPixelsVersion`
-  = "v2p6", `smartPixelsTier` and `smartPixelsRefit`.
+  = "v2p6pre2", `smartPixelsTier` and `smartPixelsRefit`.
 - **Track heads:** the models are not in git. The reference set for v2p6pre1 is on the LPC EOS group area:
   ```bash
   xrdcp root://cmseos.fnal.gov//eos/uscms/store/user/lpcsmartpixelscms/slimtaggertier/v2p6/heads_models_reference_v2p6pre1.tgz .
