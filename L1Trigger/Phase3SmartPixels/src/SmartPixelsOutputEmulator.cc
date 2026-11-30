@@ -146,6 +146,11 @@ namespace smartpixels::outputs {
       s.cap = true;
       s.flagOneSided = sp.value("flag", std::string("onesided")) == "onesided";
       s.windowAdd = sp.value("window_add", true);
+      const std::string saturation = sp.value("angle_saturation", std::string());
+      if (!saturation.empty() && (saturation != "link_edge" || s.quantized()))
+        throw cms::Exception("SmartPixelsOutputPayload") << "scenario " << name << ": angle_saturation '" << saturation
+                                                         << "' is not 'link_edge' on a scenario without angle bits";
+      s.saturateToLinkEdge = !saturation.empty();
       scenarios[name] = s;
     }
     {
@@ -392,6 +397,23 @@ namespace smartpixels::outputs {
       vB = q.q;
       flagB = q.flag;
       codeB = q.code;
+    }
+    if (s.saturateToLinkEdge) {
+      // quantizeAngle's under- and overflow values, without the codes of a value range
+      auto saturate = [&](double& v, int& flag, int angle, double sign) {
+        const auto r = p_.linkRange(b.pool, angle, sign);
+        if (v < r[0]) {
+          v = r[0];
+          flag = -1;
+        } else if (v >= r[1]) {
+          v = r[1];
+          flag = 1;
+        }
+      };
+      if (b.netHasA)
+        saturate(vA, flagA, 0, b.sA);
+      if (b.netHasB)
+        saturate(vB, flagB, 1, b.sB);
     }
     o.cotBeta = vA;
     o.cotAlpha = vB;

@@ -309,7 +309,7 @@ void SmartPixelsOutputEmulator::fillDescriptions(edm::ConfigurationDescriptions&
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("smartPixelsRecHits", edm::InputTag("spixSmartPixelsRecHits"));
   desc.add<edm::InputTag>("smartPixelsRecHitTruth", edm::InputTag("spixSmartPixelsRecHits"));
-  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v1/manifest.json")
+  desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v2/manifest.json")
       ->setComment("FileInPath of the output payload (network library, link tables, size-blind errors)");
   desc.add<std::vector<std::string>>("scenarios", {"truncfloat", "trunc4744", "trunc4444"});
   desc.add<bool>("testOutputs", false)
