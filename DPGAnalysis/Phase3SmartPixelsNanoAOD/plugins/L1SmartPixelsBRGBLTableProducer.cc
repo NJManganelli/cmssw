@@ -278,7 +278,7 @@ void L1SmartPixelsBRGBLTableProducer::fillDescriptions(edm::ConfigurationDescrip
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tSmartPixelsBRGBLTrackProducer", "Level1TTTracks"));
   desc.add<std::string>("mvas", "")->setComment("label of the BR-GBL MVA producer; empty: no MVA columns");
   desc.add<std::string>("payloadManifest",
-                        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer/manifest.json");
+                        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
   desc.add<int>("setNumberBits", 12);
   desc.add<std::string>("trackTableName", "L1TSmartPixelsBRGBLTrack");
