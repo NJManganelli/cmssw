@@ -7,9 +7,16 @@ into `$CMSSW_BASE/external/$SCRAM_ARCH/data/L1Trigger/Phase3SmartPixels/data/` a
 output payloads (`refit_v3/<set>/`, `smartpixels_outputs/<set>/`) check their own manifests again when they are loaded.
 In a new area, install the set after the first `scram b`, which recreates the area's `external/$SCRAM_ARCH` folder.
 
-The set for v2p6 holds `refit_v3/v1/`, `refit_v3/v2/`, `smartpixels_outputs/v1/`, `smartpixels_emu/`, the two PixelAV angle sets below,
+The set for v2p6 holds `refit_v3/v1/`, `refit_v3/v2/`, `smartpixels_outputs/v1/` and `/v2/`, `smartpixels_emu/`, the two PixelAV angle sets below,
 the smear set `spixel_smear_all_configs_barrel_CalV1_v2p1_compound.json` of the correctionlib* modes, and the refit
 quality models `refitq_*.json`.
+
+## smartpixels_outputs/v2/
+
+The output emulation payload of the quantization scenarios (`SmartPixelsOutputEmulator`; the default). v1 with one
+change, in `emulator.json`: truncfloat's spec has `"angle_saturation": "link_edge"`. truncfloat sends a network slope
+outside its link range as the range edge (v < lo -> lo, v >= hi -> hi), with the range flag set, as trunc4744 and
+trunc4444 decode a 4-bit under- or overflow. Every other file is v1's.
 
 ## spix_angle_response_Conv1D_Full-2bit_v6.json, _v5.json
 
