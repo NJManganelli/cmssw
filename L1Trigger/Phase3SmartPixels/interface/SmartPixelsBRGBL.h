@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -85,13 +86,16 @@ namespace smartpixels::brgbl {
   public:
     Forest(const std::string& path, const std::string& text);
     ~Forest();
+    // Every input a split reads must be finite; an input no split reads (a removed angle's) is never looked at.
     double margin(const std::vector<float>& x) const;
     double probability(const std::vector<float>& x) const { return 1. / (1. + std::exp(-margin(x))); }
     int nFeatures() const { return nFeatures_; }
+    bool splitsOn(int feature) const { return used_[feature]; }
 
   private:
     std::unique_ptr<const conifer::BDT<float, float, false>> bdt_;
     int nFeatures_ = 0;
+    std::vector<bool> used_;
     std::string path_;
   };
 
@@ -107,10 +111,17 @@ namespace smartpixels::brgbl {
     std::array<double, kNPar> outputRange{}, varianceUnit{};
   };
 
+  // The angle inputs: the global form (cot theta and phi direction residuals) or, for the angle scenarios, the sensor
+  // frame (each kept local slope minus the track's predicted slope in the module frame).
+  enum class AngleForm { kGlobal, kLocal };
+
   class Payload {
   public:
     explicit Payload(const std::string& manifest);
 
+    AngleForm angleForm = AngleForm::kGlobal;
+    // The sensor frame: the slopes kept (CMS cot alpha, the bending slope; CMS cot beta, the non-bending one).
+    bool keepAlpha = true, keepBeta = true;
     Constants constants;
     std::unique_ptr<OTWindowTable> outerWindows, innerWindows;
     std::unique_ptr<NarrowedWindowTable> narrowedWindows;
@@ -144,7 +155,16 @@ namespace smartpixels::brgbl {
   struct Cluster {
     double r, phi, z, dirPhi, dirCotTheta;
     int index;
+    // The sensor frame: the sent slopes (NaN when not sent or removed) and the module's local axes in global
+    // coordinates.
+    double cotAlpha = std::numeric_limits<double>::quiet_NaN(), cotBeta = std::numeric_limits<double>::quiet_NaN();
+    std::array<double, 3> ex{}, ey{}, ez{};
   };
+
+  // The track's predicted local slopes (cot alpha, cot beta) at radius r in a module frame: its direction there
+  // (d0 neglected) t = (cos phi_d, sin phi_d, tan lambda), cot alpha = t.ex / t.ez, cot beta = t.ey / t.ez; NaN when
+  // t.ez vanishes.
+  std::pair<double, double> predictedSlopes(const Cluster& c, const Params& p);
 
   class ClusterStore {
   public:

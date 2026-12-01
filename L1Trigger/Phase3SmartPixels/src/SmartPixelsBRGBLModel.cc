@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace smartpixels::brgbl {
 
@@ -100,11 +101,44 @@ namespace smartpixels::brgbl {
       level_[e] = j.at("level").at(e).get<double>();
     }
     levelPtMin_ = j.at("level_pt_min").get<double>();
-    const auto& sig = j.at("sigma_noise_cm (surface index, |eta| bin of 0.4, coordinate u/v/dcot/dphi)");
+    // The four-coordinate key, or (the angle scenarios) the kept coordinates' widths with their names: a removed
+    // angle has no width.
+    std::vector<int> coords{kU, kV, kDCot, kDPhi};
+    const nlohmann::json* sig = nullptr;
+    if (j.contains("sigma_noise_cm (surface index, |eta| bin of 0.4, coordinate u/v/dcot/dphi)"))
+      sig = &j.at("sigma_noise_cm (surface index, |eta| bin of 0.4, coordinate u/v/dcot/dphi)");
+    else {
+      sig = &j.at("sigma_noise_cm (surface index, |eta| bin of 0.4, coordinate)");
+      coords.clear();
+      for (const auto& n : j.at("sigma_noise_coordinates")) {
+        const std::string name = n.get<std::string>(), head = name.substr(0, name.find(' '));
+        const int c = head == "u" ? kU : head == "v" ? kV : head == "dcot" ? kDCot : head == "dphi" ? kDPhi : -1;
+        if (c < 0 || std::find(coords.begin(), coords.end(), c) != coords.end())
+          throw cms::Exception("Configuration")
+              << "the model's width coordinate '" << name << "' is unknown or repeated";
+        coords.push_back(c);
+      }
+      if (coords.size() < 2 || coords[0] != kU || coords[1] != kV)
+        throw cms::Exception("Configuration") << "the model's widths must start with u and v";
+      hasWidth_ = {{true, true, false, false}};
+      for (int c : coords)
+        hasWidth_[c] = true;
+    }
+    for (auto& surface : sigma_)
+      for (auto& bin : surface)
+        bin.fill(std::numeric_limits<double>::quiet_NaN());
     for (int s = 0; s < kNSurf; ++s)
-      for (int b = 0; b < 7; ++b)
-        for (int c = 0; c < 4; ++c)
-          sigma_[s][b][c] = sig.at(s).at(b).at(c).get<double>();
+      for (int b = 0; b < 7; ++b) {
+        if (sig->at(s).at(b).size() != coords.size())
+          throw cms::Exception("Configuration") << "the model's widths have " << sig->at(s).at(b).size()
+                                                << " coordinates for " << coords.size() << " named";
+        for (size_t i = 0; i < coords.size(); ++i) {
+          const double w = sig->at(s).at(b).at(i).get<double>();
+          if (!(std::isfinite(w) && w > 0))
+            throw cms::Exception("Configuration") << "the model carries a width that is not finite and positive";
+          sigma_[s][b][coords[i]] = w;
+        }
+      }
     for (int i = 0; i < kNPar; ++i)
       step_[i] = j.at("jacobian_steps").at(i).get<double>();
     for (int s = 0; s < 4; ++s)
