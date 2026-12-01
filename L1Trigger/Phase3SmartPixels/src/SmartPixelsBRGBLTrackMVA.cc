@@ -366,6 +366,23 @@ namespace smartpixels::brgbl::mva {
           corrScale_[w][i] = o.at("scale").at(w).at(i).get<double>();
       }
     }
+    // An angle scenario's networks read exactly its variant's inputs: a removed angle's are absent, not filled.
+    if (files.manifest().contains("mva_variant")) {
+      const auto& v = files.manifest().at("mva_variant");
+      auto names = [](const std::vector<Encoder>& e) {
+        std::vector<std::string> n;
+        for (const auto& x : e)
+          n.push_back(x.name);
+        return n;
+      };
+      if (names(six_->inputs()) != v.at("six_and_trees_inputs_in_order").get<std::vector<std::string>>() ||
+          (corr_ && names(corr_->inputs()) != v.at("correction_inputs_in_order").get<std::vector<std::string>>()))
+        throw cms::Exception("Configuration") << "the networks' inputs are not the MVA variant '"
+                                              << v.at("name").get<std::string>() << "' of the manifest";
+      for (const auto& f : clean_)
+        if (f->nFeatures() != static_cast<int>(six_->inputs().size()))
+          throw cms::Exception("Configuration") << "a clean tree's inputs are not the MVA variant's";
+    }
   }
 
   int TrackMVAs::window(const TrackView& t) const {

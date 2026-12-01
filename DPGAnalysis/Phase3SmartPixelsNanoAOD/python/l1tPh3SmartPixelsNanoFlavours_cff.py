@@ -595,7 +595,7 @@ def _configureBRGBL(process, st):
     if "SPBRGBL" not in list(st.addOns):
         return
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
-        addSmartPixelsBRGBL, brgblHasPayload, brgblLabels, brgblSets, brgblSuffix)
+        addSmartPixelsBRGBL, brgblAngleSuffix, brgblHasPayload, brgblLabels, brgblSets, brgblSuffix)
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import QUANT_TRUNC_SCENARIOS, quantScenarioSuffix
     from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import l1tTracksTable
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tSmartPixelsBRGBLTable_cfi import l1tSmartPixelsBRGBLTable
@@ -606,8 +606,8 @@ def _configureBRGBL(process, st):
         quant = ["notruncfloat"]
         for q in QUANT_TRUNC_SCENARIOS:
             dets = params.get("detectorScenarios", ("AAAA",))
-            if params.get("testPayloads") or all(brgblHasPayload(d, q, params.get("angleScenario", "both-angles"),
-                                                                 params.get("payloadManifests")) for d in dets):
+            if params.get("testPayloads") or all(brgblHasPayload(d, q, a, params.get("payloadManifests"))
+                                                 for d in dets for a in params.get("angleScenarios", ("both-angles",))):
                 quant.append(q)
             else:
                 pending.append(q)
@@ -615,11 +615,11 @@ def _configureBRGBL(process, st):
     st.brgblPending = cms.vstring(*pending)
     addSmartPixelsBRGBL(process, **params)
     labels = []
-    for det, q in brgblSets(process):
-        trackLabel, mvaLabel = brgblLabels(det, q)
-        name = "L1TSmartPixelsBRGBLTrack" + ("" if q == "notruncfloat" else quantScenarioSuffix(q))
+    for det, q, a in brgblSets(process):
+        trackLabel, mvaLabel = brgblLabels(det, q, a)
+        name = "L1TSmartPixelsBRGBLTrack" + ("" if q == "notruncfloat" else quantScenarioSuffix(q)) + brgblAngleSuffix(a)
         mva = getattr(process, mvaLabel)
-        ttTable, extTable = f"l1tSmartPixelsBRGBLTrack{brgblSuffix(det, q)}Table", f"l1tSmartPixelsBRGBL{brgblSuffix(det, q)}Table"
+        ttTable, extTable = f"l1tSmartPixelsBRGBLTrack{brgblSuffix(det, q, a)}Table", f"l1tSmartPixelsBRGBL{brgblSuffix(det, q, a)}Table"
         if not hasattr(process, ttTable):
             setattr(process, ttTable, l1tTracksTable.clone(src=cms.InputTag(trackLabel, "Level1TTTracks"), name=name,
                                                            doc="BR-GBL fit of each prompt OT track (one entry per L1TTrack)"))
