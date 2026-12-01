@@ -1208,3 +1208,147 @@ TEST_CASE("brgbl output word: the in-fit mask and the payload's layout", "[brgbl
   codes[fMask] = w.encode(fMask, inFitMask(0xC3, 0xC3));
   CHECK(w.unpack(w.pack(codes))[fMask] == 0xF);
 }
+
+TEST_CASE("brgbl forest: an input no split reads may be missing", "[brgbl]") {
+  const auto dir = freshDirectory("brgbl_forest_unused");
+  const std::string text =
+      R"({"n_classes":2,"n_features":2,"n_trees":1,"max_depth":1,"init_predict":[0.25],"norm":1,)"
+      R"("splitting_convention":"<","trees":[[{"feature":[0,-2,-2],"threshold":[0.5,-2,-2],"value":[0,-1,1],)"
+      R"("children_left":[1,-1,-1],"children_right":[2,-1,-1]}]]})";
+  const std::string path = (dir / "f.json").string();
+  std::ofstream(path) << text;
+  const Forest forest(path, text);
+  CHECK(forest.splitsOn(0));
+  CHECK(!forest.splitsOn(1));
+  CHECK(forest.margin({0.4999f, std::nanf("")}) == forest.margin({0.4999f, 7.f}));
+  CHECK_THROWS(forest.margin({std::nanf(""), 0.f}));
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("brgbl sensor frame: the predicted local slopes", "[brgbl]") {
+  // a barrel module at azimuth phi: local x along the azimuth, local y along z, the normal outwards
+  const double phi = 0.7;
+  Cluster c{10.33, phi, 0., 0., 0., 0};
+  c.ex = {{-std::sin(phi), std::cos(phi), 0.}};
+  c.ey = {{0., 0., 1.}};
+  c.ez = {{std::cos(phi), std::sin(phi), 0.}};
+  // a straight track along the module's normal: no bending slope, cot beta = tan lambda
+  const Params straight{0., 0., 0., phi, 0.5};
+  auto [pa, pb] = predictedSlopes(c, straight);
+  CHECK(pa == Catch::Approx(0.).margin(1e-15));
+  CHECK(pb == Catch::Approx(0.5).epsilon(1e-15));
+  // a curved track: its direction at r has turned by -(1/R) s(r); the bending slope is tan of that turn
+  const Params curved{0., 0., 2e-3, phi, -1.2};
+  std::tie(pa, pb) = predictedSlopes(c, curved);
+  const double turn = dirPhiAtR(c.r, curved) - phi;
+  CHECK(pa == Catch::Approx(std::tan(turn)).epsilon(1e-12));
+  CHECK(pb == Catch::Approx(-1.2 / std::cos(turn)).epsilon(1e-12));
+  // a direction in the module plane has no slope
+  c.ez = {{0., 0., 1.}};
+  std::tie(pa, pb) = predictedSlopes(c, Params{0., 0., 0., phi, 0.});
+  CHECK((std::isnan(pa) && std::isnan(pb)));
+}
+
+TEST_CASE("brgbl model: the kept angle widths, and no width that is not finite", "[brgbl]") {
+  if (!havePayload())
+    SKIP("the BR-GBL payload is not installed in this area");
+  const PayloadFiles files(edm::FileInPath(kManifest).fullPath());
+  const auto j = files.json(files.prefix() + "model.json");
+  const std::string oldKey = "sigma_noise_cm (surface index, |eta| bin of 0.4, coordinate u/v/dcot/dphi)",
+                    newKey = "sigma_noise_cm (surface index, |eta| bin of 0.4, coordinate)";
+  const Model both(j);
+  for (int c = 0; c < Model::kNCoordinates; ++c)
+    CHECK(both.hasWidth(c));
+  // the bending slope only: u, v and the cot alpha residual's width (the dphi slot)
+  auto kept = [&](const std::vector<std::string>& names, const std::vector<int>& from) {
+    nlohmann::json k = j;
+    k.erase(oldKey);
+    k["sigma_noise_coordinates"] = names;
+    nlohmann::json sig = nlohmann::json::array();
+    for (const auto& s : j.at(oldKey)) {
+      nlohmann::json bins = nlohmann::json::array();
+      for (const auto& b : s) {
+        nlohmann::json w = nlohmann::json::array();
+        for (int i : from)
+          w.push_back(b.at(i));
+        bins.push_back(w);
+      }
+      sig.push_back(bins);
+    }
+    k[newKey] = sig;
+    return k;
+  };
+  const Model alpha(kept({"u", "v", "dphi (the cot alpha residual)"}, {0, 1, 3}));
+  CHECK((alpha.hasWidth(Model::kU) && alpha.hasWidth(Model::kV) && !alpha.hasWidth(Model::kDCot) &&
+         alpha.hasWidth(Model::kDPhi)));
+  for (int s = 0; s < kNSurf; ++s) {
+    CHECK(alpha.sigma(s, 1.0, Model::kDPhi) == both.sigma(s, 1.0, Model::kDPhi));
+    CHECK(alpha.sigma(s, 1.0, Model::kU) == both.sigma(s, 1.0, Model::kU));
+    CHECK(std::isnan(alpha.sigma(s, 1.0, Model::kDCot)));
+  }
+  const Model none(kept({"u", "v"}, {0, 1}));
+  CHECK((!none.hasWidth(Model::kDCot) && !none.hasWidth(Model::kDPhi)));
+  CHECK_THROWS(Model(kept({"v", "u"}, {1, 0})));
+  CHECK_THROWS(Model(kept({"u", "v", "u"}, {0, 1, 0})));
+  CHECK_THROWS(Model(kept({"u", "v", "dphi"}, {0, 1})));
+  nlohmann::json bad = j;
+  bad[oldKey][3][2][2] = std::numeric_limits<double>::quiet_NaN();
+  CHECK_THROWS_WITH(Model(bad), Catch::Matchers::ContainsSubstring("not finite"));
+  bad = j;
+  bad[oldKey][0][0][0] = 0.;
+  CHECK_THROWS(Model(bad));
+}
+
+TEST_CASE("brgbl sensor frame: the angle payloads and their windows", "[brgbl]") {
+  const std::string base = "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_angle_";
+  for (const auto& [name, alpha, beta] : {std::make_tuple("both_angles_local", true, true),
+                                          std::make_tuple("bending_only", true, false),
+                                          std::make_tuple("nonbending_only", false, true),
+                                          std::make_tuple("no_angles", false, false)}) {
+    INFO(name);
+    std::string manifest;
+    try {
+      manifest = edm::FileInPath(base + name + "/manifest.json").fullPath();
+    } catch (const cms::Exception&) {
+      SKIP("the angle-scenario payloads are not installed in this area");
+    }
+    const Payload pl(manifest);
+    CHECK(pl.angleForm == AngleForm::kLocal);
+    CHECK((pl.keepAlpha == alpha && pl.keepBeta == beta));
+    CHECK((pl.model->hasWidth(Model::kDPhi) == alpha && pl.model->hasWidth(Model::kDCot) == beta));
+    const PayloadFiles files(manifest);
+    REQUIRE_NOTHROW(mva::TrackMVAs(files, *pl.model, true));
+    // no forest splits on a removed angle's candidate input (the dct slot 2, the dph slot 3)
+    for (int s : {kIL3, kIL4, kIL1, kIL2, kID1, kID2}) {
+      CHECK((beta || !pl.rankers[s]->splitsOn(2)));
+      CHECK((alpha || !pl.rankers[s]->splitsOn(3)));
+    }
+    for (int k : {2, 9})
+      CHECK((beta || !pl.pairRanker->splitsOn(k)));
+    for (int k : {3, 10})
+      CHECK((alpha || !pl.pairRanker->splitsOn(k)));
+
+    // one cluster on IL3 where a straight track crosses it: each kept slope against the predicted one
+    const Chain chain(pl, true);
+    OTTrack t;
+    t.p = {0., 0., 1e-4, 0.3, 0.4};
+    t.pt = 0.0114257 / 1e-4;
+    t.eta = std::asinh(0.4);
+    const double r = 10.33, phiRef = phiAtR(r, t.p);
+    Cluster c{r, phiRef, zAtR(r, t.p), 0., 0., 0};
+    c.ex = {{-std::sin(phiRef), std::cos(phiRef), 0.}};
+    c.ey = {{0., 0., 1.}};
+    c.ez = {{std::cos(phiRef), std::sin(phiRef), 0.}};
+    c.cotAlpha = alpha ? 0.05 : std::numeric_limits<double>::quiet_NaN();
+    c.cotBeta = beta ? 0.3 : std::numeric_limits<double>::quiet_NaN();
+    ClusterStore store;
+    store.add(kIL3, c.z, c);
+    store.finalize();
+    const Windows w = chain.otWindows(t, store);
+    REQUIRE(w[kIL3].slots.size() == 1);
+    const auto [pa, pb] = predictedSlopes(c, t.p);
+    const Candidate& k = w[kIL3].slots[0];
+    CHECK((beta ? k.dct == std::clamp(0.3 - pb, -50., 50.) : std::isnan(k.dct)));
+    CHECK((alpha ? k.dph == 0.05 - pa : std::isnan(k.dph)));
+  }
+}

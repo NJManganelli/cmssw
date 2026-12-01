@@ -38,7 +38,11 @@ namespace smartpixels::brgbl {
     Mat5 prior(double absEta, double pt) const;
     // d(u, v)/dp at radius r for the helix p; v is the z difference at the cluster's radius on every surface.
     Eigen::Matrix<double, 2, kNPar> jacobian(const Params& p, double r) const;
+    // Coordinates u, v, dcot (the cot theta or cot beta residual), dphi (the phi or cot alpha residual); a payload
+    // without an angle's width (a removed angle) gives NaN for it.
+    enum Coordinate { kU = 0, kV, kDCot, kDPhi, kNCoordinates };
     double sigma(int surface, double absEta, int coordinate) const;
+    bool hasWidth(int coordinate) const { return hasWidth_[coordinate]; }
 
     int z0Class(double w) const;
     int nZ0Classes() const { return z0Edges_.size() + 1; }
@@ -49,7 +53,8 @@ namespace smartpixels::brgbl {
     std::array<Mat5, 26> priorA_, priorB_;
     std::array<double, 26> level_{};
     double levelPtMin_ = 10;
-    std::array<std::array<std::array<double, 4>, 7>, kNSurf> sigma_{};
+    std::array<std::array<std::array<double, kNCoordinates>, 7>, kNSurf> sigma_{};
+    std::array<bool, kNCoordinates> hasWidth_{{true, true, true, true}};
     std::array<double, kNPar> step_{};
     std::array<std::array<double, 2>, 4> ladderR_{};
     std::vector<double> z0Edges_;

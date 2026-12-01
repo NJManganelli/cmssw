@@ -7,6 +7,7 @@
 #include "FWCore/Framework/interface/global/EDProducer.h"
 #include "FWCore/MessageLogger/interface/MessageLogger.h"
 #include "FWCore/ParameterSet/interface/ConfigurationDescriptions.h"
+#include "FWCore/ParameterSet/interface/FileInPath.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
 #include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 #include "FWCore/Utilities/interface/Exception.h"
@@ -14,6 +15,7 @@
 #include "Geometry/Records/interface/TrackerDigiGeometryRecord.h"
 #include "Geometry/Records/interface/TrackerTopologyRcd.h"
 #include "Geometry/TrackerGeometryBuilder/interface/TrackerGeometry.h"
+#include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsOutputEmulator.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsSurface.h"
 #include "L1Trigger/Phase3SmartPixels/plugins/SmartPixelsBRGBLTTTrack.h"
 #include "MagneticField/Engine/interface/MagneticField.h"
@@ -22,6 +24,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <memory>
 
 namespace {
@@ -49,6 +52,9 @@ public:
   static void fillDescriptions(edm::ConfigurationDescriptions&);
 
 private:
+  // The sent slopes (NaN when not sent or removed) and the module frame of a sensor-frame payload.
+  void sensorFrame(bg::Cluster& c, const PixelGeomDetUnit& det, const SmartPixelsRecHit& rh, float globalZ) const;
+
   const edm::EDGetTokenT<L1TrackCollection> tracksToken_;
   const edm::EDGetTokenT<SmartPixelsRecHitCollection> recHitsToken_;
   const edm::ESGetToken<TrackerGeometry, TrackerDigiGeometryRecord> geomToken_;
@@ -58,6 +64,8 @@ private:
   const unsigned maxLayer_, maxDisk_;
   const std::unique_ptr<const bg::Payload> payload_;
   const bg::Chain chain_;
+  // The sensor frame without truncation: the rec hits' slopes under the link-range edge rule of the output payload.
+  std::unique_ptr<smartpixels::outputs::Payload> edgePayload_;
   const edm::EDPutTokenT<L1TrackCollection> tracksPut_;
   const edm::EDPutTokenT<std::vector<TTTrackRef>> otPut_;
   const edm::EDPutTokenT<smartpixels::BRGBLSidecar> sidecarPut_;
@@ -77,7 +85,14 @@ L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::Para
       chain_(*payload_, cfg.getParameter<bool>("readWidths")),
       tracksPut_(produces<L1TrackCollection>("Level1TTTracks")),
       otPut_(produces<std::vector<TTTrackRef>>("Level1TTTracks")),
-      sidecarPut_(produces<smartpixels::BRGBLSidecar>()) {}
+      sidecarPut_(produces<smartpixels::BRGBLSidecar>()) {
+  if (cfg.getParameter<bool>("sentSlopeEdge")) {
+    if (payload_->angleForm != bg::AngleForm::kLocal)
+      throw cms::Exception("Configuration") << "sentSlopeEdge applies to a sensor-frame (angle scenario) payload only";
+    edgePayload_ = std::make_unique<smartpixels::outputs::Payload>();
+    edgePayload_->load(edm::FileInPath(cfg.getParameter<std::string>("outputPayloadManifest")).fullPath());
+  }
+}
 
 void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup& iSetup) const {
   const auto tracksHandle = iEvent.getHandle(tracksToken_);
@@ -101,16 +116,14 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
       const int i = index++;
       if (pdu == nullptr || rh.notSent())
         continue;
-      const auto gc = smartpixels::toGlobalCylindrical(pdu->toGlobal(rh.localPosition()));
+      const auto gp = pdu->toGlobal(rh.localPosition());
+      const auto gc = smartpixels::toGlobalCylindrical(gp);
       const auto gd = smartpixels::toGlobalDirection(*pdu, rh.cotAlpha(), rh.cotBeta(), rh.sigAlpha(), rh.sigBeta());
-      store.add(s,
-                gc.z,
-                bg::Cluster{gc.r,
-                            gc.phi,
-                            gc.z,
-                            gd.valid ? gd.dirPhi : bg::kNoDirection,
-                            gd.valid ? gd.dirCotTheta : bg::kNoDirection,
-                            i});
+      bg::Cluster c{
+          gc.r, gc.phi, gc.z, gd.valid ? gd.dirPhi : bg::kNoDirection, gd.valid ? gd.dirCotTheta : bg::kNoDirection, i};
+      if (payload_->angleForm == bg::AngleForm::kLocal)
+        sensorFrame(c, *pdu, rh, gp.z());
+      store.add(s, gc.z, c);
     }
   }
   store.finalize();
@@ -152,6 +165,32 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
   iEvent.emplace(sidecarPut_, std::move(sidecar));
 }
 
+void L1SmartPixelsBRGBLTrackProducer::sensorFrame(bg::Cluster& c,
+                                                  const PixelGeomDetUnit& det,
+                                                  const SmartPixelsRecHit& rh,
+                                                  float globalZ) const {
+  constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+  double a = payload_->keepAlpha && rh.hasAlpha() ? double(rh.cotAlpha()) : nan;
+  double b = payload_->keepBeta && rh.hasBeta() ? double(rh.cotBeta()) : nan;
+  if (edgePayload_) {
+    // CMS cot alpha takes SmartPixels B's range and sign, cot beta A's (the emulator's quantizeAngle)
+    const auto* m = edgePayload_->module(rh.detId());
+    if (m == nullptr)
+      throw cms::Exception("Configuration") << "the output payload has no module " << rh.detId();
+    const auto le = edgePayload_->link(edgePayload_->linkCode(*m, globalZ));
+    auto edge = [](double v, const std::array<double, 2>& r) { return v < r[0] ? r[0] : (v >= r[1] ? r[1] : v); };
+    a = float(edge(a, edgePayload_->linkRange(le.pool, 1, le.sB)));
+    b = float(edge(b, edgePayload_->linkRange(le.pool, 0, le.sA)));
+  }
+  c.cotAlpha = a;
+  c.cotBeta = b;
+  const GlobalVector ex = det.toGlobal(LocalVector(1., 0., 0.)), ey = det.toGlobal(LocalVector(0., 1., 0.)),
+                     ez = det.toGlobal(LocalVector(0., 0., 1.));
+  c.ex = {{ex.x(), ex.y(), ex.z()}};
+  c.ey = {{ey.x(), ey.y(), ey.z()}};
+  c.ez = {{ez.x(), ez.y(), ez.z()}};
+}
+
 void L1SmartPixelsBRGBLTrackProducer::endJob() {
   edm::LogInfo("SmartPixelsBRGBL") << tracks_.load() << " tracks; " << notReached_.load()
                                    << " with a cluster the OT helix does not reach, " << maximumCost_.load()
@@ -167,6 +206,13 @@ void L1SmartPixelsBRGBLTrackProducer::fillDescriptions(edm::ConfigurationDescrip
                         "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json")
       ->setComment("plain path or FileInPath of the payload manifest");
   desc.add<bool>("readWidths", true)->setComment("the board's read widths on the outer surfaces");
+  desc.add<bool>("sentSlopeEdge", false)
+      ->setComment(
+          "sensor-frame payloads without truncation: the rec hits' slopes outside their link range are sent as "
+          "the range edge (the emulator's rule)");
+  desc.add<std::string>("outputPayloadManifest",
+                        "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v2/manifest.json")
+      ->setComment("FileInPath of the output payload whose link ranges sentSlopeEdge uses");
   desc.add<int>("expectedOTFitParameters", 5);
   desc.add<unsigned>("maxLayer", 4)->setComment("as the cluster table, so the cluster indices are its entries");
   desc.add<std::string>("discScope", "all");

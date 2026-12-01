@@ -105,6 +105,16 @@ namespace smartpixels::brgbl {
     if (j.value("splitting_convention", "<=") != "<")
       throw cms::Exception("Configuration") << path << ": the forests are exported with splitting convention '<'";
     nFeatures_ = j.at("n_features").get<int>();
+    used_.assign(nFeatures_, false);
+    for (const auto& tree : j.at("trees"))
+      for (const auto& t : tree)
+        for (const auto& f : t.at("feature")) {
+          const int k = f.get<int>();
+          if (k >= nFeatures_)
+            throw cms::Exception("Configuration") << path << ": a split on feature " << k << " of " << nFeatures_;
+          if (k >= 0)
+            used_[k] = true;
+        }
     bdt_ = std::make_unique<const conifer::BDT<float, float, false>>(path);
   }
 
@@ -113,9 +123,9 @@ namespace smartpixels::brgbl {
   double Forest::margin(const std::vector<float>& x) const {
     if (static_cast<int>(x.size()) != nFeatures_)
       throw cms::Exception("SmartPixelsBRGBL") << path_ << ": " << x.size() << " inputs for " << nFeatures_;
-    for (float v : x)
-      if (!std::isfinite(v))
-        throw cms::Exception("SmartPixelsBRGBL") << path_ << ": non-finite input";
+    for (int k = 0; k < nFeatures_; ++k)
+      if (used_[k] && !std::isfinite(x[k]))
+        throw cms::Exception("SmartPixelsBRGBL") << path_ << ": non-finite input " << k;
     return bdt_->decision_function(x).at(0);
   }
 
@@ -148,6 +158,23 @@ namespace smartpixels::brgbl {
     const std::string& prefix = files.prefix();
     auto json = [&](const std::string& name) { return files.json(name); };
     auto forest = [&](const std::string& name) { return std::make_unique<Forest>(files.path(name), files.text(name)); };
+
+    if (files.manifest().contains("angle_inputs")) {
+      const auto& a = files.manifest().at("angle_inputs");
+      if (a.at("form").get<std::string>().rfind("local", 0) != 0)
+        throw cms::Exception("Configuration") << manifestPath << ": an angle form other than 'local'";
+      angleForm = AngleForm::kLocal;
+      keepAlpha = keepBeta = false;
+      for (const auto& k : a.at("kept_slopes")) {
+        const std::string n = k.get<std::string>();
+        if (n.rfind("bending", 0) == 0)
+          keepAlpha = true;
+        else if (n.rfind("non-bending", 0) == 0)
+          keepBeta = true;
+        else
+          throw cms::Exception("Configuration") << manifestPath << ": unknown kept slope '" << n << "'";
+      }
+    }
 
     const auto c = json("common_constants.json");
     const auto& cr = c.at("crossing");
@@ -215,12 +242,24 @@ namespace smartpixels::brgbl {
       rankers[s] = forest(prefix + "rank_" + kSurfaceName[s] + ".json");
     pairRanker = forest(prefix + "pair_ID3ID4.json");
     model = std::make_unique<Model>(json(prefix + "model.json"));
+    if (model->hasWidth(Model::kDCot) != keepBeta || model->hasWidth(Model::kDPhi) != keepAlpha)
+      throw cms::Exception("Configuration") << manifestPath << ": the model's angle widths are not the kept slopes'";
     if (model->nZ0Classes() != 8)
       throw cms::Exception("Configuration")
           << "the model has " << model->nZ0Classes() << " z0 classes; the address table has 8";
     finalTable = std::make_unique<FinalTable>(
         json(prefix + "final_entries.json"), json(prefix + "final_address.json"), constants.integer);
     step1Table = std::make_unique<Step1Table>(json(prefix + "step1_table.json"));
+  }
+
+  std::pair<double, double> predictedSlopes(const Cluster& c, const Params& p) {
+    const double ph = dirPhiAtR(c.r, p);
+    const std::array<double, 3> t{{std::cos(ph), std::sin(ph), p[kTanL]}};
+    auto dot = [&](const std::array<double, 3>& e) { return t[0] * e[0] + t[1] * e[1] + t[2] * e[2]; };
+    const double tn = dot(c.ez);
+    if (!(std::abs(tn) > 1e-12))
+      return {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+    return {dot(c.ex) / tn, dot(c.ey) / tn};
   }
 
   void ClusterStore::add(int surface, double z, Cluster c) {
@@ -347,8 +386,15 @@ namespace smartpixels::brgbl {
     }
     const double clip = pl_.constants.dctClip;
     for (auto& c : in) {
-      c.dct = std::clamp(c.c->dirCotTheta - ref[kTanL], -clip, clip);
-      c.dph = wrapPhi(c.c->dirPhi - dirPhiAtR(c.c->r, ref));
+      if (pl_.angleForm == AngleForm::kLocal) {
+        // each kept slope against the reference track's predicted slope; NaN for a slope not sent or removed
+        const auto [pa, pb] = predictedSlopes(*c.c, ref);
+        c.dct = std::clamp(c.c->cotBeta - pb, -clip, clip);
+        c.dph = c.c->cotAlpha - pa;
+      } else {
+        c.dct = std::clamp(c.c->dirCotTheta - ref[kTanL], -clip, clip);
+        c.dph = wrapPhi(c.c->dirPhi - dirPhiAtR(c.c->r, ref));
+      }
       c.dist = std::hypot(c.u / su, c.v / sv);
       c.otU = c.c->r * wrapPhi(c.c->phi - phiAtR(c.c->r, ot));
       c.otDz = c.c->z - zAtR(c.c->r, ot);
@@ -543,6 +589,11 @@ namespace smartpixels::brgbl {
             x.insert(x.end(), {float(c->u), float(c->v), float(c->dct), float(c->dph), float(c->rank), 1.f});
           else
             x.insert(x.end(), {kMissing, kMissing, kMissing, kMissing, -1.f, code == kPairNotCrossed ? -1.f : 0.f});
+          // a removed angle's member input is missing in every row, present member or not
+          if (!pl_.keepBeta)
+            x[x.size() - 4] = std::numeric_limits<float>::quiet_NaN();
+          if (!pl_.keepAlpha)
+            x[x.size() - 3] = std::numeric_limits<float>::quiet_NaN();
           x.push_back(w[s].count);
         }
         x.insert(x.end(), t.inputs.begin(), t.inputs.end());
@@ -551,8 +602,12 @@ namespace smartpixels::brgbl {
           const double drs = chordDr(dr);
           const double slopeRPhi = (b->u - a->u) / drs, cotChord = dz / drs;
           x.insert(x.end(), {float(b->u - a->u), float(b->v - a->v), float(slopeRPhi), float(cotChord - tl)});
-          for (const Candidate* m : {a, b})
-            x.insert(x.end(), {float(m->dph - slopeRPhi), float(m->dct + tl - cotChord)});
+          // the measured direction against the chord exists only in the global form
+          if (pl_.angleForm == AngleForm::kLocal)
+            x.insert(x.end(), 4, kMissing);
+          else
+            for (const Candidate* m : {a, b})
+              x.insert(x.end(), {float(m->dph - slopeRPhi), float(m->dct + tl - cotChord)});
         } else
           x.insert(x.end(), 8, kMissing);
         x.push_back(1.f);
@@ -924,8 +979,16 @@ namespace smartpixels::brgbl {
       si.r = c->c->r;
       si.z = c->c->z;
       const Params& ref = isOuter(s) ? t.p : p.track;
-      si.dCotTheta = c->dct + ref[kTanL] - res.fit[kTanL];
-      si.dPhi = wrapPhi(c->dph + dirPhiAtR(c->c->r, ref) - dirPhiAtR(c->c->r, res.fit));
+      if (pl_.angleForm == AngleForm::kLocal) {
+        // re-referenced to the fitted track in the module frame: + pred(ref) - pred(fit), per slope
+        const auto [paRef, pbRef] = predictedSlopes(*c->c, ref);
+        const auto [paFit, pbFit] = predictedSlopes(*c->c, res.fit);
+        si.dCotTheta = c->dct + pbRef - pbFit;
+        si.dPhi = c->dph + paRef - paFit;
+      } else {
+        si.dCotTheta = c->dct + ref[kTanL] - res.fit[kTanL];
+        si.dPhi = wrapPhi(c->dph + dirPhiAtR(c->c->r, ref) - dirPhiAtR(c->c->r, res.fit));
+      }
       const auto D = pl_.model->jacobian(t.p, c->c->r);
       si.postU = c->otU + D.row(0).dot(shift);
       si.postV = c->otDz + D.row(1).dot(shift);

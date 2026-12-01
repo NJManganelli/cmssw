@@ -113,8 +113,28 @@ if quanttest:
           "the emulator's test tables stay on when the BR-GBL trunc sets also use the emulator")
 driver("badquant", BASE + ["@SPBRGBL"], NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc9999']})",
        expect_fail="unknown quantization scenario")
-driver("badangle", BASE + ["@SPBRGBL"], NP + "smartPixelsNanoParams(process, brgbl={'angleScenario': 'alpha'})",
+driver("badangle", BASE + ["@SPBRGBL"], NP + "smartPixelsNanoParams(process, brgbl={'angleScenarios': ['alpha']})",
        expect_fail="unknown angle scenario")
+angles = driver("angles", BASE + ["@SPBRGBL"],
+                NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', 'trunc4744'], "
+                "'angleScenarios': ['both-angles', 'bending-only'], "
+                "'payloadManifests': {'AAAA:trunc4744': 'L1Trigger/Phase3SmartPixels/data/brgbl_trunc4744/manifest.json'}})")
+if angles:
+    for suf, payload, rechits, edge in (("AAAA", "canon_v6_mva", "spixSmartPixelsRecHits", False),
+                                        ("AAAATrunc4744", "brgbl_trunc4744", "trunc4744", False),
+                                        ("AAAABendingOnly", "canon_v6_angle_bending_only", "spixSmartPixelsRecHits", True),
+                                        ("AAAATrunc4744BendingOnly", "canon_v6_angle_trunc4744_bending_only", "trunc4744",
+                                         False)):
+        t = angles["brgbl"].get("l1tSmartPixelsBRGBLTrackProducer" + suf)
+        m = angles["brgbl"].get("l1tSmartPixelsBRGBLTrackMVAProducer" + suf)
+        check(t is not None and m is not None and any(payload in v for v in t["inputs"])
+              and any(payload in v for v in m["inputs"]) and any(rechits in v for v in t["inputs"]),
+              f"the set {suf} reads its own payload and rec hits")
+        check(f"sentSlopeEdge = cms.bool({edge})" in angles["dumps"].get("l1tSmartPixelsBRGBLTrackProducer" + suf, ""),
+              f"the set {suf} applies the edge rule to its rec hits' slopes: {edge}")
+        check(all(lab in angles["scheduled"] for lab in (f"l1tSmartPixelsBRGBL{suf}Table",
+                                                         f"l1tSmartPixelsBRGBLTrack{suf}Table")),
+              f"the set {suf}'s tables are scheduled")
 driver("nopayload", BASE + ["@SPBRGBL"],
        NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', 'trunc4744']})",
        expect_fail="no payload set for AAAA trunc4744")
