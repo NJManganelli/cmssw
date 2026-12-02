@@ -155,7 +155,7 @@ autoNANO.update({
     'TrkStubs': {'customize': _spxFlavours + 'addTrkStubTables'},
     'SPTrk': {'customize': _spxFlavours + 'addSPTrkTables'},
     'SPClustersStubs': {'customize': _spxFlavours + 'addSPClusterStubTables'},
-    'SPBRGBL': {'customize': _spxFlavours + 'addSPBRGBLTables'},
+    'SPBRGBL': {'customize': _spxFlavours + 'useSPBRGBL'},
     'SPSeedlessRefit': {'customize': _spxFlavours + 'useSPSeedlessRefit'},
     'SPSeedlessRefitV3': {'customize': _spxFlavours + 'useSPSeedlessRefitV3'},
     'SPParallelSeedRefit': {'customize': _spxFlavours + 'useSPParallelSeedRefit'},  # reserved
@@ -177,6 +177,9 @@ autoNANO.update({
     'L1TSPStudyNanoV3': {'sequence': '@Phase2L1DPGwithGen',
                          'customize': '+'.join(['@Phase2L1DPGwithGen', '@L1PF', '@L1Trk', '@SPTrk', '@SPClustersStubs',
                                                 '@TPTruth1GeVLinked', '@SPSeedlessRefitV3'])},
+    'L1TSPStudyNanoBRGBL': {'sequence': '@Phase2L1DPGwithGen',
+                            'customize': '+'.join(['@Phase2L1DPGwithGen', '@L1PF', '@L1Trk', '@SPTrk', '@SPClustersStubs',
+                                                   '@TPTruth1GeVLinked', '@SPBRGBL'])},
     'L1TSPTaggerNanoV3': {'sequence': '@Phase2L1DPGwithGen',
                           'customize': '+'.join(['@L1TSPStudyNanoV3', '@SPTaggerTier'])},
     'SPStudyNano': {'sequence': '@L1TSPStudyNano+@PHYS',

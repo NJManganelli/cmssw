@@ -26,6 +26,7 @@ after a base tier: `-s NANO:@Phase2L1DPG[withGen]+@A+@B+...` (`l1tPh3SmartPixels
 |---|---|---|
 | `L1TSPStudyNano` | `@Phase2L1DPGwithGen+@L1PF+@L1Trk+@SPTrk+@SPClustersStubs+@TPTruth1GeVLinked+@SPSeedlessRefit`, plus a mask tag | the L1-trigger SmartPixels study tier |
 | `SPStudyNano` | `@L1TSPStudyNano+@PHYS`, plus a mask tag | the full study content plus the regular nano (HLT, PUPPI MET, AK4 jets, muons, taus, ...); not L1-only |
+| `L1TSPStudyNanoBRGBL` | `@Phase2L1DPGwithGen+@L1PF+@L1Trk+@SPTrk+@SPClustersStubs+@TPTruth1GeVLinked+@SPBRGBL`, plus a mask tag | the production tier: BR-GBL is the SmartPixels track (see "BR-GBL mode") |
 
 ```bash
 COMMON="--conditions auto:phase2_realistic_T35 --geometry ExtendedRun4D121 --era Phase2C22I13M9 \
@@ -162,9 +163,40 @@ input's own HLT and L1 bits.
 | `@SPTrk` | `L1TSmartPixelsTrack`, `L1TSmartPixelsExtTrack` (15 `cov_*`) of the wired variant | `l1TrackIdx` -> the OT track it was built from |
 | `@SPClustersStubs` | `L1TOTStub`, `L1TSmartPixelsCluster` (every IT cluster, TBPX + ID1-ID4) | track -> stub as above; SmartPixels track -> cluster `<track table>Cluster` (`trackIdx`, `clusterIdx`; seedlessRefit: the accepted IT hits, no rows for passthrough); cluster/stub `tpIdx` |
 | `@SPSeedlessRefit` | mode tag: the seedlessRefit variant; its `L1TSmartPixels[Ext]RefitHit` and `spix*` columns on the SmartPixels tables | hit -> SmartPixels track (`trackIdx`), hit -> cluster (`selClusterIdx`) |
+| `@SPBRGBL` | mode tag: BR-GBL; every BR-GBL set's tables and one downstream chain per quantization scenario (see "BR-GBL mode") | each chain's candidates -> its `L1TSmartPixelsTrack`; BR-GBL track -> cluster `L1TSmartPixelsBRGBLTrack...Cluster` |
 | `@SPParallelSeedRefit`, `@SPJointSeedFit` | reserved mode tags (raise `NotImplementedError`) | – |
 | `@SPActiveLayers<mask>` | mask tag, 16 masks; character k = ILk and IDk, `A` active, `I` inactive; `IIII` = passthrough control | – |
 | `@TPTruth1GeV`, `@TPTruthLinked`, `@TPTruth1GeVLinked`, `@TPTruthAll` | `L1TTP`, see below | target of every `tpIdx` |
+
+### BR-GBL mode (`@SPBRGBL`)
+
+```bash
+cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
+  --customise_commands "$PARAMS; $GEN"
+```
+
+- **Sets.** By default every quantization scenario (notruncfloat, truncfloat, trunc4744, trunc4444) x angle scenario
+  (both-angles, both-angles-local, bending-only, non-bending-only, neither) of the mask's detector scenario: 20 sets,
+  each with `L1TSmartPixelsBRGBLTrack<Q><A>`, `L1TSmartPixelsBRGBLSurface<Q><A>` and
+  `L1TSmartPixelsBRGBLTrack<Q><A>Cluster` (`doc/BRGBL/README.md` in L1Trigger/Phase3SmartPixels).
+- **Chains.** The L1 emulation downstream of the prompt OT tracks (GTT vertex, track jets and sums, PF/PUPPI, SC4, SC8
+  and SC4NG jets, taus, MET, e/gamma, track muons, the GT objects) runs once per quantization scenario, from that
+  scenario's both-angles set. The first scenario (notruncfloat) keeps the stock module labels and table names; the
+  others are copies whose labels and tables carry the scenario's suffix, e.g. `L1PuppiCandTrunc4744`,
+  `L1puppiJetSC4Trunc4744`, `L1SC4JetCandsTrunc4744`. A copy's links point into its own tables.
+  `L1TSmartPixelsTrack<suffix>` is the chain's both-angles set (the same entries as its BR-GBL track table, one per
+  `L1TTrack`); the candidates' `l1TrackIdx` index it. The GT menu decisions (`L1`) come from the first chain only.
+- **Extended tracks.** BR-GBL fits the prompt OT tracks only: the extended consumers (`L1ExtPuppiCand`'s tracks, the
+  displaced vertices, the extended track jets) read the OT extended tracks, and `L1TSmartPixelsExtTrack` is not
+  written. The extended objects that use the vertex are copied per chain.
+- **Settings**, `smartPixelsNanoParams(process, brgbl={...})`: `quantScenarios`, `angleScenarios` (must keep
+  `both-angles`), `payloadManifests`, `payloadTraining`, `hardwareLimits`, `mvas`, `mvaAbsent`,
+  `expectedOTFitParameters`. One chain with the stock names: `brgbl={'quantScenarios': ['trunc4744'],
+  'angleScenarios': ['both-angles']}`.
+- **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training)`; `payloadTraining` (default
+  `BRGBL_PAYLOAD_TRAINING`) switches all 20 to another training. The configuration refuses when any payload set is
+  not installed.
+- `nanoMetadata`: `smartPixelsTrack` (each chain's set), `smartPixelsBRGBLSets`, `smartPixelsBRGBLPayloads`.
 
 ### Tables and sizes
 
