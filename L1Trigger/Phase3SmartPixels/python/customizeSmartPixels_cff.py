@@ -649,21 +649,17 @@ def _isNanoTable(label, module):
 
 
 def removeModules(process, labels):
-  """Delete modules, each out of the innermost named task that holds it first: deleting a module that a nested task
-  holds would replace that task, where it is nested, by an anonymous copy. Returns {label: (module, task label)}."""
-  labels = [label for label in labels if hasattr(process, label)]
-  holders = {}
-  for name, task in process.tasks_().items():
-    names = task.moduleNames()
-    for label in labels:
-      if label in names and (label not in holders or len(names) < len(holders[label][1].moduleNames())):
-        holders[label] = (name, task)
+  """Delete modules, each out of the named tasks that hold it directly first: deleting a module that a nested task
+  holds would replace that task, where it is nested, by an anonymous copy. Returns {label: (module, [task labels])}."""
   removed = {}
   for label in labels:
+    if not hasattr(process, label):
+      continue
     module = getattr(process, label)
-    if label in holders:
-      holders[label][1].remove(module)
-    removed[label] = (module, holders[label][0] if label in holders else None)
+    holders = [name for name, task in process.tasks_().items() if module in task._collection]
+    for name in holders:
+      getattr(process, name).remove(module)
+    removed[label] = (module, holders)
     delattr(process, label)
   return removed
 

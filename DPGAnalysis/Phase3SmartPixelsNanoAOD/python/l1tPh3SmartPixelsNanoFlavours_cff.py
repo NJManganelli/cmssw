@@ -519,6 +519,8 @@ def smartPixelsNanoParams(process, **params):
         merged = dict(_brgblParams(st), **params["brgbl"])
         angles = merged.get("angleScenarios", BRGBL_ANGLE_SCENARIOS)
         checkBRGBLScenarios(merged.get("quantScenarios", BRGBL_QUANT_SCENARIOS), angles)
+        if not isinstance(merged.get("extendedChain", False), bool):
+            raise ValueError("smartPixelsNanoParams: brgbl extendedChain is True or False")
         if "both-angles" not in angles:
             raise ValueError("smartPixelsNanoParams: the downstream chains read the both-angles BR-GBL sets; keep "
                              "'both-angles' in brgbl={'angleScenarios': [...]}")
@@ -688,18 +690,27 @@ def _configureBRGBLExtendedChain(process, st):
     if not hasattr(st, "_brgblExtendedTables"):
         st._brgblExtendedTables = {}
     if _brgblParams(st).get("extendedChain", False):
-        for label, (module, task) in st._brgblExtendedTables.items():
+        for label, (module, tasks) in st._brgblExtendedTables.items():
+            if hasattr(process, label):
+                raise RuntimeError(f"SmartPixels nano: extendedChain: {label} was made again while the extended chain "
+                                   "was off")
             setattr(process, label, module)
-            getattr(process, task).add(module)
+            for task in tasks:
+                getattr(process, task).add(module)
         st._brgblExtendedTables = {}
         return
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         INJECTOR_PROTECTED_TYPES, _isNanoTable, downstreamProducers, inputLabels, removeModules)
     sources = {_OT_TRACKS["ext"], _OT_ASSOCIATORS["ext"]}
+    # the GT emulator reads the extended track jets and HT, and its own tables stay
     extended = downstreamProducers(process, sources, INJECTOR_PROTECTED_TYPES + ("L1GTProducer",)) | sources
-    st._brgblExtendedTables.update(removeModules(process, [
+    removed = removeModules(process, [
         label for label in _scheduled(process) if label != _TP_TABLE and _isNanoTable(label, getattr(process, label))
-        and inputLabels(getattr(process, label)) & extended]))
+        and inputLabels(getattr(process, label)) & extended])
+    unheld = [label for label, (_, tasks) in removed.items() if not tasks]
+    if unheld:
+        raise RuntimeError(f"SmartPixels nano: the extended tables {unheld} are in no named task")
+    st._brgblExtendedTables.update(removed)
 
 
 def _ownTableNames(module):
