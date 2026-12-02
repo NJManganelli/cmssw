@@ -8,23 +8,25 @@ coefficients, and writes one track per OT track, with track MVAs and a 192-bit o
 
 ```python
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import addSmartPixelsBRGBL
-addSmartPixelsBRGBL(process)    # AAAA, notruncfloat, both angles, the board's read widths, six + five MVAs
+addSmartPixelsBRGBL(process)    # AAAA: every quantization x angle scenario (20 sets), the board's read widths, six + five MVAs
 ```
 
-In the nano: the flavour tag `@SPBRGBL`, with settings through
-`smartPixelsNanoParams(process, brgbl={...})` (the keywords of `addSmartPixelsBRGBL`). With a quantization tag
-(`@SPQuantTrackSetsSlim`, `@SPQuantTrackSetsFull`) each trunc scenario gets its own set; a scenario without its own
-payload is refused unless `testPayloads=True` runs it on the notruncfloat payload.
+In the nano: the mode tag `@SPBRGBL` (in `@L1TSPStudyNanoBRGBL`), with settings through
+`smartPixelsNanoParams(process, brgbl={...})`; BR-GBL is then the SmartPixels track, and the L1 emulation downstream of
+the prompt tracks runs once per quantization scenario (DPGAnalysis/Phase3SmartPixelsNanoAOD/README.md, "BR-GBL mode").
+`addSmartPixelsBRGBL` configures exactly the sets it is given: a set of an earlier call that this call does not name is
+removed.
 
 | module | label | products |
 |---|---|---|
-| `L1SmartPixelsBRGBLTrackProducer` | `l1tSmartPixelsBRGBLTrackProducer<det><Q>` | `TTTrackCollection` `Level1TTTracks` (row i from OT track i), `std::vector<TTTrackRef>` `Level1TTTracks` (the OT track of each row), `smartpixels::BRGBLSidecar` |
-| `L1SmartPixelsBRGBLTrackMVAProducer` | `l1tSmartPixelsBRGBLTrackMVAProducer<det><Q>` | `std::vector<smartpixels::BRGBLTrackMVA>`, `TTTrackCollection` `Level1TTTracksCorrected` |
-| `L1SmartPixelsBRGBLTableProducer` | `l1tSmartPixelsBRGBL<det><Q>Table` | the nano tables below |
+| `L1SmartPixelsBRGBLTrackProducer` | `l1tSmartPixelsBRGBLTrackProducer<det><Q><A>` | `TTTrackCollection` `Level1TTTracks` (row i from OT track i), `std::vector<TTTrackRef>` `Level1TTTracks` (the OT track of each row), `smartpixels::BRGBLSidecar` |
+| `L1SmartPixelsBRGBLTrackMVAProducer` | `l1tSmartPixelsBRGBLTrackMVAProducer<det><Q><A>` | `std::vector<smartpixels::BRGBLTrackMVA>`, `TTTrackCollection` `Level1TTTracksCorrected` |
+| `L1SmartPixelsBRGBLTableProducer` | `l1tSmartPixelsBRGBL<det><Q><A>Table` | the nano tables below |
 
-`<Q>` is empty for notruncfloat and `Truncfloat`, `Trunc4744` or `Trunc4444` otherwise. The producers read the prompt
-OT tracks and the rec hits (`spixSmartPixelsRecHits`, or the output emulator's instance of a trunc scenario), never a
-SmartPixels refit producer and never a truth product.
+`<Q>` is empty for notruncfloat and `Truncfloat`, `Trunc4744` or `Trunc4444` otherwise; `<A>` is empty for both-angles
+and `BothAnglesLocal`, `BendingOnly`, `NonBendingOnly` or `Neither` otherwise. The producers read the prompt OT tracks
+and the rec hits (`spixSmartPixelsRecHits`, or the output emulator's instance of a trunc scenario), never a SmartPixels
+refit producer and never a truth product.
 
 ## The chain
 
@@ -103,11 +105,15 @@ The cluster indices are entries of `L1TSmartPixelsCluster`. No BR-GBL table has 
 
 ## Payload
 
-One flat folder per payload set, found by `edm::FileInPath` (or a plain path), e.g.
-`L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json` (the default: the
-four-surface integer design with the track MVAs retrained on canon_v6). The manifest lists every file with its md5
-(checked when the file is read), sha256 and role; only `payload` files are read. The folder is not part of the repository; it is
-installed into the area's external data area.
+One flat folder per payload set, found by `edm::FileInPath` (or a plain path). An AAAA set reads
+`brgblPayloadManifest(quant, angle, training)`:
+`L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_<training>_<kind>/manifest.json`, `<kind>` = `mva`
+(notruncfloat, both-angles), `<quant>` (trunc, both-angles) or `angle_[<quant>_]<angle>` (`both_angles_local`,
+`bending_only`, `nonbending_only`, `no_angles`). `<training>` is `BRGBL_PAYLOAD_TRAINING` (`canon_v6`: the four-surface
+integer design with the track MVAs retrained on canon_v6) or `brgbl={'payloadTraining': ...}`; a set named in
+`payloadManifests` reads that manifest instead. The configuration refuses when a payload set is not installed. The
+manifest lists every file with its md5 (checked when the file is read), sha256 and role; only `payload` files are
+read. The folder is not part of the repository; it is installed into the area's external data area.
 
 ## Tests
 
@@ -118,6 +124,6 @@ installed into the area's external data area.
   width and keep-nearest ties, the pair ranker's candidates, the chord clamp, a track without clusters, the manifest
   refusals, the forests' splitting convention and split values, the encoders, the fixed-point layer and its
   rounding, and the output word. The cases that need the payload skip when it is not installed.
-- `test/testBRGBLConfig.py`: the configuration checks and refusals (`scram b runtests`).
+- `test/testBRGBLConfig.py`: the configuration checks and refusals of BR-GBL mode (`scram b runtests`; skipped when the payload sets are not installed).
 - `test/brgblNanoClosure.cpp`: runs the core on the OT tracks and clusters of a nano file and writes every stage per
   track, for a stage-by-stage comparison with the reference (not run by `scram b runtests`).
