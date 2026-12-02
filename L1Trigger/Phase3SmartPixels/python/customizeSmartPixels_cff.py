@@ -648,6 +648,15 @@ def _isNanoTable(label, module):
   return module.type_().endswith("TableProducer") or label.endswith("Table")
 
 
+def removeModules(process, task, labels):
+  """Delete modules, out of their task first: deleting a module a nested task holds would replace that task, where
+  it is nested, by an anonymous copy."""
+  for label in labels:
+    if hasattr(process, label):
+      task.remove(getattr(process, label))
+      delattr(process, label)
+
+
 def _mapInputTags(pset, mapping, prefix=""):
   """Rewrite, in place and recursively (PSet/VPSet/VInputTag), every InputTag whose
   module label is a key of `mapping`; return [(parameter path, old, new)]."""
@@ -682,21 +691,44 @@ def _mapInputTags(pset, mapping, prefix=""):
   return changed
 
 
+class _LabelCollector:
+  """A mapping for _mapInputTags that rewrites nothing and records every module label it is asked for."""
+
+  def __init__(self):
+    self.labels = set()
+
+  def get(self, label):
+    self.labels.add(label)
+
+
+def inputLabels(pset):
+  """The module labels of every InputTag of a module or PSet, recursively."""
+  collector = _LabelCollector()
+  _mapInputTags(pset, collector)
+  return collector.labels
+
+
+SMARTPIXELS_ASSOCIATOR_TASK = "smartPixelsTrackAssociatorTask"
+
+
 def smartPixelsTrackAssociatorLabel(trackLabel, extended=False):
   return f"TTTrackAssociatorFromPixelDigis{'Extended' if extended else ''}W{trackLabel}"
 
 
 def smartPixelsTrackAssociator(process, trackLabel, extended=False):
-  """TTTrackAssociator for a SmartPixels track collection (idempotent); returns its label."""
+  """TTTrackAssociator for a SmartPixels track collection (idempotent); returns its label. Every such associator is
+  in one task, so that removeModules(process, getattr(process, SMARTPIXELS_ASSOCIATOR_TASK), ...) removes one."""
   label = smartPixelsTrackAssociatorLabel(trackLabel, extended)
+  if not hasattr(process, SMARTPIXELS_ASSOCIATOR_TASK):
+    setattr(process, SMARTPIXELS_ASSOCIATOR_TASK, cms.Task())
+  task = getattr(process, SMARTPIXELS_ASSOCIATOR_TASK)
   if not hasattr(process, label):
     from SimTracker.TrackTriggerAssociation.TTTrackAssociation_cfi import TTTrackAssociatorFromPixelDigis
     setattr(process, label, TTTrackAssociatorFromPixelDigis.clone(
         TTTracks=cms.VInputTag(cms.InputTag(trackLabel, "Level1TTTracks"))))
-    task = cms.Task(getattr(process, label))
-    setattr(process, label + "Task", task)
-    for _, path in list(process.paths_().items()) + list(process.endpaths_().items()):
-      path.associate(task)
+    task.add(getattr(process, label))
+  for _, path in list(process.paths_().items()) + list(process.endpaths_().items()):
+    path.associate(task)
   return label
 
 

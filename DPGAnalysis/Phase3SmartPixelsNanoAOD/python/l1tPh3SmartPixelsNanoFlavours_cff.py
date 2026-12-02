@@ -409,7 +409,7 @@ def addSmartPixelsTrackHeads(process, modelDir, heads=TRACK_HEADS, columnPrefix=
     variant = _wiredVariant(st)
     table, refit = "l1tPh3ExtSmartPixelsTracksTable", "l1tPh3ExtSmartPixelsRefitTable"
     if variant is not None and variant[0] in _MODE_TAGS.values() and table in sched and refit in sched:
-        mask = variant[1].replace("1", "A").replace("0", "I")
+        mask = _maskOf(variant)
         spTracks = getattr(process, table).src
         setattr(process, "l1tPh3ExtSmartPixelsHeadsTable", l1tSmartPixelsTrackHeadsTable.clone(
             collection="SmartPixels", tableName="L1TSmartPixelsExtTrack", columnPrefix=columnPrefix,
@@ -477,7 +477,7 @@ _INPUT_KEYS = ("inputHasMiniAOD",)
 
 
 def smartPixelsNanoParams(process, **params):
-    """Settings of the SmartPixels nano that no tag names: trackInputMode, extendedTracks, promptHnpar, any seedlessRefitConfig key, v3 (a dict of refit v3 settings), the quantization-scenario settings, brgbl (a dict of the BR-GBL settings _BRGBL_KEYS) and inputHasMiniAOD; they are applied to what the tags already built."""
+    """Settings of the SmartPixels nano that no tag names: trackInputMode, extendedTracks, promptHnpar, any seedlessRefitConfig key, v3 (a dict of refit v3 settings), the quantization-scenario settings, brgbl (a dict of BR-GBL settings, BRGBL_SETTINGS, merged into the earlier ones) and inputHasMiniAOD; they are applied to what the tags already built."""
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         SEEDLESSREFIT_DEFAULTS, _resolveSeedlessRefitConfig, _resolveTrackInputMode)
     st = _state(process)
@@ -510,15 +510,19 @@ def smartPixelsNanoParams(process, **params):
         if "quantStartRadius" in params:
             st.quantStartRadius = bool(params["quantStartRadius"])
     if "brgbl" in params:
-        unknownBRGBL = set(params["brgbl"]) - set(_BRGBL_KEYS)
+        unknownBRGBL = set(params["brgbl"]) - set(BRGBL_SETTINGS)
         if unknownBRGBL:
-            raise ValueError(f"smartPixelsNanoParams: unknown brgbl setting(s) {sorted(unknownBRGBL)}; valid: {_BRGBL_KEYS} "
-                             "(the mask tag gives the detector scenario)")
+            raise ValueError(f"smartPixelsNanoParams: unknown brgbl setting(s) {sorted(unknownBRGBL)}; valid: "
+                             f"{BRGBL_SETTINGS} (the mask tag gives the detector scenario)")
         from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
             BRGBL_ANGLE_SCENARIOS, BRGBL_QUANT_SCENARIOS, checkBRGBLScenarios)
-        checkBRGBLScenarios(params["brgbl"].get("quantScenarios", BRGBL_QUANT_SCENARIOS),
-                            params["brgbl"].get("angleScenarios", BRGBL_ANGLE_SCENARIOS))
-        st.brgblParams = cms.string(json.dumps(dict(params["brgbl"]), sort_keys=True))
+        merged = dict(_brgblParams(st), **params["brgbl"])
+        angles = merged.get("angleScenarios", BRGBL_ANGLE_SCENARIOS)
+        checkBRGBLScenarios(merged.get("quantScenarios", BRGBL_QUANT_SCENARIOS), angles)
+        if "both-angles" not in angles:
+            raise ValueError("smartPixelsNanoParams: the downstream chains read the both-angles BR-GBL sets; keep "
+                             "'both-angles' in brgbl={'angleScenarios': [...]}")
+        st.brgblParams = cms.string(json.dumps(merged, sort_keys=True))
     if "inputHasMiniAOD" in params:
         st._inputHasMiniAOD = bool(params["inputHasMiniAOD"])
     if "trackInputMode" in params:
@@ -597,8 +601,8 @@ def _reconcile(process):
     return process
 
 
-_BRGBL_KEYS = ("quantScenarios", "angleScenarios", "payloadManifests", "payloadTraining", "hardwareLimits", "mvas",
-               "mvaAbsent", "expectedOTFitParameters")
+BRGBL_SETTINGS = ("quantScenarios", "angleScenarios", "payloadManifests", "payloadTraining", "hardwareLimits", "mvas",
+                  "mvaAbsent")
 _BRGBL_CHAIN_TABLE_TASK = "p3L1SmartPixelsBRGBLChainTask"
 
 
@@ -606,7 +610,7 @@ def _brgblParams(st):
     return json.loads(st.brgblParams.value()) if hasattr(st, "brgblParams") else {}
 
 
-def _brgblMask(variant):
+def _maskOf(variant):
     return variant[1].replace("1", "A").replace("0", "I")
 
 
@@ -615,11 +619,7 @@ def _brgblChains(st):
     both-angles set; the first in BRGBL_QUANT_SCENARIOS order keeps the unsuffixed labels and table names."""
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import BRGBL_QUANT_SCENARIOS
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import quantScenarioSuffix
-    params = _brgblParams(st)
-    if "both-angles" not in params.get("angleScenarios", ("both-angles",)):
-        raise ValueError("SmartPixels nano: the downstream chains read the both-angles BR-GBL sets; keep 'both-angles' "
-                         "in brgbl={'angleScenarios': [...]}")
-    configured = params.get("quantScenarios", BRGBL_QUANT_SCENARIOS)
+    configured = _brgblParams(st).get("quantScenarios", BRGBL_QUANT_SCENARIOS)
     quants = [q for q in BRGBL_QUANT_SCENARIOS if q in configured]
     return [(q, "" if i == 0 else quantScenarioSuffix(q)) for i, q in enumerate(quants)]
 
@@ -631,19 +631,23 @@ def _configureBRGBL(process, st):
     if variant is None or variant[0] != "brgbl":
         return
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
-        addSmartPixelsBRGBL, brgblAngleSuffix, brgblLabels, brgblSets, brgblSuffix, removeModules)
-    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import quantScenarioSuffix
+        BRGBL_LABEL_PREFIX, addSmartPixelsBRGBL, brgblAngleSuffix, brgblLabels, brgblSets, brgblSuffix,
+        removeSmartPixelsBRGBLChains)
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import quantScenarioSuffix, removeModules
     from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import l1tTracksTable
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tSmartPixelsBRGBLTable_cfi import l1tSmartPixelsBRGBLTable
+    # the chain copies are remade at the end of the reconcile, after the steps that configure what they copy
     if hasattr(process, _BRGBL_CHAIN_TABLE_TASK):
-        # remade at the end of the reconcile, after the steps that configure the tables they copy
         removeModules(process, getattr(process, _BRGBL_CHAIN_TABLE_TASK), list(st.brgblChainTables))
+        st.brgblChainTables = cms.vstring()
+    removeSmartPixelsBRGBLChains(process, keep=_spLabels(process, variant)["prompt"])
     _ensureRecHits(process, st)
 
     def tableLabels(det, q, a):
-        return f"l1tSmartPixelsBRGBLTrack{brgblSuffix(det, q, a)}Table", f"l1tSmartPixelsBRGBL{brgblSuffix(det, q, a)}Table"
+        return (f"{BRGBL_LABEL_PREFIX}Track{brgblSuffix(det, q, a)}Table",
+                f"{BRGBL_LABEL_PREFIX}{brgblSuffix(det, q, a)}Table")
     previous = brgblSets(process)
-    addSmartPixelsBRGBL(process, detectorScenarios=(_brgblMask(variant),), **_brgblParams(st))
+    addSmartPixelsBRGBL(process, detectorScenarios=(_maskOf(variant),), **_brgblParams(st))
     current = brgblSets(process)
     if hasattr(process, "p3L1SmartPixelsBRGBLTask"):
         removeModules(process, process.p3L1SmartPixelsBRGBLTask,
@@ -673,57 +677,77 @@ def _configureBRGBL(process, st):
     _addToNano(process, "p3L1SmartPixelsBRGBLTask", labels)
 
 
+def _ownTableNames(module):
+    """The tables a nano table producer writes, as opposed to those it extends or refers to."""
+    extension = getattr(module, "extension", None)
+    return {getattr(module, n).value() for n in module.parameterNames_() if isinstance(getattr(module, n), cms.string)
+            and ((n == "name" and not (extension is not None and extension.value()))
+                 or n in ("linkTableName", "hitTableName", "surfaceTableName"))}
+
+
 def _configureBRGBLChains(process, st):
     """BR-GBL mode: for each chain after the first (_brgblChains), a copy of every nano table that reads the L1
     emulation downstream of the first chain's tracks, and of the producers those tables read
     (copySmartPixelsBRGBLChains), reading that chain's both-angles set. A copied table's label and the table names it
-    writes take the chain's suffix; a table name it refers to that the first chain writes is the copy's."""
+    writes take the chain's suffix (<track table><suffix><rest> for a link table named <track table><rest>); a table
+    name it refers to that the first chain writes is the copy's."""
     variant = _wiredVariant(st)
     if variant is None or variant[0] != "brgbl":
         return
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
-        _inputLabels, brgblDownstream, brgblLabels, brgblSetKey, copySmartPixelsBRGBLChains)
+        BRGBL_LABEL_PREFIX, brgblDownstream, brgblLabels, brgblSetKey, copySmartPixelsBRGBLChains)
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
-        _isNanoTable, _mapInputTags, smartPixelsTrackAssociatorLabel)
-    mask = _brgblMask(variant)
+        _isNanoTable, _mapInputTags, inputLabels, smartPixelsTrackAssociatorLabel)
+    mask = _maskOf(variant)
     chains = _brgblChains(st)
     source = _spLabels(process, variant)["prompt"]
     chain = brgblDownstream(process, source) | {source, smartPixelsTrackAssociatorLabel(source)}
     tables, own = [], set()
     for label in sorted(_scheduled(process)):
         module = getattr(process, label)
-        if (not _isNanoTable(label, module) or label == _TP_TABLE or label.startswith("l1tSmartPixelsBRGBL")
-                or not _inputLabels(module) & chain):
+        # the TrackingParticle table is one for every chain: it reads the associators of the first chain's tracks
+        if (not _isNanoTable(label, module) or label == _TP_TABLE or label.startswith(BRGBL_LABEL_PREFIX)
+                or not inputLabels(module) & chain):
             continue
+        if not label.endswith("Table"):
+            raise RuntimeError(f"SmartPixels nano: the table {label} reads the BR-GBL chain; its label must end in Table")
         tables.append(label)
-        extension = getattr(module, "extension", None)
-        own |= {getattr(module, n).value() for n in module.parameterNames_()
-                if isinstance(getattr(module, n), cms.string)
-                and ((n == "name" and not (extension is not None and extension.value()))
-                     or n in ("linkTableName", "hitTableName"))}
+        own |= _ownTableNames(module)
     maps = copySmartPixelsBRGBLChains(process, source, {suffix: brgblLabels(mask, q)[0] for q, suffix in chains[1:]},
                                       tables)
     copies = []
-    for (q, suffix), chainMap in zip(chains[1:], maps.values()):
+    for q, suffix in chains[1:]:
         for label in tables:
-            module = getattr(process, label).clone()
-            _mapInputTags(module, chainMap)
-            renamed = False
+            original = getattr(process, label)
+            module = original.clone()
+            _mapInputTags(module, maps[suffix])
             for n in module.parameterNames_():
                 param = getattr(module, n)
-                if isinstance(param, cms.string) and (n == "name" or n.endswith("TableName")) and param.value() in own:
+                if (isinstance(param, cms.string) and param.value() in own
+                        and (n in ("name", "tableName") or n.endswith("TableName"))):
                     setattr(module, n, param.value() + suffix)
-                    renamed = True
-            if not renamed:
-                raise RuntimeError(f"SmartPixels nano: {label} reads the BR-GBL chain but writes no table of it; its "
-                                   "copy would write the same table")
+            track, link = (getattr(original, n, None) for n in ("trackTableName", "linkTableName"))
+            if (track is not None and link is not None and track.value() in own
+                    and link.value().startswith(track.value())):
+                module.linkTableName = module.trackTableName.value() + link.value()[len(track.value()):]
+            if _ownTableNames(module) & _ownTableNames(original) or not _ownTableNames(module) and all(
+                    getattr(module, n).value() == getattr(original, n).value() for n in module.parameterNames_()
+                    if isinstance(getattr(module, n), cms.string)):
+                raise RuntimeError(f"SmartPixels nano: the copy of {label} for {q} would write the tables of the first "
+                                   "chain")
             if isinstance(getattr(module, "doc", None), cms.string):
                 module.doc = f"{module.doc.value()} ({q} chain)"
             copy = label[:-len("Table")] + suffix + "Table"
             setattr(process, copy, module)
             copies.append(copy)
-    st.brgblChainTables = cms.vstring(*copies)
-    _addToNano(process, _BRGBL_CHAIN_TABLE_TASK, copies)
+    written = [name for label in tables + copies for name in _ownTableNames(getattr(process, label))]
+    twice = sorted({name for name in written if written.count(name) > 1})
+    if twice:
+        raise RuntimeError(f"SmartPixels nano: the BR-GBL chains write the tables {twice} twice")
+    if copies or hasattr(st, "brgblChainTables"):
+        st.brgblChainTables = cms.vstring(*copies)
+    if copies:
+        _addToNano(process, _BRGBL_CHAIN_TABLE_TASK, copies)
     strings = getattr(getattr(process, "nanoMetadata", None), "strings", None)
     if strings is not None:
         strings.smartPixelsTrack = cms.string(
@@ -761,9 +785,12 @@ def _configureLinkedTruth(process, sched):
 def _wireVariant(process, st):
     selected, wired = _variant(st), _wiredVariant(st)
     if selected is not None and wired is None and selected[0] == "brgbl":
-        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import attachL1EmulationOnDemand
+        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import _applyTrackInputMode, attachL1EmulationOnDemand
+        _applyTrackInputMode(process, st.trackInputMode.value(), [], extendedTracks=st.extendedTracks.value(),
+                             promptHnpar=st.promptHnpar.value())
         attachL1EmulationOnDemand(process)
         st.variant = _variantString(selected)
+        st.trackInputModeApplied = st.trackInputMode.value()
         wired = selected
     elif selected is not None and wired is None:
         from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import smartPixelsCoopt
@@ -778,20 +805,34 @@ def _wireVariant(process, st):
                            f"the tags select {_variantString(selected)}")
     if wired is not None:
         # consumers added after the wiring (e.g. the displaced-vertex producer) are rewired too
-        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
-            _isNanoTable, _mapInputTags, injectSmartPixelsTrackProducer)
+        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import injectSmartPixelsTrackProducer
         labels = _spLabels(process, wired)
         if wired[0] == "brgbl":
-            # a later brgbl={...} can move the first chain to another set
-            previous = st.brgblWired.value() if hasattr(st, "brgblWired") else ""
-            if previous and previous != labels["prompt"]:
-                for label, module in process.producers_().items():
-                    if not _isNanoTable(label, module) and not label.startswith("l1tSmartPixelsBRGBL"):
-                        _mapInputTags(module, {previous: labels["prompt"]})
-            st.brgblWired = cms.string(labels["prompt"])
+            _moveBRGBLFirstChain(process, st, labels["prompt"])
         injectSmartPixelsTrackProducer(process, addAssociation=False, l1tSmartPixelsTrackProducerLabel=labels["prompt"],
                                        l1tSmartPixelsTrackProducerExtendedLabel=labels.get("ext"),
                                        skipModuleLabels=[conv for conv, _ in _OT_GTT_CONVERSIONS.values()])
+
+
+def _moveBRGBLFirstChain(process, st, tracks):
+    """A later brgbl={...} can give the first chain another set: its consumers and those of its associator move to the
+    new set, and the old associator goes (the tables that read it are reconfigured later in the reconcile)."""
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
+        INJECTOR_PROTECTED_TYPES, SMARTPIXELS_ASSOCIATOR_TASK, _isNanoTable, _mapInputTags, removeModules,
+        smartPixelsTrackAssociator, smartPixelsTrackAssociatorLabel)
+    previous = st.brgblWired.value() if hasattr(st, "brgblWired") else ""
+    st.brgblWired = cms.string(tracks)
+    if not previous or previous == tracks:
+        return
+    mapping = {previous: tracks}
+    oldAssociator = smartPixelsTrackAssociatorLabel(previous)
+    if hasattr(process, oldAssociator):
+        mapping[oldAssociator] = smartPixelsTrackAssociator(process, tracks)
+    for label, module in list(process.producers_().items()) + list(process.filters_().items()):
+        if module.type_() not in INJECTOR_PROTECTED_TYPES and not _isNanoTable(label, module):
+            _mapInputTags(module, mapping)
+    if hasattr(process, oldAssociator):
+        removeModules(process, getattr(process, SMARTPIXELS_ASSOCIATOR_TASK), [oldAssociator])
 
 
 _FILE_ASSOCIATORS = {"useStoredTracks": None,
@@ -826,7 +867,7 @@ def _spLabels(process, variant):
     """{side: track producer} of a variant; BR-GBL has the prompt side only, its first chain's both-angles set."""
     if variant[0] == "brgbl":
         from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import brgblLabels
-        return {"prompt": brgblLabels(_brgblMask(variant), _brgblChains(_state(process))[0][0])[0]}
+        return {"prompt": brgblLabels(_maskOf(variant), _brgblChains(_state(process))[0][0])[0]}
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import smartPixelsVariantLabels
     prompt, extended = smartPixelsVariantLabels(*variant)
     return {"prompt": prompt, "ext": extended}
@@ -857,10 +898,11 @@ def _configureSmartPixelsTracks(process, st, variant, sched):
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import l1tPh3SmartPixelsOTTrackLinkTable
     labels = _spLabels(process, variant) if variant is not None else {}
     if variant is not None and "ext" not in labels and _SP_TABLES["ext"][0] in sched:
-        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import removeModules
+        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import removeModules
         removeModules(process, process.p3L1SmartPixelsTracksTask, [_SP_TABLES["ext"][0]])
+        sched = _scheduled(process)
     for side, (label, name) in _SP_TABLES.items():
-        if not hasattr(process, label) or label not in sched:
+        if label not in sched:
             continue
         if variant is not None:
             getattr(process, label).src = cms.InputTag(labels[side], "Level1TTTracks")
@@ -909,12 +951,12 @@ def _configureQuantTrackSets(process, st, variant, sched):
     sched = _scheduled(process)
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         QUANT_PAYLOAD_MANIFEST, QUANT_QUANTIZED_SCENARIOS, QUANT_SCENARIOS, QUANT_TRUNC_SCENARIOS,
-        deriveQuantVariantProducer, ensureSmartPixelsOutputs, quantScenarioSuffix)
+        deriveQuantVariantProducer, ensureSmartPixelsOutputs, quantScenarioSuffix, removeModules)
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNano_cff import (
         l1tPh3SmartPixelsTracksTable, l1tPh3ExtSmartPixelsTracksTable, l1tPh3SmartPixelsOTTrackLinkTable,
         l1tPh3SmartPixelsRefitTable, l1tPh3SmartPixelsTrackClusterLinkTable, l1tPh3TrackStubLinkTable)
     slim = st.quantForm.value() == "slim"
-    mask = variant[1].replace("1", "A").replace("0", "I")
+    mask = _maskOf(variant)
     emulator = ensureSmartPixelsOutputs(process, st.quantTestOutputs.value())
     if st.quantTestOutputs.value():
         keep = "keep nanoaodFlatTable_spixSmartPixelsOutputs_*_*"
@@ -948,13 +990,8 @@ def _configureQuantTrackSets(process, st, variant, sched):
             Q = quantScenarioSuffix(q)
             gone += [_spLabels(process, variant)[side] + Q] + [f"l1tPh3{ext}SmartPixels{kind}{Q}Table" for kind in (
                 "Tracks", "OTTrackLink", "Refit", "TrackClusterLink", "TrackStubLink", "Heads")]
-        for label in gone:
-            if hasattr(process, label):
-                # out of the named task first: deleting a module a nested task holds replaces that task in the nano
-                # task by an anonymous copy, and later additions to the named task would not be scheduled
-                if hasattr(process, "p3L1SmartPixelsQuantTask"):
-                    process.p3L1SmartPixelsQuantTask.remove(getattr(process, label))
-                delattr(process, label)
+        if hasattr(process, "p3L1SmartPixelsQuantTask"):
+            removeModules(process, process.p3L1SmartPixelsQuantTask, gone)
     for side in st.quantCollections:
         ext = "Ext" if side == "ext" else ""
         canonical = _spLabels(process, variant)[side]

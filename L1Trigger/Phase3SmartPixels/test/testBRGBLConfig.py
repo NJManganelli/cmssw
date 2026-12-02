@@ -8,7 +8,8 @@ cmsDriver (--no_exec); skipped when the BR-GBL payload sets are not installed:
      its scenario's set, the extended consumers the OT extended tracks; the candidates link into each chain's
      L1TSmartPixelsTrack table;
  (c) one chain (a single quantization scenario): no copy, the unsuffixed chain reads that scenario's set, no module or
-     table of the default sets left;
+     table of the default sets left; settings changed twice, with the candidate truth tables (which read the
+     associators): every SmartPixels InputTag names a module of the job, one associator per chain, each of its own set;
  (d) a payload given through payloadManifests reaches both producers and the table;
  (e) refusals: refit v3 and BR-GBL in one job, an unknown quantization or angle scenario, no both-angles set, an
      unknown setting, a payload set that is not installed, a prompt OT fit with another parameter count.
@@ -24,7 +25,7 @@ sys.path.insert(0, os.path.join(os.environ["CMSSW_BASE"], "src/L1Trigger/Phase3S
 from makeCrabTaggerTier import POSTURE, GEN  # noqa: E402
 from makeSpixConfig import CAMPAIGNS  # noqa: E402
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (  # noqa: E402
-    BRGBL_ANGLE_SCENARIOS, BRGBL_QUANT_SCENARIOS, _installed, brgblPayloadManifest)
+    BRGBL_ANGLE_SCENARIOS, BRGBL_QUANT_SCENARIOS, brgblPayloadManifest, missingPayloads)
 
 _failures = []
 TMP = None
@@ -47,7 +48,10 @@ def summarize(path):
     p = ns["process"]
     p.dumpPython()
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import _validateComposition
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import validateBRGBL
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import inputLabels
     _validateComposition(p.smartPixelsNano)
+    validateBRGBL(p.smartPixelsBRGBL)
     scheduled = set(p.l1tPh2NanoTask.moduleNames())
     for pth in list(p.paths_().values()) + list(p.endpaths_().values()):
         scheduled |= pth.moduleNames()
@@ -66,6 +70,15 @@ def summarize(path):
                          and lab in scheduled),
         "names": sorted({getattr(m, n).value() for lab, m in p.producers_().items() if lab in scheduled
                          for n in ("name", "linkTableName") if isinstance(getattr(m, n, None), cms.string)}),
+        "written": sorted(getattr(m, n).value() for lab, m in p.producers_().items()
+                          if lab in scheduled and lab.startswith(("l1tSmartPixelsBRGBL", "l1tPh3", "l1tPuppi", "l1tSC"))
+                          for n in ("name", "linkTableName") if isinstance(getattr(m, n, None), cms.string)
+                          and not (n == "name" and getattr(m, "extension", cms.bool(False)).value())),
+        "dangling": sorted({src for lab, m in p.producers_().items() for src in inputLabels(m)
+                            if src.startswith(("TTTrackAssociatorFromPixelDigisW", "l1tSmartPixelsBRGBL"))
+                            and not hasattr(p, src)}),
+        "associators": {lab: sorted(inputLabels(m)) for lab, m in p.producers_().items()
+                        if lab.startswith("TTTrackAssociatorFromPixelDigisW")},
         "inputs": {lab: tags(getattr(p, lab)) for lab in p.producers_() if lab.startswith(
             tuple(CONSUMERS + EXT_CONSUMERS + ("l1tSC4JetCandsT", "l1tSC4NGJetCandsT", "l1tPh3SmartPixelsTracksT")))},
         "strings": {lab: {n: getattr(getattr(p, lab), n).value() for n in getattr(p, lab).parameterNames_()
@@ -104,8 +117,7 @@ def driver(name, flavours, custom="", expect_fail=None):
 if len(sys.argv) == 3 and sys.argv[1] == "--summarize":
     summarize(sys.argv[2])
     sys.exit(0)
-missing = [brgblPayloadManifest(q, a) for q in BRGBL_QUANT_SCENARIOS for a in BRGBL_ANGLE_SCENARIOS
-           if not _installed(brgblPayloadManifest(q, a))]
+missing = missingPayloads(brgblPayloadManifest(q, a) for q in BRGBL_QUANT_SCENARIOS for a in BRGBL_ANGLE_SCENARIOS)
 if missing:
     print(f"RESULT: SKIPPED ({len(missing)} BR-GBL payload set(s) not installed, e.g. {missing[0]})")
     sys.exit(0)
@@ -160,6 +172,9 @@ if default:
     check(all(OTX in default["inputs"][lab].values() for lab in EXT_CONSUMERS),
           "the extended consumers read the OT extended tracks")
     check("'Trunc4744' <- AAAA:trunc4744" in default["meta"], "the metadata names each chain's set")
+    check(len(default["written"]) == len(set(default["written"])), "no SmartPixels or candidate table is written twice")
+    check("L1TSmartPixelsTrackTrunc4744Stub" in default["names"], "a copied link table keeps <track table>Stub")
+    check(not default["dangling"], f"every SmartPixels InputTag names a module of the job {default['dangling']}")
 one = driver("one", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc4744'], "
              "'angleScenarios': ['both-angles']})")
 if one:
@@ -174,7 +189,7 @@ if one:
     check(not left, f"no module of the default sets or chains is left {left[:5]}")
     check(not any(n.endswith("Trunc4744") for n in one["names"] if not n.startswith("L1TSmartPixelsBRGBL")),
           "the one chain's tables are unsuffixed")
-GIVEN = brgblPayloadManifest("trunc4744").replace("trunc4744", "trunc4744_superseded_oldlayout")
+GIVEN = brgblPayloadManifest("truncfloat")
 given = driver("givenpayload", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', "
                f"'trunc4744'], 'angleScenarios': ['both-angles'], 'payloadManifests': {{'AAAA:trunc4744': '{GIVEN}'}}}})")
 if given:
@@ -182,6 +197,20 @@ if given:
             "l1tSmartPixelsBRGBLAAAATrunc4744Table")
     check(all(given["brgbl"].get(lab) is not None and GIVEN in given["brgbl"][lab]["inputs"] for lab in labs),
           "a payload given through payloadManifests reaches both producers and the table")
+TRUTH = ["@L1PFNanowithGen", "@SPBRGBL", "@SPActiveLayersAAAA"]
+ALLQ = "'quantScenarios': " + repr(list(BRGBL_QUANT_SCENARIOS))
+SETTINGS = NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']})"
+for name, custom, sets in (("truthone", SETTINGS, ["trunc4744"]),
+                           ("truthtwice", SETTINGS + "; smartPixelsNanoParams(process, brgbl={" + ALLQ + "})",
+                            list(BRGBL_QUANT_SCENARIOS))):
+    truth = driver(name, TRUTH, custom)
+    if truth:
+        want = {f"TTTrackAssociatorFromPixelDigisWl1tSmartPixelsBRGBLTrackProducerAAAA{SUFFIX[q]}" for q in sets}
+        check(set(truth["associators"]) == want and all(
+            [x for x in v if x.startswith("l1tSmartPixels")] == [lab[len("TTTrackAssociatorFromPixelDigisW"):]]
+            for lab, v in truth["associators"].items()),
+            f"{name}: one associator per chain, each of its own set {truth['associators']}")
+        check(not truth["dangling"], f"{name}: every SmartPixels InputTag names a module of the job {truth['dangling']}")
 driver("mixed", ["@L1TSPStudyNanoV3", "@SPBRGBL", "@SPActiveLayersAAAA"], expect_fail="two mode tags")
 driver("badquant", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc9999']})",
        expect_fail="unknown quantization scenario")
