@@ -682,9 +682,13 @@ def _mapInputTags(pset, mapping, prefix=""):
   return changed
 
 
+def smartPixelsTrackAssociatorLabel(trackLabel, extended=False):
+  return f"TTTrackAssociatorFromPixelDigis{'Extended' if extended else ''}W{trackLabel}"
+
+
 def smartPixelsTrackAssociator(process, trackLabel, extended=False):
   """TTTrackAssociator for a SmartPixels track collection (idempotent); returns its label."""
-  label = f"TTTrackAssociatorFromPixelDigis{'Extended' if extended else ''}W{trackLabel}"
+  label = smartPixelsTrackAssociatorLabel(trackLabel, extended)
   if not hasattr(process, label):
     from SimTracker.TrackTriggerAssociation.TTTrackAssociation_cfi import TTTrackAssociatorFromPixelDigis
     setattr(process, label, TTTrackAssociatorFromPixelDigis.clone(
@@ -706,7 +710,8 @@ class _AssociatorMap:
     if label not in TRACKLET_ASSOCIATOR_LABELS:
       return None
     extended = label == TRACKLET_ASSOCIATOR_LABELS[1]
-    return smartPixelsTrackAssociator(self.process, self.trackMap[TRACKLET_TRACK_LABELS[extended]], extended)
+    tracks = self.trackMap.get(TRACKLET_TRACK_LABELS[extended])
+    return None if tracks is None else smartPixelsTrackAssociator(self.process, tracks, extended)
 
 
 def injectSmartPixelsTrackProducer(process,
@@ -717,7 +722,7 @@ def injectSmartPixelsTrackProducer(process,
                                    skipModuleTypes=None,
                                    skipModuleLabels=(),
                                    printProcessInfo=False):
-  """Rewrite every InputTag of a non-table producer that reads the standard tracklet tracks, or their truth association, to the given SmartPixels collections."""
+  """Rewrite every InputTag of a non-table producer that reads the standard tracklet tracks, or their truth association, to the given SmartPixels collections; an extended label None leaves the extended tracklet tracks to their consumers."""
   protected = set(INJECTOR_PROTECTED_TYPES) | set(skipModuleTypes or ())
 
   def print_helper(item):
@@ -734,8 +739,9 @@ def injectSmartPixelsTrackProducer(process,
       print(section, "\n")
       print_helper(getattr(process, section)())
 
-  trackMap = dict(zip(TRACKLET_TRACK_LABELS,
-                      (l1tSmartPixelsTrackProducerLabel, l1tSmartPixelsTrackProducerExtendedLabel)))
+  trackMap = {ot: sp for ot, sp in zip(TRACKLET_TRACK_LABELS,
+                                       (l1tSmartPixelsTrackProducerLabel, l1tSmartPixelsTrackProducerExtendedLabel))
+              if sp is not None}
   nRewired, modules = 0, set()
   for modname, module in list(process.producers_().items()) + list(process.filters_().items()):
     if module.type_() in protected or modname in skipModuleLabels or _isNanoTable(modname, module):
