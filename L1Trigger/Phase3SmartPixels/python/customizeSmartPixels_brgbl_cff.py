@@ -134,8 +134,8 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     for name, keys in (("payloadManifests", payloadManifests or {}), ("mvaAbsent", mvaAbsent)):
         unknown = [k for k in keys if k not in configured]
         if unknown:
-            raise ValueError(f"BR-GBL: {name} entries {unknown} name no configured set ('<det>:<quant>' or "
-                             "'<det>:<quant>:<angle>')")
+            raise ValueError(f"BR-GBL: {name} entries {unknown} name no configured set ('<det>:<quant>' for "
+                             "both-angles, '<det>:<quant>:<angle>' for another angle scenario)")
     manifests = {}
     for s in sets:
         manifests[s] = (payloadManifests or {}).get(brgblSetKey(*s)) or (
@@ -231,16 +231,19 @@ def removeSmartPixelsBRGBLChains(process, keep):
     if state is None or not hasattr(state, "chainCopies"):
         return
     removeModules(process, getattr(process, BRGBL_CHAIN_TASK), list(state.chainCopies))
-    removeModules(process, getattr(process, SMARTPIXELS_ASSOCIATOR_TASK),
-                  [a for a in state.chainAssociators if a != smartPixelsTrackAssociatorLabel(keep)])
+    if list(state.chainAssociators):
+        removeModules(process, getattr(process, SMARTPIXELS_ASSOCIATOR_TASK),
+                      [a for a in state.chainAssociators if a != smartPixelsTrackAssociatorLabel(keep)])
     state.chainCopies, state.chainAssociators = cms.vstring(), cms.vstring()
 
 
 def copySmartPixelsBRGBLChains(process, source, targets, consumers):
     """Copies, for each {suffix: track producer label} of targets, the producers of brgblDownstream(source) that the
     consumers read, directly or through each other, labelled <label><suffix> and reading the target's tracks and the
-    copies. Returns {suffix: BRGBLChainCopy}, which maps a source-chain label to its copy; removeSmartPixelsBRGBLChains
-    removes them."""
+    copies. Returns {suffix: BRGBLChainCopy}, which maps a source-chain label to its copy. Copies of an earlier call
+    must be removed first (removeSmartPixelsBRGBLChains)."""
+    if not hasattr(process, "smartPixelsBRGBL"):
+        raise RuntimeError("copySmartPixelsBRGBLChains: configure the BR-GBL sets first (addSmartPixelsBRGBL)")
     if not targets:
         return {}
     if not hasattr(process, BRGBL_CHAIN_TASK):

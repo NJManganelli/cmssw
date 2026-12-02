@@ -211,6 +211,11 @@ for name, custom, sets in (("truthone", SETTINGS, ["trunc4744"]),
             for lab, v in truth["associators"].items()),
             f"{name}: one associator per chain, each of its own set {truth['associators']}")
         check(not truth["dangling"], f"{name}: every SmartPixels InputTag names a module of the job {truth['dangling']}")
+notruth = driver("notruth", ["@Phase2L1DPGwithGen", "@L1PF", "@L1Trk", "@SPTrk", "@SPBRGBL", "@SPActiveLayersAAAA"],
+                 NP + "smartPixelsNanoParams(process, brgbl={'mvas': 'six+five'})")
+if notruth:
+    check(not notruth["associators"] and "L1PuppiCandTrunc4744" in notruth["names"] and not notruth["dangling"],
+          "without truth consumers: no associator, the chains copied, every SmartPixels InputTag names a module")
 driver("mixed", ["@L1TSPStudyNanoV3", "@SPBRGBL", "@SPActiveLayersAAAA"], expect_fail="two mode tags")
 driver("badquant", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc9999']})",
        expect_fail="unknown quantization scenario")

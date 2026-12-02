@@ -681,6 +681,7 @@ def _ownTableNames(module):
     """The tables a nano table producer writes, as opposed to those it extends or refers to."""
     extension = getattr(module, "extension", None)
     return {getattr(module, n).value() for n in module.parameterNames_() if isinstance(getattr(module, n), cms.string)
+            and getattr(module, n).value()
             and ((n == "name" and not (extension is not None and extension.value()))
                  or n in ("linkTableName", "hitTableName", "surfaceTableName"))}
 
@@ -723,8 +724,7 @@ def _configureBRGBLChains(process, st):
             _mapInputTags(module, maps[suffix])
             for n in module.parameterNames_():
                 param = getattr(module, n)
-                if (isinstance(param, cms.string) and param.value() in own
-                        and (n in ("name", "tableName") or n.endswith("TableName"))):
+                if isinstance(param, cms.string) and param.value() in own and (n == "name" or n.endswith("TableName")):
                     setattr(module, n, param.value() + suffix)
             track, link = (getattr(original, n, None) for n in ("trackTableName", "linkTableName"))
             if (track is not None and link is not None and track.value() in own

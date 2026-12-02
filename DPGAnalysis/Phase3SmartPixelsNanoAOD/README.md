@@ -191,7 +191,7 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   displaced vertices, the extended track jets) read the OT extended tracks, and `L1TSmartPixelsExtTrack` is not
   written. The extended objects that use the vertex are copied per chain.
 - **Settings**, `smartPixelsNanoParams(process, brgbl={...})` (`BRGBL_SETTINGS`; a later call's settings are merged
-  into the earlier ones): `quantScenarios`, `angleScenarios` (must keep `both-angles`), `payloadManifests`,
+  into the earlier ones, key by key: a later `payloadManifests` replaces the earlier one): `quantScenarios`, `angleScenarios` (must keep `both-angles`), `payloadManifests`,
   `payloadTraining`, `hardwareLimits`, `mvas`, `mvaAbsent`. One chain with the stock names:
   `brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']}`.
 - **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training)`; `payloadTraining` (default
