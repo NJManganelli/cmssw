@@ -211,6 +211,10 @@ if extended:
           "extendedChain: the extended consumers read the OT extended tracks")
     check(not extended["dangling"] and len(extended["written"]) == len(set(extended["written"])),
           "extendedChain: no dangling SmartPixels InputTag, no table written twice")
+offagain = driver("offagain", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedChain': True}); "
+                  "smartPixelsNanoParams(process, brgbl={'extendedChain': False})")
+if offagain and default:
+    check(offagain["names"] == default["names"], "extendedChain on, then off: the tables of the default")
 TRUTH = ["@L1PFNanowithGen", "@SPBRGBL", "@SPActiveLayersAAAA"]
 ALLQ = "'quantScenarios': " + repr(list(BRGBL_QUANT_SCENARIOS))
 SETTINGS = NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']})"
