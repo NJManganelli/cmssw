@@ -5,8 +5,9 @@ cmsDriver (--no_exec); skipped when the BR-GBL payload sets are not installed:
      ending in Table, the BR-GBL producers reading the prompt OT tracks and no truth product, each set its own payload
      and rec hits; no refit-v3 module or table;
  (b) the downstream chains: the prompt consumers of the first chain read the notruncfloat both-angles set, each copy
-     its scenario's set, the extended consumers the OT extended tracks; the candidates link into each chain's
-     L1TSmartPixelsTrack table;
+     its scenario's set; the candidates link into each chain's L1TSmartPixelsTrack table; no extended table, the GT
+     objects kept; with brgbl={'extendedChain': True} (given after the tags) the extended tables are back, their
+     consumers on the OT extended tracks;
  (c) one chain (a single quantization scenario): no copy, the unsuffixed chain reads that scenario's set, no module or
      table of the default sets left; settings changed twice, with the candidate truth tables (which read the
      associators): every SmartPixels InputTag names a module of the job, one associator per chain, each of its own set;
@@ -33,6 +34,8 @@ TRUTH_WORDS = ("TrackingParticle", "MCTruth", "simSiPixelDigis", "mix", "TTTrack
 OT, OTX = "l1tTTTracksFromTrackletEmulation:Level1TTTracks", "l1tTTTracksFromExtendedTrackletEmulation:Level1TTTracks"
 CONSUMERS = ("l1tPFTracksFromL1Tracks", "l1tGTTInputProducer", "gmtTkMuons", "l1tTkMuonsGmt")
 EXT_CONSUMERS = ("l1tPFTracksFromL1TracksExtended", "l1tGTTInputProducerExtended", "DisplacedVertexProducer")
+EXT_TABLES = ("L1TExtTrack", "L1ExtPuppiCand", "L1SC4NGJetCands", "L1puppiJetSC4NG", "L1puppiExtJetSC4", "L1ExtTrack",
+              "L1DispVertex", "L1TSmartPixelsExt")
 
 
 def check(cond, msg):
@@ -167,10 +170,9 @@ if default:
               f"the {q} chain's SC4 candidates link into L1PuppiCand{suffix} and L1TSmartPixelsTrack{suffix}")
         tt = default["inputs"].get(f"l1tPh3SmartPixelsTracks{suffix}Table", {})
         check(src in tt.values(), f"L1TSmartPixelsTrack{suffix} is the {q} both-angles set")
-        ng = default["strings"].get(f"l1tSC4NGJetCands{suffix}Table", {})
-        check(ng.get("trackTableName") == "L1TExtTrack", f"the {q} chain's SC4NG candidates link into L1TExtTrack")
-    check(all(OTX in default["inputs"][lab].values() for lab in EXT_CONSUMERS),
-          "the extended consumers read the OT extended tracks")
+    extendedTables = [n for n in default["names"] if n.startswith(EXT_TABLES)]
+    check(not extendedTables, f"no extended table {extendedTables}")
+    check(all(f"L1GTsc4Jet{s}" in default["names"] for s in SUFFIX.values()), "the GT objects of every chain are kept")
     check("'Trunc4744' <- AAAA:trunc4744" in default["meta"], "the metadata names each chain's set")
     check(len(default["written"]) == len(set(default["written"])), "no SmartPixels or candidate table is written twice")
     check("L1TSmartPixelsTrackTrunc4744Stub" in default["names"], "a copied link table keeps <track table>Stub")
@@ -197,6 +199,18 @@ if given:
             "l1tSmartPixelsBRGBLAAAATrunc4744Table")
     check(all(given["brgbl"].get(lab) is not None and GIVEN in given["brgbl"][lab]["inputs"] for lab in labs),
           "a payload given through payloadManifests reaches both producers and the table")
+extended = driver("extended", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedChain': True})")
+if extended:
+    check(all(f"{t}{s}" in extended["names"] for t in ("L1ExtPuppiCand", "L1SC4NGJetCands", "L1puppiJetSC4NG")
+              for s in SUFFIX.values()) and {"L1TExtTrack", "L1DispVertex"} <= set(extended["names"]),
+          "extendedChain: the extended tables are back, in every chain")
+    for q, suffix in SUFFIX.items():
+        ng = extended["strings"].get(f"l1tSC4NGJetCands{suffix}Table", {})
+        check(ng.get("trackTableName") == "L1TExtTrack", f"extendedChain: the {q} SC4NG candidates link into L1TExtTrack")
+    check(all(OTX in extended["inputs"][lab].values() for lab in EXT_CONSUMERS),
+          "extendedChain: the extended consumers read the OT extended tracks")
+    check(not extended["dangling"] and len(extended["written"]) == len(set(extended["written"])),
+          "extendedChain: no dangling SmartPixels InputTag, no table written twice")
 TRUTH = ["@L1PFNanowithGen", "@SPBRGBL", "@SPActiveLayersAAAA"]
 ALLQ = "'quantScenarios': " + repr(list(BRGBL_QUANT_SCENARIOS))
 SETTINGS = NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']})"

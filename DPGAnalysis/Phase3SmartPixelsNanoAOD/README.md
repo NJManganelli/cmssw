@@ -187,9 +187,11 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   `L1TSmartPixelsTrackTrunc4744Stub`). A copy's links point into its own tables.
   `L1TSmartPixelsTrack<suffix>` is the chain's both-angles set (the same entries as its BR-GBL track table, one per
   `L1TTrack`); the candidates' `l1TrackIdx` index it. The GT menu decisions (`L1`) come from the first chain only.
-- **Extended tracks.** BR-GBL fits the prompt OT tracks only: the extended consumers (`L1ExtPuppiCand`'s tracks, the
-  displaced vertices, the extended track jets) read the OT extended tracks, and `L1TSmartPixelsExtTrack` is not
-  written. The extended objects that use the vertex are copied per chain.
+- **No extended chain.** BR-GBL fits the prompt OT tracks only, so the tier has no extended object: no
+  `L1TExtTrack` (with its GTT columns and stub links), `L1ExtPuppiCand`, SC4NG and extended SC4 jets, extended track
+  jets and HT, `L1DispVertex` or `L1TSmartPixelsExtTrack`. Only the GT emulator still reads its displaced track jets
+  and HT (internal, per chain), which its objects and decisions need. `brgbl={'extendedChain': True}` brings the
+  extended tables back, on the OT extended tracks, each chain's extended objects with that chain's vertex.
 - **Settings**, `smartPixelsNanoParams(process, brgbl={...})` (`BRGBL_SETTINGS`; a later call's settings are merged
   into the earlier ones, key by key: a later `payloadManifests` replaces the earlier one): `quantScenarios`, `angleScenarios` (must keep `both-angles`), `payloadManifests`,
   `payloadTraining`, `hardwareLimits`, `mvas`, `mvaAbsent`. One chain with the stock names:
