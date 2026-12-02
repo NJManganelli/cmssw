@@ -15,8 +15,9 @@ import os
 import FWCore.ParameterSet.Config as cms
 
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
-    QUANT_EMULATOR_LABEL, QUANT_PAYLOAD_MANIFEST, QUANT_TRUNC_SCENARIOS, _isNanoTable, _mapInputTags,
-    ensureSmartPixelsOutputs, quantScenarioSuffix, smartPixelsTrackAssociator, smartPixelsTrackAssociatorLabel)
+    INJECTOR_PROTECTED_TYPES, QUANT_EMULATOR_LABEL, QUANT_PAYLOAD_MANIFEST, QUANT_TRUNC_SCENARIOS,
+    SMARTPIXELS_ASSOCIATOR_TASK, _isNanoTable, _mapInputTags, ensureSmartPixelsOutputs, inputLabels,
+    quantScenarioSuffix, removeModules, smartPixelsTrackAssociator, smartPixelsTrackAssociatorLabel)
 
 BRGBL_QUANT_SCENARIOS = ("notruncfloat",) + QUANT_TRUNC_SCENARIOS
 # both-angles: the global form; the others compare each kept local slope in the sensor frame
@@ -29,9 +30,11 @@ BRGBL_PAYLOAD_DETECTORS = ("AAAA",)
 BRGBL_MVAS = ("six+five", "six")
 BRGBL_OT_TRACKS = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks")
 BRGBL_RECHITS = "spixSmartPixelsRecHits"
+BRGBL_LABEL_PREFIX = "l1tSmartPixelsBRGBL"
 BRGBL_TASK = "l1tSmartPixelsBRGBLTask"
 BRGBL_CHAIN_TASK = "l1tSmartPixelsBRGBLChainTask"
-BRGBL_PRODUCER_TYPES = ("L1SmartPixelsBRGBLTrackProducer", "L1SmartPixelsBRGBLTrackMVAProducer")
+# never copied: track producers and their truth associators are each chain's own inputs
+_NOT_DOWNSTREAM_TYPES = INJECTOR_PROTECTED_TYPES + ("L1SmartPixelsBRGBLTrackMVAProducer",)
 
 
 def brgblPayloadManifest(quant, angle="both-angles", training=BRGBL_PAYLOAD_TRAINING):
@@ -55,7 +58,7 @@ def brgblSuffix(detector, quant, angle="both-angles"):
 def brgblLabels(detector, quant, angle="both-angles"):
     """(track producer, MVA producer) labels of one set."""
     s = brgblSuffix(detector, quant, angle)
-    return f"l1tSmartPixelsBRGBLTrackProducer{s}", f"l1tSmartPixelsBRGBLTrackMVAProducer{s}"
+    return f"{BRGBL_LABEL_PREFIX}TrackProducer{s}", f"{BRGBL_LABEL_PREFIX}TrackMVAProducer{s}"
 
 
 def brgblSetKey(detector, quant, angle="both-angles"):
@@ -70,28 +73,38 @@ def brgblSets(process):
     return [tuple(x.split(":")) + (("both-angles",) if x.count(":") == 1 else ()) for x in process.smartPixelsBRGBL.sets]
 
 
-def _installed(fileInPath):
-    return any(os.path.isfile(os.path.join(root, fileInPath))
-               for root in os.environ.get("CMSSW_SEARCH_PATH", "").split(":") if root)
+def missingPayloads(manifests):
+    """The manifests that edm::FileInPath would not find (a plain path is taken as it is)."""
+    roots = [r for r in os.environ.get("CMSSW_SEARCH_PATH", "").split(":") if r]
+    return sorted({m for m in manifests if not (os.path.isabs(m) and os.path.isfile(m))
+                   and not any(os.path.isfile(os.path.join(r, m)) for r in roots)})
 
 
 def checkBRGBLScenarios(quantScenarios, angleScenarios):
     for kind, given, valid in (("quantization", quantScenarios, BRGBL_QUANT_SCENARIOS),
                                ("angle", angleScenarios, BRGBL_ANGLE_SCENARIOS)):
-        if isinstance(given, str) or not given:
-            raise ValueError(f"BR-GBL: the {kind} scenarios are a non-empty list, not {given!r}")
+        if isinstance(given, str) or not given or len(set(given)) != len(given):
+            raise ValueError(f"BR-GBL: the {kind} scenarios are a non-empty list without repeats, not {given!r}")
         unknown = [x for x in given if x not in valid]
         if unknown:
             raise ValueError(f"BR-GBL: unknown {kind} scenario {unknown[0]!r}; valid: {valid}")
 
 
-def removeModules(process, task, labels):
-    """Delete modules, out of their task first: deleting a module a nested task holds would replace that task, where
-    it is nested, by an anonymous copy."""
-    for label in labels:
-        if hasattr(process, label):
-            task.remove(getattr(process, label))
-            delattr(process, label)
+class _BRGBLState(cms.PSet):
+    """The configured sets; refuses to enter the process description while a set's payload is not installed, so that a
+    later call (e.g. a single scenario, or another payload training) decides."""
+
+    def pythonTypeName(self):
+        return "cms.PSet"
+
+    def insertInto(self, parameterSet, myname):
+        validateBRGBL(self)
+        super().insertInto(parameterSet, myname)
+
+
+def validateBRGBL(state):
+    if list(state.missing):
+        raise RuntimeError(f"BR-GBL: {len(state.missing)} payload set(s) not installed: {', '.join(state.missing)}")
 
 
 def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRGBL_QUANT_SCENARIOS,
@@ -103,8 +116,10 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
 
     Each set reads brgblPayloadManifest(quant, angle, payloadTraining) (detector scenarios of BRGBL_PAYLOAD_DETECTORS),
     unless payloadManifests gives {"<det>:<quant>": manifest} (both-angles) or {"<det>:<quant>:<angle>": manifest}.
-    Refused when a payload set is not installed. mvaAbsent: set keys (as in payloadManifests) whose MVA producer writes
-    empty records (no model for that track set)."""
+    A payload set that is not installed is refused when the process description is made (validateBRGBL). mvaAbsent:
+    set keys (as in payloadManifests) whose MVA producer writes empty records (no model for that track set)."""
+    if isinstance(detectorScenarios, str) or not detectorScenarios or len(set(detectorScenarios)) != len(detectorScenarios):
+        raise ValueError(f"BR-GBL: the detector scenarios are a non-empty list without repeats, not {detectorScenarios!r}")
     checkBRGBLScenarios(quantScenarios, angleScenarios)
     if mvas not in BRGBL_MVAS:
         raise ValueError(f"BR-GBL: mvas must be one of {BRGBL_MVAS}, not {mvas!r}")
@@ -114,28 +129,21 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     if tracklet is not None and hasattr(tracklet, "Hnpar") and tracklet.Hnpar.value() != expectedOTFitParameters:
         raise ValueError(f"BR-GBL: the prompt OT tracks are fitted with Hnpar={tracklet.Hnpar.value()}, "
                          f"{expectedOTFitParameters} expected")
-    given = {}
-    for key, manifest in (payloadManifests or {}).items():
-        if not isinstance(key, str) or key.count(":") not in (1, 2):
-            raise ValueError(f"BR-GBL: payloadManifests key {key!r} is not '<det>:<quant>' or '<det>:<quant>:<angle>'")
-        parts = tuple(key.split(":"))
-        given[parts if len(parts) == 3 else parts + ("both-angles",)] = manifest
     sets = [(d, q, a) for d in detectorScenarios for q in quantScenarios for a in angleScenarios]
     configured = {brgblSetKey(*s) for s in sets}
-    unknown = [e for e in mvaAbsent if e not in configured]
-    if unknown:
-        raise ValueError(f"BR-GBL: mvaAbsent entries {unknown} name no configured set")
+    for name, keys in (("payloadManifests", payloadManifests or {}), ("mvaAbsent", mvaAbsent)):
+        unknown = [k for k in keys if k not in configured]
+        if unknown:
+            raise ValueError(f"BR-GBL: {name} entries {unknown} name no configured set ('<det>:<quant>' or "
+                             "'<det>:<quant>:<angle>')")
     manifests = {}
     for s in sets:
-        manifests[s] = given.get(s) or (brgblPayloadManifest(s[1], s[2], payloadTraining)
-                                        if s[0] in BRGBL_PAYLOAD_DETECTORS else None)
+        manifests[s] = (payloadManifests or {}).get(brgblSetKey(*s)) or (
+            brgblPayloadManifest(s[1], s[2], payloadTraining) if s[0] in BRGBL_PAYLOAD_DETECTORS else None)
         if manifests[s] is None:
             raise ValueError(f"BR-GBL: no payload set for {brgblSetKey(*s)}: give it in payloadManifests")
-    missing = sorted({m for m in manifests.values() if not _installed(m)})
-    if missing:
-        raise RuntimeError(f"BR-GBL: {len(missing)} payload set(s) not installed: {', '.join(missing)}")
     if not hasattr(process, "smartPixelsBRGBL"):
-        process.smartPixelsBRGBL = cms.PSet(sets=cms.vstring(), payloads=cms.vstring())
+        process.smartPixelsBRGBL = _BRGBLState(sets=cms.vstring(), payloads=cms.vstring(), missing=cms.vstring())
     if not hasattr(process, BRGBL_TASK):
         setattr(process, BRGBL_TASK, cms.Task())
     task = getattr(process, BRGBL_TASK)
@@ -171,6 +179,7 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
         task.add(t, m)
     process.smartPixelsBRGBL.sets = cms.vstring(*[brgblSetKey(*s) for s in sets])
     process.smartPixelsBRGBL.payloads = cms.vstring(*[manifests[s] for s in sets])
+    process.smartPixelsBRGBL.missing = cms.vstring(*missingPayloads(manifests.values()))
     for _, path in list(process.paths_().items()) + list(process.endpaths_().items()):
         path.associate(task)
         if hasattr(process, "spixSmartPixelsRecHitTask"):
@@ -180,25 +189,9 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     return process
 
 
-class _LabelCollector:
-    """A mapping for _mapInputTags that rewrites nothing and records every module label it is asked for."""
-
-    def __init__(self):
-        self.labels = set()
-
-    def get(self, label):
-        self.labels.add(label)
-
-
-def _inputLabels(pset):
-    collector = _LabelCollector()
-    _mapInputTags(pset, collector)
-    return collector.labels
-
-
-class _ChainMap:
-    """InputTag mapping of one copy: the source tracks -> the copy's tracks, their associator -> the copy tracks'
-    associator (made when a copied module reads it), a copied producer -> its copy."""
+class BRGBLChainCopy:
+    """InputTag mapping of one chain copy (for _mapInputTags): the source tracks -> the copy's tracks, their associator
+    -> the copy tracks' associator (made when a copied module reads it), a copied producer -> its copy."""
 
     def __init__(self, process, source, target, suffix, producers):
         self.process, self.source, self.target, self.suffix = process, source, target, suffix
@@ -208,19 +201,21 @@ class _ChainMap:
         if label == self.source:
             return self.target
         if label == smartPixelsTrackAssociatorLabel(self.source):
-            return smartPixelsTrackAssociator(self.process, self.target)
+            associator = smartPixelsTrackAssociator(self.process, self.target)
+            if associator not in self.process.smartPixelsBRGBL.chainAssociators:
+                self.process.smartPixelsBRGBL.chainAssociators.append(associator)
+            return associator
         return label + self.suffix if label in self.producers else None
 
 
 def brgblDownstream(process, source):
     """The EDProducers that read the source track producer or its associator, through any InputTag, directly or through
-    each other; nano tables, EDFilters, the BR-GBL producers and the copies of copySmartPixelsBRGBLChains excluded."""
-    copies = set(getattr(getattr(process, "smartPixelsBRGBL", cms.PSet()), "chainCopies", []))
+    each other; nano tables, EDFilters, track producers, associators and BR-GBL MVA producers excluded."""
     readers = {}
     for label, module in process.producers_().items():
-        if label in copies or module.type_() in BRGBL_PRODUCER_TYPES or _isNanoTable(label, module):
+        if module.type_() in _NOT_DOWNSTREAM_TYPES or _isNanoTable(label, module):
             continue
-        for src in _inputLabels(module):
+        for src in inputLabels(module):
             readers.setdefault(src, set()).add(label)
     found, frontier = set(), {source, smartPixelsTrackAssociatorLabel(source)}
     while frontier:
@@ -229,43 +224,54 @@ def brgblDownstream(process, source):
     return found
 
 
+def removeSmartPixelsBRGBLChains(process, keep):
+    """Removes the copies of copySmartPixelsBRGBLChains and the associators made for them, except the associator of the
+    track producer keep."""
+    state = getattr(process, "smartPixelsBRGBL", None)
+    if state is None or not hasattr(state, "chainCopies"):
+        return
+    removeModules(process, getattr(process, BRGBL_CHAIN_TASK), list(state.chainCopies))
+    removeModules(process, getattr(process, SMARTPIXELS_ASSOCIATOR_TASK),
+                  [a for a in state.chainAssociators if a != smartPixelsTrackAssociatorLabel(keep)])
+    state.chainCopies, state.chainAssociators = cms.vstring(), cms.vstring()
+
+
 def copySmartPixelsBRGBLChains(process, source, targets, consumers):
     """Copies, for each {suffix: track producer label} of targets, the producers of brgblDownstream(source) that the
     consumers read, directly or through each other, labelled <label><suffix> and reading the target's tracks and the
-    copies; the copies of an earlier call are removed first. Returns {suffix: _ChainMap}, which maps a source-chain
-    label to its copy."""
-    if not hasattr(process, "smartPixelsBRGBL"):
-        raise RuntimeError("copySmartPixelsBRGBLChains: configure the BR-GBL sets first (addSmartPixelsBRGBL)")
+    copies. Returns {suffix: BRGBLChainCopy}, which maps a source-chain label to its copy; removeSmartPixelsBRGBLChains
+    removes them."""
+    if not targets:
+        return {}
     if not hasattr(process, BRGBL_CHAIN_TASK):
         setattr(process, BRGBL_CHAIN_TASK, cms.Task())
-        for _, path in list(process.paths_().items()) + list(process.endpaths_().items()):
-            path.associate(getattr(process, BRGBL_CHAIN_TASK))
     task = getattr(process, BRGBL_CHAIN_TASK)
-    removeModules(process, task, list(getattr(process.smartPixelsBRGBL, "chainCopies", [])))
-    process.smartPixelsBRGBL.chainCopies = cms.vstring()
+    for _, path in list(process.paths_().items()) + list(process.endpaths_().items()):
+        path.associate(task)
+    state = process.smartPixelsBRGBL
+    if not hasattr(state, "chainCopies"):
+        state.chainCopies, state.chainAssociators = cms.vstring(), cms.vstring()
     downstream = brgblDownstream(process, source)
-    producers, frontier = set(), set().union(*(_inputLabels(getattr(process, c)) for c in consumers)) & downstream
+    producers, frontier = set(), set().union(*(inputLabels(getattr(process, c)) for c in consumers)) & downstream
     while frontier:
         producers |= frontier
-        frontier = set().union(*(_inputLabels(getattr(process, label)) for label in frontier)) & downstream - producers
-    maps, copies = {}, []
+        frontier = set().union(*(inputLabels(getattr(process, label)) for label in frontier)) & downstream - producers
+    maps = {}
     for suffix, target in targets.items():
-        chain = _ChainMap(process, source, target, suffix, producers)
+        chain = BRGBLChainCopy(process, source, target, suffix, producers)
         for label in sorted(producers):
             if hasattr(process, label + suffix):
                 raise RuntimeError(f"copySmartPixelsBRGBLChains: {label + suffix} already exists")
             module = getattr(process, label).clone()
             _mapInputTags(module, chain)
+            stray = [n for n in module.parameterNames_() if isinstance(getattr(module, n), (cms.string, cms.vstring))
+                     and set(getattr(module, n).value() if isinstance(getattr(module, n), cms.vstring)
+                             else [getattr(module, n).value()]) & (producers | {source})]
+            if stray:
+                raise RuntimeError(f"copySmartPixelsBRGBLChains: {label} names a source-chain module in {stray}, "
+                                   "which an InputTag mapping does not reach")
             setattr(process, label + suffix, module)
             task.add(module)
-            copies.append(label + suffix)
+            state.chainCopies.append(label + suffix)
         maps[suffix] = chain
-    for label in copies:
-        module = getattr(process, label)
-        stray = [n for n in module.parameterNames_() if isinstance(getattr(module, n), cms.string)
-                 and getattr(module, n).value() in producers | {source}]
-        if stray:
-            raise RuntimeError(f"copySmartPixelsBRGBLChains: {label} names a source-chain module in {stray}, "
-                               "which an InputTag mapping does not reach")
-    process.smartPixelsBRGBL.chainCopies = cms.vstring(*copies)
     return maps
