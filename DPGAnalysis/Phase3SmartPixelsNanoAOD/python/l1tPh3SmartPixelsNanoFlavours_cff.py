@@ -15,7 +15,7 @@ _TP_TRUTH_TAGS = {"TPTruth1GeV": "charged1GeV",
                   "TPTruthLinked": "linked",
                   "TPTruth1GeVLinked": "charged1GeVOrLinked",
                   "TPTruthAll": "all"}
-SMARTPIXELS_VERSION = "v2p6pre2"
+SMARTPIXELS_VERSION = "v2p6pre3"
 MASKS = [a + b + c + d for a in "AI" for b in "AI" for c in "AI" for d in "AI"]
 PASSTHROUGH_MASK = "IIII"
 
