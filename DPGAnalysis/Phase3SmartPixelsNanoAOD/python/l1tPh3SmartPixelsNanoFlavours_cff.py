@@ -790,7 +790,8 @@ def _configureBRGBLChains(process, st):
             "BR-GBL; downstream chains (table suffix <- set): "
             + ", ".join(f"'{suffix}' <- {brgblSetKey(mask, q)}" for q, suffix in chains)
             + ("; the extended consumers read the OT extended tracks" if _brgblParams(st).get("extendedChain", False)
-               else "; no extended chain"))
+               else "; no extended object; the GT's displaced track jets and HT come from the OT extended tracks with "
+                    "the chain's BR-GBL vertex"))
         strings.smartPixelsBRGBLSets = cms.string(",".join(process.smartPixelsBRGBL.sets))
         strings.smartPixelsBRGBLPayloads = cms.string(",".join(process.smartPixelsBRGBL.payloads))
 
