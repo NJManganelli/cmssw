@@ -16,7 +16,7 @@ import FWCore.ParameterSet.Config as cms
 
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
     INJECTOR_PROTECTED_TYPES, QUANT_EMULATOR_LABEL, QUANT_PAYLOAD_MANIFEST, QUANT_TRUNC_SCENARIOS,
-    SMARTPIXELS_ASSOCIATOR_TASK, _isNanoTable, _mapInputTags, ensureSmartPixelsOutputs, inputLabels,
+    _mapInputTags, downstreamProducers, ensureSmartPixelsOutputs, inputLabels,
     quantScenarioSuffix, removeModules, smartPixelsTrackAssociator, smartPixelsTrackAssociatorLabel)
 
 BRGBL_QUANT_SCENARIOS = ("notruncfloat",) + QUANT_TRUNC_SCENARIOS
@@ -147,7 +147,7 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     if not hasattr(process, BRGBL_TASK):
         setattr(process, BRGBL_TASK, cms.Task())
     task = getattr(process, BRGBL_TASK)
-    removeModules(process, task, [label for s in brgblSets(process) if brgblSetKey(*s) not in configured
+    removeModules(process, [label for s in brgblSets(process) if brgblSetKey(*s) not in configured
                                   for label in brgblLabels(*s)])
     from L1Trigger.Phase3SmartPixels.l1tSmartPixelsBRGBLTrackProducer_cfi import l1tSmartPixelsBRGBLTrackProducer
     from L1Trigger.Phase3SmartPixels.l1tSmartPixelsBRGBLTrackMVAProducer_cfi import l1tSmartPixelsBRGBLTrackMVAProducer
@@ -211,17 +211,7 @@ class BRGBLChainCopy:
 def brgblDownstream(process, source):
     """The EDProducers that read the source track producer or its associator, through any InputTag, directly or through
     each other; nano tables, EDFilters, track producers, associators and BR-GBL MVA producers excluded."""
-    readers = {}
-    for label, module in process.producers_().items():
-        if module.type_() in _NOT_DOWNSTREAM_TYPES or _isNanoTable(label, module):
-            continue
-        for src in inputLabels(module):
-            readers.setdefault(src, set()).add(label)
-    found, frontier = set(), {source, smartPixelsTrackAssociatorLabel(source)}
-    while frontier:
-        frontier = set().union(*(readers.get(label, set()) for label in frontier)) - found
-        found |= frontier
-    return found
+    return downstreamProducers(process, {source, smartPixelsTrackAssociatorLabel(source)}, _NOT_DOWNSTREAM_TYPES)
 
 
 def removeSmartPixelsBRGBLChains(process, keep):
@@ -230,10 +220,8 @@ def removeSmartPixelsBRGBLChains(process, keep):
     state = getattr(process, "smartPixelsBRGBL", None)
     if state is None or not hasattr(state, "chainCopies"):
         return
-    removeModules(process, getattr(process, BRGBL_CHAIN_TASK), list(state.chainCopies))
-    if list(state.chainAssociators):
-        removeModules(process, getattr(process, SMARTPIXELS_ASSOCIATOR_TASK),
-                      [a for a in state.chainAssociators if a != smartPixelsTrackAssociatorLabel(keep)])
+    removeModules(process, list(state.chainCopies)
+                  + [a for a in state.chainAssociators if a != smartPixelsTrackAssociatorLabel(keep)])
     state.chainCopies, state.chainAssociators = cms.vstring(), cms.vstring()
 
 
