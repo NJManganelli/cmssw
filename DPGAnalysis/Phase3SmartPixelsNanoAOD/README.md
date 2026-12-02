@@ -183,19 +183,20 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   and SC4NG jets, taus, MET, e/gamma, track muons, the GT objects) runs once per quantization scenario, from that
   scenario's both-angles set. The first scenario (notruncfloat) keeps the stock module labels and table names; the
   others are copies whose labels and tables carry the scenario's suffix, e.g. `L1PuppiCandTrunc4744`,
-  `L1puppiJetSC4Trunc4744`, `L1SC4JetCandsTrunc4744`. A copy's links point into its own tables.
+  `L1puppiJetSC4Trunc4744`, `L1SC4JetCandsTrunc4744` (a link table named after its track table keeps that form:
+  `L1TSmartPixelsTrackTrunc4744Stub`). A copy's links point into its own tables.
   `L1TSmartPixelsTrack<suffix>` is the chain's both-angles set (the same entries as its BR-GBL track table, one per
   `L1TTrack`); the candidates' `l1TrackIdx` index it. The GT menu decisions (`L1`) come from the first chain only.
 - **Extended tracks.** BR-GBL fits the prompt OT tracks only: the extended consumers (`L1ExtPuppiCand`'s tracks, the
   displaced vertices, the extended track jets) read the OT extended tracks, and `L1TSmartPixelsExtTrack` is not
   written. The extended objects that use the vertex are copied per chain.
-- **Settings**, `smartPixelsNanoParams(process, brgbl={...})`: `quantScenarios`, `angleScenarios` (must keep
-  `both-angles`), `payloadManifests`, `payloadTraining`, `hardwareLimits`, `mvas`, `mvaAbsent`,
-  `expectedOTFitParameters`. One chain with the stock names: `brgbl={'quantScenarios': ['trunc4744'],
-  'angleScenarios': ['both-angles']}`.
+- **Settings**, `smartPixelsNanoParams(process, brgbl={...})` (`BRGBL_SETTINGS`; a later call's settings are merged
+  into the earlier ones): `quantScenarios`, `angleScenarios` (must keep `both-angles`), `payloadManifests`,
+  `payloadTraining`, `hardwareLimits`, `mvas`, `mvaAbsent`. One chain with the stock names:
+  `brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']}`.
 - **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training)`; `payloadTraining` (default
-  `BRGBL_PAYLOAD_TRAINING`) switches all 20 to another training. The configuration refuses when any payload set is
-  not installed.
+  `BRGBL_PAYLOAD_TRAINING`) switches all 20 to another training. A job whose sets name a payload set that is not
+  installed is refused when its process description is made (cmsRun), with the list of the missing sets.
 - `nanoMetadata`: `smartPixelsTrack` (each chain's set), `smartPixelsBRGBLSets`, `smartPixelsBRGBLPayloads`.
 
 ### Tables and sizes
