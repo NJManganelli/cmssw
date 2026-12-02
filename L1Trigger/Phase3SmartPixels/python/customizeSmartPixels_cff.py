@@ -648,13 +648,24 @@ def _isNanoTable(label, module):
   return module.type_().endswith("TableProducer") or label.endswith("Table")
 
 
-def removeModules(process, task, labels):
-  """Delete modules, out of their task first: deleting a module a nested task holds would replace that task, where
-  it is nested, by an anonymous copy."""
+def removeModules(process, labels):
+  """Delete modules, each out of the innermost named task that holds it first: deleting a module that a nested task
+  holds would replace that task, where it is nested, by an anonymous copy. Returns {label: (module, task label)}."""
+  labels = [label for label in labels if hasattr(process, label)]
+  holders = {}
+  for name, task in process.tasks_().items():
+    names = task.moduleNames()
+    for label in labels:
+      if label in names and (label not in holders or len(names) < len(holders[label][1].moduleNames())):
+        holders[label] = (name, task)
+  removed = {}
   for label in labels:
-    if hasattr(process, label):
-      task.remove(getattr(process, label))
-      delattr(process, label)
+    module = getattr(process, label)
+    if label in holders:
+      holders[label][1].remove(module)
+    removed[label] = (module, holders[label][0] if label in holders else None)
+    delattr(process, label)
+  return removed
 
 
 def _mapInputTags(pset, mapping, prefix=""):
@@ -708,6 +719,22 @@ def inputLabels(pset):
   return collector.labels
 
 
+def downstreamProducers(process, sources, skipTypes=()):
+  """The EDProducers that read the sources through any InputTag, directly or through each other; nano tables and the
+  producers of skipTypes are neither returned nor followed."""
+  readers = {}
+  for label, module in process.producers_().items():
+    if module.type_() in skipTypes or _isNanoTable(label, module):
+      continue
+    for src in inputLabels(module):
+      readers.setdefault(src, set()).add(label)
+  found, frontier = set(), set(sources)
+  while frontier:
+    frontier = set().union(*(readers.get(label, set()) for label in frontier)) - found
+    found |= frontier
+  return found
+
+
 SMARTPIXELS_ASSOCIATOR_TASK = "smartPixelsTrackAssociatorTask"
 
 
@@ -717,7 +744,7 @@ def smartPixelsTrackAssociatorLabel(trackLabel, extended=False):
 
 def smartPixelsTrackAssociator(process, trackLabel, extended=False):
   """TTTrackAssociator for a SmartPixels track collection (idempotent); returns its label. Every such associator is
-  in one task, so that removeModules(process, getattr(process, SMARTPIXELS_ASSOCIATOR_TASK), ...) removes one."""
+  in one task, so that removeModules removes one without leaving an empty task."""
   label = smartPixelsTrackAssociatorLabel(trackLabel, extended)
   if not hasattr(process, SMARTPIXELS_ASSOCIATOR_TASK):
     setattr(process, SMARTPIXELS_ASSOCIATOR_TASK, cms.Task())
