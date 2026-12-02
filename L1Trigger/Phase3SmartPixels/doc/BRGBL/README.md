@@ -97,9 +97,9 @@ come from the payload; nothing is computed from a fit model in the job.
 
 | table | content |
 |---|---|
-| `L1TSmartPixelsBRGBLTrack<Q>` | the TTTrack columns (`L1TTTrackFlatTableProducer`), extended with the sidecar's track fields, `l1TrackIdx`, the MVA outputs, the corrected parameters and the word's field codes (`hw_*`) |
-| `L1TSmartPixelsBRGBLSurface<Q>` | 8 entries per track (IL1 ... ID4): the sidecar's surface fields and `trackIdx` |
-| `L1TSmartPixelsBRGBLTrack<Q>Cluster` | track-cluster links of the attached clusters (`trackIdx`, `surface`, `clusterIdx`) |
+| `L1TSmartPixelsBRGBLTrack<Q><A>` | the TTTrack columns (`L1TTTrackFlatTableProducer`), extended with the sidecar's track fields, `l1TrackIdx`, the MVA outputs, the corrected parameters and the word's field codes (`hw_*`) |
+| `L1TSmartPixelsBRGBLSurface<Q><A>` | 8 entries per track (IL1 ... ID4): the sidecar's surface fields and `trackIdx` |
+| `L1TSmartPixelsBRGBLTrack<Q><A>Cluster` | track-cluster links of the attached clusters (`trackIdx`, `surface`, `clusterIdx`) |
 
 The cluster indices are entries of `L1TSmartPixelsCluster`. No BR-GBL table has a truth column.
 
@@ -111,7 +111,8 @@ One flat folder per payload set, found by `edm::FileInPath` (or a plain path). A
 (notruncfloat, both-angles), `<quant>` (trunc, both-angles) or `angle_[<quant>_]<angle>` (`both_angles_local`,
 `bending_only`, `nonbending_only`, `no_angles`). `<training>` is `BRGBL_PAYLOAD_TRAINING` (`canon_v6`: the four-surface
 integer design with the track MVAs retrained on canon_v6) or `brgbl={'payloadTraining': ...}`; a set named in
-`payloadManifests` reads that manifest instead. The configuration refuses when a payload set is not installed. The
+`payloadManifests` reads that manifest instead. A set whose payload set is not installed is refused when the process
+description is made (`validateBRGBL`), so a later call can still change the sets or the training. The
 manifest lists every file with its md5 (checked when the file is read), sha256 and role; only `payload` files are
 read. The folder is not part of the repository; it is installed into the area's external data area.
 
