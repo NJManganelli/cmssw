@@ -62,6 +62,7 @@ namespace smartpixels::outputs {
     // a float slope outside its link range goes out as the range edge, flagged, as a 4-bit under- or overflow does
     bool saturateToLinkEdge = false;
     bool cap = true;
+    int capPerSubarea = 3;  // sent: the cluster's rank in its sub-area by pT below this
     bool flagOneSided = false;
     bool windowAdd = true;
     bool quantized() const { return bitsA > 0 || bitsB > 0; }
@@ -130,7 +131,7 @@ namespace smartpixels::outputs {
     double netA = 0., netB = 0.;
     bool netHasA = false, netHasB = false;
     double ptBend = 0.;
-    bool sent = true;
+    int capRank = 0;
     int link = -1, pool = 0;
     double sA = 1., sB = 1.;
   };

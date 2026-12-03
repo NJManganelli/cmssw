@@ -23,7 +23,9 @@ removed.
 | `L1SmartPixelsBRGBLTrackMVAProducer` | `l1tSmartPixelsBRGBLTrackMVAProducer<det><Q><A>` | `std::vector<smartpixels::BRGBLTrackMVA>`, `TTTrackCollection` `Level1TTTracksCorrected` |
 | `L1SmartPixelsBRGBLTableProducer` | `l1tSmartPixelsBRGBL<det><Q><A>Table` | the nano tables below |
 
-`<Q>` is empty for notruncfloat and `Truncfloat`, `Trunc4744` or `Trunc4444` otherwise; `<A>` is empty for both-angles
+`<Q>` is empty for notruncfloat and `Truncfloat`, `Trunc4744`, `Trunc4444`, `Onetruncfloat` or `Twotruncfloat` otherwise
+(the last two: truncfloat with an on-sensor cap of 1 or 2 clusters per 2.4 mm sub-area, the output emulator's
+`truncfloatCaps`; both-angles only, not in the default list); `<A>` is empty for both-angles
 and `BothAnglesLocal`, `BendingOnly`, `NonBendingOnly` or `Neither` otherwise. The producers read the prompt OT tracks
 and the rec hits (`spixSmartPixelsRecHits`, or the output emulator's instance of a trunc scenario), never a SmartPixels
 refit producer and never a truth product.
