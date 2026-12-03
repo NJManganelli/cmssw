@@ -144,6 +144,7 @@ namespace smartpixels::outputs {
         throw cms::Exception("SmartPixelsOutputPayload")
             << "scenario " << name << ": registry entry outside what this emulator implements";
       s.cap = true;
+      s.capPerSubarea = capPerSubarea;
       s.flagOneSided = sp.value("flag", std::string("onesided")) == "onesided";
       s.windowAdd = sp.value("window_add", true);
       const std::string saturation = sp.value("angle_saturation", std::string());
@@ -345,7 +346,7 @@ namespace smartpixels::outputs {
       b.sA = le.sA;
       b.sB = le.sB;
     }
-    // the cap: per module and sub-area, the three of highest pT; ties by the hash's cap uniform, then by order
+    // the cap's ranking: per module and sub-area by pT, ties by the hash's cap uniform, then by order
     std::vector<size_t> order(n);
     std::iota(order.begin(), order.end(), 0);
     auto tileOf = [&](size_t i) { return std::make_tuple(in[i].detId, out[i].tx, out[i].ty); };
@@ -362,14 +363,14 @@ namespace smartpixels::outputs {
     for (size_t r = 0; r < n; ++r) {
       if (r > 0 && tileOf(order[r]) != tileOf(order[r - 1]))
         rank = 0;
-      out[order[r]].sent = rank < p_.capPerSubarea;
+      out[order[r]].capRank = rank;
       ++rank;
     }
   }
 
   ClusterOut Emulator::emulate(const Scenario& s, const ClusterIn& in, const ClusterBase& b) const {
     ClusterOut o;
-    o.sent = s.cap ? b.sent : true;
+    o.sent = !s.cap || b.capRank < s.capPerSubarea;
     o.localX = in.localX;
     o.localY = in.localY;
     if (s.stepYum > 0.) {  // SmartPixels y = CMS local x

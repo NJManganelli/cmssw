@@ -194,11 +194,18 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   extended tracks with the chain's BR-GBL vertex. `brgbl={'extendedChain': True}` brings the
   extended tables back, on the OT extended tracks, each chain's extended objects with that chain's vertex.
 - **Settings**, `smartPixelsNanoParams(process, brgbl={...})` (`BRGBL_SETTINGS`; a later call's settings are merged
-  into the earlier ones, key by key: a later `payloadManifests` replaces the earlier one): `quantScenarios`, `angleScenarios` (must keep `both-angles`), `payloadManifests`,
-  `payloadTraining`, `hardwareLimits`, `mvas`, `mvaAbsent`. One chain with the stock names:
+  into the earlier ones, key by key: a later `payloadManifests` replaces the earlier one): `quantScenarios`,
+  `angleScenarios` (must keep `both-angles`), `payloadManifests`, `payloadTraining`, `hardwareLimits`, `mvas`,
+  `mvaAbsent`, `extendedChain`, `chainScenarios` (the quantization scenarios with a downstream chain; default: every
+  configured one, the others are stored sets only). One chain with the stock names:
   `brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']}`.
+- **Cap scenarios** `onetruncfloat`, `twotruncfloat`: truncfloat with an on-sensor cap of 1 or 2 clusters per 2.4 mm
+  sub-area instead of 3 (the same ranking, so nested), both-angles only and not in the default list; add them to
+  `quantScenarios`, with or without a chain. Their payloads are their own (`…_<training>_onetruncfloat`,
+  `…_twotruncfloat`; the Elements training only): until `payloadTraining` names a training that has them, give them in
+  `payloadManifests`, or the job is refused.
 - **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training)`; `payloadTraining` (default
-  `BRGBL_PAYLOAD_TRAINING`) switches all 20 to another training. A job whose sets name a payload set that is not
+  `BRGBL_PAYLOAD_TRAINING`) switches every set to another training. A job whose sets name a payload set that is not
   installed is refused when its process description is made (cmsRun), with the list of the missing sets.
 - `nanoMetadata`: `smartPixelsTrack` (each chain's set), `smartPixelsBRGBLSets`, `smartPixelsBRGBLPayloads`.
 
