@@ -11,7 +11,8 @@ cmsDriver (--no_exec); skipped when the BR-GBL payload sets are not installed:
  (c) one chain (a single quantization scenario): no copy, the unsuffixed chain reads that scenario's set, no module or
      table of the default sets left; settings changed twice, with the candidate truth tables (which read the
      associators): every SmartPixels InputTag names a module of the job, one associator per chain, each of its own set;
- (d) a payload given through payloadManifests reaches both producers and the table;
+ (d) a payload given through payloadManifests reaches both producers and the table; the cap scenarios
+     (onetruncfloat, twotruncfloat): both-angles sets on the emulator's capped outputs, with or without chains;
  (e) refusals: refit v3 and BR-GBL in one job, an unknown quantization or angle scenario, no both-angles set, an
      unknown setting, a payload set that is not installed, a prompt OT fit with another parameter count.
   python3 $CMSSW_BASE/src/L1Trigger/Phase3SmartPixels/test/testBRGBLConfig.py
@@ -88,6 +89,8 @@ def summarize(path):
                           if isinstance(getattr(getattr(p, lab), n), cms.string)}
                     for lab in p.producers_() if lab.startswith(("l1tSC4JetCandsT", "l1tSC4NGJetCandsT"))},
         "sets": list(p.smartPixelsBRGBL.sets),
+        "emulatorCaps": {c.name.value(): c.capPerSubarea.value() for c in getattr(
+            getattr(p, "spixSmartPixelsOutputs", None), "truncfloatCaps", [])},
         "meta": p.nanoMetadata.strings.smartPixelsTrack.value()}))
 
 
@@ -177,6 +180,7 @@ if default:
     check(len(default["written"]) == len(set(default["written"])), "no SmartPixels or candidate table is written twice")
     check("L1TSmartPixelsTrackTrunc4744Stub" in default["names"], "a copied link table keeps <track table>Stub")
     check(not default["dangling"], f"every SmartPixels InputTag names a module of the job {default['dangling']}")
+    check(default["emulatorCaps"] == {}, "no cap scenario by default")
 one = driver("one", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc4744'], "
              "'angleScenarios': ['both-angles']})")
 if one:
@@ -191,6 +195,26 @@ if one:
     check(not left, f"no module of the default sets or chains is left {left[:5]}")
     check(not any(n.endswith("Trunc4744") for n in one["names"] if not n.startswith("L1TSmartPixelsBRGBL")),
           "the one chain's tables are unsuffixed")
+CAPQ = {"onetruncfloat": "Onetruncfloat", "twotruncfloat": "Twotruncfloat"}
+TF = brgblPayloadManifest("truncfloat")
+CAPS = ("'quantScenarios': " + repr(list(BRGBL_QUANT_SCENARIOS) + list(CAPQ)) + ", 'payloadManifests': {"
+        + ", ".join(f"'AAAA:{q}': '{TF}'" for q in CAPQ) + "}")
+for name, extra, chained in (("caps", "", True), ("capsstored", ", 'chainScenarios': " + repr(list(BRGBL_QUANT_SCENARIOS)),
+                                                                False)):
+    caps = driver(name, BASE, NP + "smartPixelsNanoParams(process, brgbl={" + CAPS + extra + "})")
+    if caps:
+        check(len(caps["sets"]) == 22 and {f"AAAA:{q}" for q in CAPQ} <= set(caps["sets"])
+              and not any(s.startswith(tuple(f"AAAA:{q}:" for q in CAPQ)) for s in caps["sets"]),
+              f"{name}: the cap scenarios have their both-angles sets only")
+        check(caps["emulatorCaps"] == {"onetruncfloat": 1, "twotruncfloat": 2}, f"{name}: the emulator's caps 1 and 2")
+        for q, S in CAPQ.items():
+            t = caps["brgbl"][f"l1tSmartPixelsBRGBLTrackProducerAAAA{S}"]
+            check(f"spixSmartPixelsOutputs:{q}" in t["inputs"] and f"L1TSmartPixelsBRGBLTrack{S}" in caps["names"],
+                  f"{name}: the {q} set reads the emulator's {q} output and writes its tables")
+            check((f"l1tPFTracksFromL1Tracks{S}" in caps["inputs"]) == chained,
+                  f"{name}: the {q} chain {'exists' if chained else 'is absent'}")
+driver("badchain", BASE, NP + "smartPixelsNanoParams(process, brgbl={'chainScenarios': ['onetruncfloat']})",
+       expect_fail="chainScenarios")
 GIVEN = brgblPayloadManifest("truncfloat")
 given = driver("givenpayload", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', "
                f"'trunc4744'], 'angleScenarios': ['both-angles'], 'payloadManifests': {{'AAAA:trunc4744': '{GIVEN}'}}}})")

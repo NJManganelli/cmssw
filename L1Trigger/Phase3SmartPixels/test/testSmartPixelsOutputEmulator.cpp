@@ -164,7 +164,7 @@ namespace {
   }
 }  // namespace
 
-TEST_CASE("the cap: three per sub-area by pT, ties by the hash, no bending angle last", "[outputs]") {
+TEST_CASE("the cap: by pT per sub-area, ties by the hash, no bending angle last; lower caps nested", "[outputs]") {
   const auto [b, d] = twoModules();
   const Emulator emu(payload());
   std::vector<ClusterIn> in;
@@ -186,15 +186,22 @@ TEST_CASE("the cap: three per sub-area by pT, ties by the hash, no bending angle
   REQUIRE(base[0].ptBend > base[1].ptBend);
   REQUIRE(base[1].ptBend > base[4].ptBend);
   REQUIRE(base[4].ptBend == base[5].ptBend);
-  REQUIRE(base[0].sent);
-  REQUIRE(base[1].sent);
-  REQUIRE(base[4].sent);
-  REQUIRE(!base[5].sent);
-  REQUIRE(!base[2].sent);
-  REQUIRE(!base[3].sent);
+  REQUIRE(base[0].capRank == 0);
+  REQUIRE(base[1].capRank == 1);
+  REQUIRE(base[4].capRank == 2);
+  REQUIRE(base[5].capRank == 3);
+  REQUIRE(std::min(base[2].capRank, base[3].capRank) == 4);
+  const auto& tf = payload().scenarios.at("truncfloat");
+  REQUIRE(tf.capPerSubarea == 3);
+  for (int cap = 1; cap <= 3; ++cap) {
+    Scenario s = tf;
+    s.capPerSubarea = cap;
+    for (size_t i = 0; i < in.size(); ++i)
+      REQUIRE(emu.emulate(s, in[i], base[i]).sent == (base[i].capRank < cap));
+  }
   in.push_back(cluster(*b, 0.30f, 0.01f, 0.5f));
   emu.base(1, 1, 1, in, base);
-  REQUIRE(base[6].sent);
+  REQUIRE(base[6].capRank == 0);
   REQUIRE(base[6].tx != base[0].tx);
 }
 

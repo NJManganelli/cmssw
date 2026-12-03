@@ -521,6 +521,12 @@ def smartPixelsNanoParams(process, **params):
         checkBRGBLScenarios(merged.get("quantScenarios", BRGBL_QUANT_SCENARIOS), angles)
         if not isinstance(merged.get("extendedChain", False), bool):
             raise ValueError("smartPixelsNanoParams: brgbl extendedChain is True or False")
+        chains = merged.get("chainScenarios", merged.get("quantScenarios", BRGBL_QUANT_SCENARIOS))
+        if (isinstance(chains, str) or not chains or len(set(chains)) != len(chains)
+                or set(chains) - set(merged.get("quantScenarios", BRGBL_QUANT_SCENARIOS))):
+            raise ValueError(f"smartPixelsNanoParams: brgbl chainScenarios {chains!r} is not a non-empty list, without "
+                             "repeats, of the configured quantization scenarios (a chainScenarios given earlier must be "
+                             "given again with new quantScenarios)")
         if "both-angles" not in angles:
             raise ValueError("smartPixelsNanoParams: the downstream chains read the both-angles BR-GBL sets; keep "
                              "'both-angles' in brgbl={'angleScenarios': [...]}")
@@ -605,7 +611,9 @@ def _reconcile(process):
 
 
 BRGBL_SETTINGS = ("quantScenarios", "angleScenarios", "payloadManifests", "payloadTraining", "hardwareLimits", "mvas",
-                  "mvaAbsent", "extendedChain")
+                  "mvaAbsent", "extendedChain", "chainScenarios")
+# the settings of the nano only; the others are addSmartPixelsBRGBL's
+_BRGBL_NANO_SETTINGS = ("extendedChain", "chainScenarios")
 _BRGBL_CHAIN_TABLE_TASK = "p3L1SmartPixelsBRGBLChainTask"
 
 
@@ -618,12 +626,14 @@ def _maskOf(variant):
 
 
 def _brgblChains(st):
-    """[(quantization scenario, suffix)] of the downstream chains: one per configured quantization scenario, from its
-    both-angles set; the first in BRGBL_QUANT_SCENARIOS order keeps the unsuffixed labels and table names."""
-    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import BRGBL_QUANT_SCENARIOS
+    """[(quantization scenario, suffix)] of the downstream chains: one per quantization scenario of chainScenarios
+    (default: every configured one), from its both-angles set; the first in BRGBL_QUANT_CHOICES order keeps the
+    unsuffixed labels and table names."""
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import BRGBL_QUANT_CHOICES, BRGBL_QUANT_SCENARIOS
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import quantScenarioSuffix
-    configured = _brgblParams(st).get("quantScenarios", BRGBL_QUANT_SCENARIOS)
-    quants = [q for q in BRGBL_QUANT_SCENARIOS if q in configured]
+    params = _brgblParams(st)
+    chained = params.get("chainScenarios", params.get("quantScenarios", BRGBL_QUANT_SCENARIOS))
+    quants = [q for q in BRGBL_QUANT_CHOICES if q in chained]
     return [(q, "" if i == 0 else quantScenarioSuffix(q)) for i, q in enumerate(quants)]
 
 
@@ -651,7 +661,7 @@ def _configureBRGBL(process, st):
                 f"{BRGBL_LABEL_PREFIX}{brgblSuffix(det, q, a)}Table")
     previous = brgblSets(process)
     addSmartPixelsBRGBL(process, detectorScenarios=(_maskOf(variant),),
-                        **{k: v for k, v in _brgblParams(st).items() if k != "extendedChain"})
+                        **{k: v for k, v in _brgblParams(st).items() if k not in _BRGBL_NANO_SETTINGS})
     current = brgblSets(process)
     removeModules(process, [label for s in previous if s not in current for label in tableLabels(*s)])
     labels = []
