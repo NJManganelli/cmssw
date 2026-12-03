@@ -30,6 +30,7 @@
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsOutputEmulator.h"
 #include "L1Trigger/Phase3SmartPixels/interface/SmartPixelsSurface.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -79,9 +80,29 @@ SmartPixelsOutputEmulator::SmartPixelsOutputEmulator(const edm::ParameterSet& cf
       throw cms::Exception("Configuration") << "SmartPixelsOutputEmulator: unknown quantization scenario '" << name
                                             << "' (the payload defines the trunc scenarios only)";
     scenarios_.push_back(it->second);
-    produces<SmartPixelsRecHitCollection>(name);
+  }
+  const auto truncfloat = payload_.scenarios.find("truncfloat");
+  for (const auto& c : cfg.getParameter<std::vector<edm::ParameterSet>>("truncfloatCaps")) {
+    if (truncfloat == payload_.scenarios.end())
+      throw cms::Exception("Configuration")
+          << "SmartPixelsOutputEmulator: truncfloatCaps, but the payload has no truncfloat";
+    so::Scenario s = truncfloat->second;
+    s.name = c.getParameter<std::string>("name");
+    if (s.name.empty() || payload_.scenarios.count(s.name))
+      throw cms::Exception("Configuration") << "SmartPixelsOutputEmulator: truncfloatCaps name '" << s.name
+                                            << "' is empty or a payload scenario's";
+    s.capPerSubarea = c.getParameter<int>("capPerSubarea");
+    if (s.capPerSubarea < 1 || s.capPerSubarea > payload_.capPerSubarea)
+      throw cms::Exception("Configuration") << "SmartPixelsOutputEmulator: truncfloatCaps " << s.name << ": a cap of "
+                                            << s.capPerSubarea << ", outside 1-" << payload_.capPerSubarea;
+    if (std::any_of(scenarios_.begin(), scenarios_.end(), [&](const auto& x) { return x.name == s.name; }))
+      throw cms::Exception("Configuration") << "SmartPixelsOutputEmulator: scenario " << s.name << " given twice";
+    scenarios_.push_back(s);
+  }
+  for (const auto& s : scenarios_) {
+    produces<SmartPixelsRecHitCollection>(s.name);
     if (testOutputs_)
-      produces<nanoaod::FlatTable>("test" + name);
+      produces<nanoaod::FlatTable>("test" + s.name);
   }
   produces<std::vector<uint16_t>>("rangeGroup");
 }
@@ -240,7 +261,8 @@ void SmartPixelsOutputEmulator::produce(edm::StreamID, edm::Event& event, const 
       auto tab = std::make_unique<nanoaod::FlatTable>(n, "L1TSmartPixelsClusterOut" + suffix, false, false);
       tab->addColumn<uint32_t>("detId", det, t + "module rawId");
       tab->addColumn<uint16_t>("idxInDet", idx, t + "position of the cluster within its module");
-      tab->addColumn<int32_t>("sent", sent, t + "1 = sent (the cap of three per 2.4 mm sub-area by pT)");
+      tab->addColumn<int32_t>(
+          "sent", sent, t + "1 = sent (the cap of " + std::to_string(s.capPerSubarea) + " per 2.4 mm sub-area by pT)");
       tab->addColumn<int32_t>("tx", tx, t + "sub-area index along CMS local x from the module edge");
       tab->addColumn<int32_t>("ty", ty, t + "sub-area index along CMS local y from the module edge");
       tab->addColumn<int32_t>("link", link, t + "link code surface*10000 + ring*100 + (globalZ > 0)*10 + facing");
@@ -312,6 +334,11 @@ void SmartPixelsOutputEmulator::fillDescriptions(edm::ConfigurationDescriptions&
   desc.add<std::string>("payloadManifest", "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v2/manifest.json")
       ->setComment("FileInPath of the output payload (network library, link tables, size-blind errors)");
   desc.add<std::vector<std::string>>("scenarios", {"truncfloat", "trunc4744", "trunc4444"});
+  edm::ParameterSetDescription cap;
+  cap.add<std::string>("name");
+  cap.add<int>("capPerSubarea");
+  desc.addVPSet("truncfloatCaps", cap, {})
+      ->setComment("further outputs named here: truncfloat with a lower cap of clusters per sub-area");
   desc.add<bool>("testOutputs", false)
       ->setComment(
           "Test only: also produce one table of the emulator's integer outputs per scenario.");

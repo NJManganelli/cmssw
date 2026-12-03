@@ -15,11 +15,14 @@ import os
 import FWCore.ParameterSet.Config as cms
 
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
-    INJECTOR_PROTECTED_TYPES, QUANT_EMULATOR_LABEL, QUANT_PAYLOAD_MANIFEST, QUANT_TRUNC_SCENARIOS,
+    INJECTOR_PROTECTED_TYPES, QUANT_CAP_SCENARIOS, QUANT_EMULATOR_LABEL, QUANT_PAYLOAD_MANIFEST, QUANT_TRUNC_SCENARIOS,
     _mapInputTags, downstreamProducers, ensureSmartPixelsOutputs, inputLabels,
     quantScenarioSuffix, removeModules, smartPixelsTrackAssociator, smartPixelsTrackAssociatorLabel)
 
+# the default quantization scenarios
 BRGBL_QUANT_SCENARIOS = ("notruncfloat",) + QUANT_TRUNC_SCENARIOS
+# every quantization scenario a set may have; the cap scenarios only in both-angles
+BRGBL_QUANT_CHOICES = BRGBL_QUANT_SCENARIOS + tuple(QUANT_CAP_SCENARIOS)
 # both-angles: the global form; the others compare each kept local slope in the sensor frame
 BRGBL_ANGLE_SCENARIOS = ("both-angles", "both-angles-local", "bending-only", "non-bending-only", "neither")
 _ANGLE_PAYLOAD_NAME = {"both-angles-local": "both_angles_local", "bending-only": "bending_only",
@@ -81,7 +84,7 @@ def missingPayloads(manifests):
 
 
 def checkBRGBLScenarios(quantScenarios, angleScenarios):
-    for kind, given, valid in (("quantization", quantScenarios, BRGBL_QUANT_SCENARIOS),
+    for kind, given, valid in (("quantization", quantScenarios, BRGBL_QUANT_CHOICES),
                                ("angle", angleScenarios, BRGBL_ANGLE_SCENARIOS)):
         if isinstance(given, str) or not given or len(set(given)) != len(given):
             raise ValueError(f"BR-GBL: the {kind} scenarios are a non-empty list without repeats, not {given!r}")
@@ -112,7 +115,8 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
                         payloadTraining=BRGBL_PAYLOAD_TRAINING, hardwareLimits=True, mvas="six+five", mvaAbsent=(),
                         expectedOTFitParameters=5):
     """Configures the BR-GBL producers of every (detector, quantization, angle) scenario combination, and only those:
-    a set configured by an earlier call and not by this one is removed.
+    a set configured by an earlier call and not by this one is removed. A cap scenario (onetruncfloat, twotruncfloat)
+    has the both-angles set only.
 
     Each set reads brgblPayloadManifest(quant, angle, payloadTraining) (detector scenarios of BRGBL_PAYLOAD_DETECTORS),
     unless payloadManifests gives {"<det>:<quant>": manifest} (both-angles) or {"<det>:<quant>:<angle>": manifest}.
@@ -121,6 +125,8 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     if isinstance(detectorScenarios, str) or not detectorScenarios or len(set(detectorScenarios)) != len(detectorScenarios):
         raise ValueError(f"BR-GBL: the detector scenarios are a non-empty list without repeats, not {detectorScenarios!r}")
     checkBRGBLScenarios(quantScenarios, angleScenarios)
+    if set(quantScenarios) & set(QUANT_CAP_SCENARIOS) and "both-angles" not in angleScenarios:
+        raise ValueError("BR-GBL: the cap scenarios have a both-angles set only; keep 'both-angles' in angleScenarios")
     if mvas not in BRGBL_MVAS:
         raise ValueError(f"BR-GBL: mvas must be one of {BRGBL_MVAS}, not {mvas!r}")
     if not hasattr(process, BRGBL_RECHITS):
@@ -129,7 +135,8 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     if tracklet is not None and hasattr(tracklet, "Hnpar") and tracklet.Hnpar.value() != expectedOTFitParameters:
         raise ValueError(f"BR-GBL: the prompt OT tracks are fitted with Hnpar={tracklet.Hnpar.value()}, "
                          f"{expectedOTFitParameters} expected")
-    sets = [(d, q, a) for d in detectorScenarios for q in quantScenarios for a in angleScenarios]
+    sets = [(d, q, a) for d in detectorScenarios for q in quantScenarios for a in angleScenarios
+            if q not in QUANT_CAP_SCENARIOS or a == "both-angles"]
     configured = {brgblSetKey(*s) for s in sets}
     for name, keys in (("payloadManifests", payloadManifests or {}), ("mvaAbsent", mvaAbsent)):
         unknown = [k for k in keys if k not in configured]
@@ -180,6 +187,10 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     process.smartPixelsBRGBL.sets = cms.vstring(*[brgblSetKey(*s) for s in sets])
     process.smartPixelsBRGBL.payloads = cms.vstring(*[manifests[s] for s in sets])
     process.smartPixelsBRGBL.missing = cms.vstring(*missingPayloads(manifests.values()))
+    if hasattr(process, QUANT_EMULATOR_LABEL):
+        caps = sorted({q for _, q, _ in sets if q in QUANT_CAP_SCENARIOS})
+        getattr(process, QUANT_EMULATOR_LABEL).truncfloatCaps = cms.VPSet(*[
+            cms.PSet(name=cms.string(q), capPerSubarea=cms.int32(QUANT_CAP_SCENARIOS[q])) for q in caps])
     for _, path in list(process.paths_().items()) + list(process.endpaths_().items()):
         path.associate(task)
         if hasattr(process, "spixSmartPixelsRecHitTask"):

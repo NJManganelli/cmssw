@@ -333,6 +333,9 @@ def addSmartPixelsTrackProducerVariants(process, variants=None, correctionSet=DE
 QUANT_SCENARIOS = {"notruncfloat": "implemented_now", "truncfloat": "network_float", "trunc4744": "up_y_7b",
                    "trunc4444": "alloc_4444"}
 QUANT_TRUNC_SCENARIOS = ("truncfloat", "trunc4744", "trunc4444")
+# truncfloat with a lower on-sensor cap of clusters per 2.4 mm sub-area (the emulator's truncfloatCaps); the order
+# here is the order of their sets and chains
+QUANT_CAP_SCENARIOS = {"onetruncfloat": 1, "twotruncfloat": 2}
 QUANT_QUANTIZED_SCENARIOS = ("trunc4744", "trunc4444")
 QUANT_PAYLOAD_MANIFEST = "L1Trigger/Phase3SmartPixels/data/smartpixels_outputs/v2/manifest.json"
 QUANT_EMULATOR_LABEL = "spixSmartPixelsOutputs"
@@ -342,9 +345,10 @@ QUANT_VARIANT_KEYS = ("smartPixelsRecHitInputTag", "smartPixelsRecHitTruthInputT
 
 
 def quantScenarioSuffix(scenario):
-  """The label and table suffix of a trunc quantization scenario, e.g. 'Trunc4744'."""
-  if scenario not in QUANT_TRUNC_SCENARIOS:
-    raise ValueError(f"unknown trunc quantization scenario {scenario!r}; valid: {QUANT_TRUNC_SCENARIOS}")
+  """The label and table suffix of a quantization scenario other than notruncfloat, e.g. 'Trunc4744'."""
+  if scenario not in QUANT_TRUNC_SCENARIOS + tuple(QUANT_CAP_SCENARIOS):
+    raise ValueError(f"unknown quantization scenario {scenario!r} (notruncfloat has no suffix); valid: "
+                     f"{QUANT_TRUNC_SCENARIOS + tuple(QUANT_CAP_SCENARIOS)}")
   return scenario[:1].upper() + scenario[1:]
 
 
