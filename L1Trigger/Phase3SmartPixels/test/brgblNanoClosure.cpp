@@ -37,11 +37,12 @@ int main(int argc, char** argv) {
   TTreeReader r("Events", &in);
   TTreeReaderValue<UInt_t> run(r, "run"), lumi(r, "luminosityBlock");
   TTreeReaderValue<ULong64_t> event(r, "event");
-  TTreeReaderArray<float> rInv(r, "L1TTrack_rInv"), phi(r, "L1TTrack_phi"), tanL(r, "L1TTrack_tanL"),
-      z0(r, "L1TTrack_z0"), d0(r, "L1TTrack_d0"), varRInv(r, "L1TTrack_cov_rInv_rInv"),
-      varPhi(r, "L1TTrack_cov_phi_phi"), varTanL(r, "L1TTrack_cov_tanL_tanL"), varZ0(r, "L1TTrack_cov_z0_z0"),
-      varD0(r, "L1TTrack_cov_d0_d0"), chi2XY(r, "L1TTrack_chi2XYRed"), chi2Z(r, "L1TTrack_chi2ZRed"),
-      chi2Bend(r, "L1TTrack_chi2BendRed"), pt(r, "L1TTrack_pt"), mva(r, "L1TTrack_trkMVA1");
+  TTreeReaderArray<double> rInv(r, "L1TTrack_rInv"), phi(r, "L1TTrack_phi"), tanL(r, "L1TTrack_tanL"),
+      z0(r, "L1TTrack_z0"), d0(r, "L1TTrack_d0"), chi2XY(r, "L1TTrack_chi2XYRed"), chi2Z(r, "L1TTrack_chi2ZRed"),
+      chi2Bend(r, "L1TTrack_chi2BendRed"), mva(r, "L1TTrack_trkMVA1");
+  TTreeReaderArray<float> varRInv(r, "L1TTrack_cov_rInv_rInv"), varPhi(r, "L1TTrack_cov_phi_phi"),
+      varTanL(r, "L1TTrack_cov_tanL_tanL"), varZ0(r, "L1TTrack_cov_z0_z0"), varD0(r, "L1TTrack_cov_d0_d0"),
+      pt(r, "L1TTrack_pt");
   TTreeReaderArray<UChar_t> nStubs(r, "L1TTrack_nStubs");
   TTreeReaderArray<UInt_t> hitPattern(r, "L1TTrack_hitPattern");
   TTreeReaderArray<UChar_t> surface(r, "L1TSmartPixelsCluster_surface");
