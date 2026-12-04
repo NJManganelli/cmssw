@@ -257,8 +257,8 @@ def useSPBRGBL(process):
     """@SPBRGBL: BR-GBL is the SmartPixels track (the mask tag names its detector scenario). Every BR-GBL set (by default
     each quantization x angle scenario, the cap scenarios both-angles only) writes its track, surface and track-cluster
     tables; the L1 emulation downstream of the prompt OT tracks, with its tables, runs once per quantization scenario,
-    from that scenario's both-angles set (_configureBRGBL, _configureBRGBLChains). No extended object is written
-    (_configureBRGBLExtendedChain)."""
+    from that scenario's both-angles set (_configureBRGBL, _configureBRGBLChains). No extended object is written but the
+    optional extended sets and the extended OT tracks they link to (_configureBRGBLExtendedChain)."""
     return _useModeTag(process, "SPBRGBL")
 
 
@@ -613,8 +613,8 @@ def _reconcile(process):
     return process
 
 
-BRGBL_SETTINGS = ("quantScenarios", "angleScenarios", "payloadManifests", "payloadTraining", "hardwareLimits", "mvas",
-                  "mvaAbsent", "extendedChain", "chainScenarios")
+BRGBL_SETTINGS = ("quantScenarios", "angleScenarios", "extendedSets", "payloadManifests", "payloadTraining",
+                  "hardwareLimits", "mvas", "mvaAbsent", "extendedChain", "chainScenarios")
 # the settings of the nano only; the others are addSmartPixelsBRGBL's
 _BRGBL_NANO_SETTINGS = ("extendedChain", "chainScenarios")
 _BRGBL_CHAIN_TABLE_TASK = "p3L1SmartPixelsBRGBLChainTask"
@@ -643,16 +643,20 @@ def _brgblChains(st):
 def _configureBRGBL(process, st):
     """BR-GBL mode: the sets of brgbl={...} (default: every quantization x angle scenario of the mask's detector
     scenario, the cap scenarios both-angles only), each with its track table (TTTrack columns) and its sidecar, MVA,
-    surface and track-cluster tables."""
+    surface and track-cluster tables; the extended sets the same as L1TSmartPixelsBRGBLExt*, linked to L1TExtTrack."""
     variant = _wiredVariant(st)
     if variant is None or variant[0] != "brgbl":
         return
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
-        BRGBL_LABEL_PREFIX, addSmartPixelsBRGBL, brgblAngleSuffix, brgblLabels, brgblSets, brgblSuffix,
-        removeSmartPixelsBRGBLChains)
+        BRGBL_LABEL_PREFIX, addSmartPixelsBRGBL, brgblAngleSuffix, brgblExtLabels, brgblExtSets, brgblLabels, brgblSets,
+        brgblSuffix, removeSmartPixelsBRGBLChains)
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import quantScenarioSuffix, removeModules
     from DPGAnalysis.Phase2L1TNanoAOD.l1tPh2TrkNanotables_cff import l1tTracksTable
     from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tSmartPixelsBRGBLTable_cfi import l1tSmartPixelsBRGBLTable
+    rebuild = getattr(process, "l1tSmartPixelsStubRebuildTask", None)
+    if _brgblParams(st).get("extendedSets") and rebuild is not None and _OT_TRACKS["ext"] not in rebuild.moduleNames():
+        raise RuntimeError("SmartPixels nano: brgbl={'extendedSets': [...]} fits the extended OT tracks, which this job "
+                           "does not rebuild (trackInputMode='rebuildTracksFromStubs' applied with extendedTracks=False)")
     # the chain copies are remade at the end of the reconcile, after the steps that configure what they copy
     if hasattr(st, "brgblChainTables"):
         removeModules(process, list(st.brgblChainTables))
@@ -660,70 +664,88 @@ def _configureBRGBL(process, st):
     removeSmartPixelsBRGBLChains(process, keep=_spLabels(process, variant)["prompt"])
     _ensureRecHits(process, st)
 
-    def tableLabels(det, q, a):
-        return (f"{BRGBL_LABEL_PREFIX}Track{brgblSuffix(det, q, a)}Table",
-                f"{BRGBL_LABEL_PREFIX}{brgblSuffix(det, q, a)}Table")
-    previous = brgblSets(process)
+    def tableLabels(det, q, a, kind=""):
+        return (f"{BRGBL_LABEL_PREFIX}{kind}Track{brgblSuffix(det, q, a)}Table",
+                f"{BRGBL_LABEL_PREFIX}{kind}{brgblSuffix(det, q, a)}Table")
+
+    def entries(sets, extSets):
+        return [(det, q, a, "", brgblLabels(det, q, a)) for det, q, a in sets] + \
+            [(det, q, "both-angles", "Ext", brgblExtLabels(det, q)) for det, q in extSets]
+    previous = entries(brgblSets(process), brgblExtSets(process))
     addSmartPixelsBRGBL(process, detectorScenarios=(_maskOf(variant),),
                         **{k: v for k, v in _brgblParams(st).items() if k not in _BRGBL_NANO_SETTINGS})
-    current = brgblSets(process)
-    removeModules(process, [label for s in previous if s not in current for label in tableLabels(*s)])
+    current = entries(brgblSets(process), brgblExtSets(process))
+    removeModules(process, [label for e in previous if e not in current for label in tableLabels(*e[:4])])
     labels = []
-    for det, q, a in current:
-        trackLabel, mvaLabel = brgblLabels(det, q, a)
-        name = "L1TSmartPixelsBRGBLTrack" + ("" if q == "notruncfloat" else quantScenarioSuffix(q)) + brgblAngleSuffix(a)
+    for det, q, a, kind, (trackLabel, mvaLabel) in current:
+        name = (f"L1TSmartPixelsBRGBL{kind}Track" + ("" if q == "notruncfloat" else quantScenarioSuffix(q))
+                + brgblAngleSuffix(a))
+        otTable = _OT_TABLES["ext" if kind else "prompt"][1]
         mva = getattr(process, mvaLabel)
-        ttTable, extTable = tableLabels(det, q, a)
+        ttTable, sidecarTable = tableLabels(det, q, a, kind)
         if not hasattr(process, ttTable):
-            setattr(process, ttTable, l1tTracksTable.clone(src=cms.InputTag(trackLabel, "Level1TTTracks"), name=name,
-                                                           doc="BR-GBL fit of each prompt OT track (one entry per L1TTrack)"))
+            setattr(process, ttTable, l1tTracksTable.clone(
+                src=cms.InputTag(trackLabel, "Level1TTTracks"), name=name,
+                doc=f"BR-GBL fit of each {'extended' if kind else 'prompt'} OT track (one entry per {otTable})"))
             # the fit's columns stay float, whatever _configureOTPrecision made of the definition cloned here
             for column in _OT_DOUBLE_COLUMNS:
                 getattr(getattr(process, ttTable).variables, column).type = "float"
-        if not hasattr(process, extTable):
-            setattr(process, extTable, l1tSmartPixelsBRGBLTable.clone(
+        if not hasattr(process, sidecarTable):
+            setattr(process, sidecarTable, l1tSmartPixelsBRGBLTable.clone(
                 tracks=cms.InputTag(trackLabel, "Level1TTTracks"),
                 trackTableName=name,
                 surfaceTableName=name.replace("Track", "Surface", 1),
-                linkTableName=name + "Cluster"))
+                linkTableName=name + "Cluster",
+                otTrackTableName=otTable))
         # every call: a later smartPixelsNanoParams(brgbl=...) changes the MVA producer after the table exists
-        table = getattr(process, extTable)
+        table = getattr(process, sidecarTable)
         table.mvas = "" if mva.mvaAbsent.value() else mvaLabel
         table.payloadManifest = mva.payloadManifest.value()
         table.wordLayout = mva.wordLayout.value()
         table.setNumberBits = mva.setNumberBits.value()
-        labels += [ttTable, extTable]
+        labels += [ttTable, sidecarTable]
     _addToNano(process, "p3L1SmartPixelsBRGBLTask", labels)
 
 
 def _configureBRGBLExtendedChain(process, st):
-    """BR-GBL fits the prompt OT tracks only. Unless brgbl={'extendedChain': True} (the extended consumers on the OT
-    extended tracks), no extended object is written: the nano tables that read the OT extended tracks or the emulation
-    downstream of them are taken out (and put back when the setting turns it on), so none of it runs but the GT
-    emulator's displaced track jets and HT, which it needs for its objects and decisions."""
+    """Unless brgbl={'extendedChain': True} (the extended consumers on the OT extended tracks), no extended object is
+    written: the nano tables that read the OT extended tracks or the emulation downstream of them are taken out (and put
+    back when the setting turns it on), so none of it runs but the GT emulator's displaced track jets and HT, which it
+    needs for its objects and decisions. With extended BR-GBL sets the tables of the extended OT tracks themselves stay
+    (the tracks, their truth, their stub links: those reading the tracks and nothing downstream of them), for the sets'
+    links."""
     variant = _wiredVariant(st)
     if variant is None or variant[0] != "brgbl":
         return
     if not hasattr(st, "_brgblExtendedTables"):
         st._brgblExtendedTables = {}
+
+    def restore(label):
+        if hasattr(process, label):
+            raise RuntimeError(f"SmartPixels nano: {label} was made again while the extended tables were out")
+        module, tasks = st._brgblExtendedTables.pop(label)
+        setattr(process, label, module)
+        for task in tasks:
+            getattr(process, task).add(module)
     if _brgblParams(st).get("extendedChain", False):
-        for label, (module, tasks) in st._brgblExtendedTables.items():
-            if hasattr(process, label):
-                raise RuntimeError(f"SmartPixels nano: extendedChain: {label} was made again while the extended chain "
-                                   "was off")
-            setattr(process, label, module)
-            for task in tasks:
-                getattr(process, task).add(module)
-        st._brgblExtendedTables = {}
+        for label in list(st._brgblExtendedTables):
+            restore(label)
         return
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import brgblExtSets
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
         INJECTOR_PROTECTED_TYPES, _isNanoTable, downstreamProducers, inputLabels, removeModules)
     sources = {_OT_TRACKS["ext"], _OT_ASSOCIATORS["ext"]}
     # the GT emulator reads the extended track jets and HT, and its own tables stay
     extended = downstreamProducers(process, sources, INJECTOR_PROTECTED_TYPES + ("L1GTProducer",)) | sources
+
+    def describesTracks(module):
+        reads = inputLabels(module) & extended
+        return bool(brgblExtSets(process)) and bool(reads) and reads <= sources
+    for label in [label for label, (module, _) in st._brgblExtendedTables.items() if describesTracks(module)]:
+        restore(label)
     removed = removeModules(process, [
         label for label in _scheduled(process) if label != _TP_TABLE and _isNanoTable(label, getattr(process, label))
-        and inputLabels(getattr(process, label)) & extended])
+        and inputLabels(getattr(process, label)) & extended and not describesTracks(getattr(process, label))])
     unheld = [label for label, (_, tasks) in removed.items() if not tasks]
     if unheld:
         raise RuntimeError(f"SmartPixels nano: the extended tables {unheld} are in no named task")
@@ -807,9 +829,12 @@ def _configureBRGBLChains(process, st):
             "BR-GBL; downstream chains (table suffix <- set): "
             + ", ".join(f"'{suffix}' <- {brgblSetKey(mask, q)}" for q, suffix in chains)
             + ("; the extended consumers read the OT extended tracks" if _brgblParams(st).get("extendedChain", False)
-               else "; no extended object; the GT's displaced track jets and HT come from the OT extended tracks with "
-                    "the chain's BR-GBL vertex"))
-        strings.smartPixelsBRGBLSets = cms.string(",".join(process.smartPixelsBRGBL.sets))
+               else ("; of the extended objects only the OT extended tracks and their BR-GBL sets (no chain reads them)"
+                     if hasattr(process.smartPixelsBRGBL, "extSets") else "; no extended object")
+               + "; the GT's displaced track jets and HT come from the OT extended tracks with the chain's BR-GBL "
+                 "vertex"))
+        strings.smartPixelsBRGBLSets = cms.string(",".join(list(process.smartPixelsBRGBL.sets) +
+                                                           list(getattr(process.smartPixelsBRGBL, "extSets", []))))
         strings.smartPixelsBRGBLPayloads = cms.string(",".join(process.smartPixelsBRGBL.payloads))
 
 

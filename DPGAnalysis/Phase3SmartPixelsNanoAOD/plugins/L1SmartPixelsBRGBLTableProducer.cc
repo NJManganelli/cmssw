@@ -39,7 +39,7 @@ private:
   const edm::EDGetTokenT<smartpixels::BRGBLSidecar> sidecarToken_;
   edm::EDGetTokenT<std::vector<smartpixels::BRGBLTrackMVA>> mvaToken_;
   edm::EDGetTokenT<L1TrackCollection> correctedToken_;
-  const std::string trackTable_, surfaceTable_, linkTable_, clusterTable_;
+  const std::string trackTable_, surfaceTable_, linkTable_, clusterTable_, otTrackTable_;
   std::unique_ptr<const bg::mva::Word> word_;
 };
 
@@ -50,7 +50,8 @@ L1SmartPixelsBRGBLTableProducer::L1SmartPixelsBRGBLTableProducer(const edm::Para
       trackTable_(cfg.getParameter<std::string>("trackTableName")),
       surfaceTable_(cfg.getParameter<std::string>("surfaceTableName")),
       linkTable_(cfg.getParameter<std::string>("linkTableName")),
-      clusterTable_(cfg.getParameter<std::string>("clusterTableName")) {
+      clusterTable_(cfg.getParameter<std::string>("clusterTableName")),
+      otTrackTable_(cfg.getParameter<std::string>("otTrackTableName")) {
   const std::string mvaLabel = cfg.getParameter<std::string>("mvas");
   if (!mvaLabel.empty()) {
     mvaToken_ = consumes(edm::InputTag(mvaLabel));
@@ -114,7 +115,7 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
     for (int k = 0; k < bg::kNRadii; ++k)
       radii[k].push_back(t.radii[k]);
   }
-  trk->addColumn<int32_t>("l1TrackIdx", otIdx, "index of the OT track in L1TTrack");
+  trk->addColumn<int32_t>("l1TrackIdx", otIdx, "index of the OT track in " + otTrackTable_);
   trk->addColumn<uint16_t>("status",
                            status,
                            "bits: 0 fit performed, 1 outer check fired, 2 step 1 on its first surface alone, 3 a "
@@ -299,6 +300,7 @@ void L1SmartPixelsBRGBLTableProducer::fillDescriptions(edm::ConfigurationDescrip
   desc.add<std::string>("surfaceTableName", "L1TSmartPixelsBRGBLSurface");
   desc.add<std::string>("linkTableName", "L1TSmartPixelsBRGBLTrackCluster");
   desc.add<std::string>("clusterTableName", "L1TSmartPixelsCluster");
+  desc.add<std::string>("otTrackTableName", "L1TTrack")->setComment("the OT track table l1TrackIdx indexes");
   descriptions.add("l1tSmartPixelsBRGBLTable", desc);
 }
 

@@ -15,7 +15,10 @@ In the nano: the mode tag `@SPBRGBL` (in `@L1TSPStudyNanoBRGBL`), with settings 
 `smartPixelsNanoParams(process, brgbl={...})`; BR-GBL is then the SmartPixels track, and the L1 emulation downstream of
 the prompt tracks runs once per quantization scenario (DPGAnalysis/Phase3SmartPixelsNanoAOD/README.md, "BR-GBL mode").
 `addSmartPixelsBRGBL` configures exactly the sets it is given: a set of an earlier call that this call does not name is
-removed.
+removed. `extendedSets` adds, per quantization scenario, a both-angles set on the extended OT tracks
+(`l1tSmartPixelsBRGBLExtTrackProducer<det><Q>`, `l1tSmartPixelsBRGBLExtTrackMVAProducer<det><Q>`, the payload of the
+training `<training>ext`), whose Hnpar is checked like the prompt tracks'. Its table producer has
+`otTrackTableName = 'L1TExtTrack'` (the OT track table its `l1TrackIdx` indexes; `L1TTrack` by default).
 
 | module | label | products |
 |---|---|---|
