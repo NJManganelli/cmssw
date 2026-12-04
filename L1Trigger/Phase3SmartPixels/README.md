@@ -83,14 +83,30 @@ the `--inputDataset` name:
   has not been checked in DAS; if your name differs, pass `--campaign spring24`.
 - An unrecognised name needs `--campaign d121|spring24`, and a campaign that contradicts the data tier is refused.
 
-`--tier brgbl` writes the production tier's task (`NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA`, AAAA only, under
-`crab_brgbltier`). Its BR-GBL payload sets (about 400 MB) are not in the CRAB sandbox: `--payloadTarball` (root:// or
-https://) and `--payloadSha256` name a tarball of the 22 payload folders, and the task's wrapper `brgbl_job.sh`
+`--tier brgbl` writes the production tier's tasks (`NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayers<mask>`, one per mask
+of `--masks`, any but IIII, default AAAA, under `crab_brgbltier`). Each has the BR-GBL sets of its detector scenario:
+the nano's default sets (AAAA only: another mask needs `--brgblPayloadTraining`), or those of
+`--brgblQuantScenarios`, `--brgblAngleScenarios` (keeping both-angles) and `--brgblPayloadTraining`, which then also
+name the task and its work area. Its BR-GBL payload sets are not in the CRAB sandbox: `--payloadTarball` (root:// or
+https://) and `--payloadSha256` name a tarball of the payload folders, and the task's wrapper `brgbl_job.sh`
 (`config.JobType.scriptExe`) fetches it (xrdcp or curl; exit 82 when that fails), checks its sha256 (exit 80), unpacks
-it into the job area's external data folder, checks every default set's manifest (exit 81), then runs cmsRun. The area
-the task is submitted from must not hold the payload sets in its external folder, which the sandbox carries. Without a
-source the CRAB config refuses to be loaded and the tool exits with 3. `test/makeStreamlinedNano.py --tiers brgbl`
-writes the same production configuration for a local job.
+it into the job area's external data folder, checks the manifest of each of the task's sets (exit 81), then runs
+cmsRun. The area the task is submitted from must not hold the payload sets in its external folder, which the sandbox
+carries. Without a source the CRAB config refuses to be loaded and the tool exits with 3.
+`test/makeStreamlinedNano.py --tiers brgbl` writes the same production configuration for a local job (one
+`--scenarios` mask, the same BR-GBL set options).
+
+The 2024 production, from a CMSSW_17 area without installed payload sets (one task per mask; the tarball holds the
+three masks' `elements_pre4v4_<mask>_trunc4444` sets):
+
+```bash
+python3 $CMSSW_BASE/src/L1Trigger/Phase3SmartPixels/test/makeCrabTaggerTier.py --tier brgbl --campaign spring24 \
+  --masks AAAA AAAI IAAA --brgblQuantScenarios trunc4444 --brgblAngleScenarios both-angles \
+  --brgblPayloadTraining elements_pre4v4 --payloadTarball <root:// or https:// path> --payloadSha256 <sha256> \
+  --inputDataset <a Phase2Spring24 GEN-SIM-DIGI-RAW-MINIAOD dataset>
+```
+
+The tagger tier, tested first, then in production:
 
 ```bash
 # test first: one mask, 2 files of 100 events

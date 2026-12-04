@@ -2,15 +2,25 @@
 """Generate CRAB tasks, one per detector mask, for a SmartPixels nano tier; nothing is queried or submitted.
 
   python3 makeCrabTaggerTier.py --inputDataset /PRIMARY/PROCESSED/TIER [--tier tagger|brgbl]
-                                [--masks AAAA AAAI IAAA IIII] [--heads <models directory>] [--campaign d121|spring24]
+                                [--masks <masks>] [--heads <models directory>] [--campaign d121|spring24]
 
---tier brgbl (the production tier, BR-GBL as the SmartPixels track; AAAA only) needs the BR-GBL payload sets, which are
-outside the CRAB sandbox: --payloadTarball (root:// or https://) and --payloadSha256 name a tarball of them, which each
-job fetches, checks and unpacks before cmsRun (the wrapper brgbl_job.sh). Without them the tool writes the pset and the
-CRAB config, the config refuses to be loaded and the tool exits with 3. The area must not hold the payload sets in its
-external folder, which the sandbox carries.
+--tier brgbl (the production tier, BR-GBL as the SmartPixels track) writes one task per mask (any but IIII), each with
+the BR-GBL sets of that detector scenario: by default the nano's (every quantization x angle scenario, the cap
+scenarios both-angles only, of the training BRGBL_PAYLOAD_TRAINING, whose sets are AAAA only, so another mask needs
+--brgblPayloadTraining), or those of --brgblQuantScenarios, --brgblAngleScenarios (keeping both-angles) and
+--brgblPayloadTraining; tasks with these options carry them in their names. The payload sets are outside the CRAB sandbox: --payloadTarball (root:// or https://) and
+--payloadSha256 name a tarball of them, which each job fetches, checks and unpacks before cmsRun (the wrapper
+brgbl_job.sh, which checks the task's own sets). Without them the tool writes the pset and the CRAB config, the config
+refuses to be loaded and the tool exits with 3. The area must not hold the payload sets in its external folder, which
+the sandbox carries.
+
+The 2024 production (one task per mask):
+  makeCrabTaggerTier.py --tier brgbl --campaign spring24 --masks AAAA AAAI IAAA --brgblQuantScenarios trunc4444 \
+    --brgblAngleScenarios both-angles --brgblPayloadTraining elements_pre4v4 --payloadTarball <url> \
+    --payloadSha256 <sha256> --inputDataset <Phase2Spring24 GEN-SIM-DIGI-RAW-MINIAOD>
 """
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -34,8 +44,8 @@ PLACEHOLDER = "file:placeholder.root"
 TIERS = {"tagger": ("@L1TSPTaggerNanoV3", "SmartPixels tagger pseudo-nano tier", ["AAAA", "AAAI", "IAAA", "IIII"]),
          "brgbl": ("@L1TSPStudyNanoBRGBL", "SmartPixels production tier, BR-GBL", ["AAAA"])}
 EXIT_NO_PAYLOAD_SOURCE = 3
-NO_BRGBL_PAYLOAD_SOURCE = ("the BR-GBL payload sets (22 folders, about 400 MB) are outside the CRAB sandbox: give "
-                           "--payloadTarball and --payloadSha256, or the task cannot be submitted")
+NO_BRGBL_PAYLOAD_SOURCE = ("the BR-GBL payload sets are outside the CRAB sandbox: give --payloadTarball and "
+                           "--payloadSha256, or the task cannot be submitted")
 PAYLOAD_DATA = "L1Trigger/Phase3SmartPixels/data"
 # the wrapper's exits before cmsRun
 EXIT_FETCH, EXIT_SHA256, EXIT_MISSING = 82, 80, 81
@@ -87,6 +97,77 @@ def installedPayloadSets(base, arch):
     return sorted(n for n in os.listdir(d) if n.startswith("brgbl_v1_")) if os.path.isdir(d) else []
 
 
+def brgblSettings(a):
+    """The brgbl={...} settings the BR-GBL set options give (empty: the nano's default sets)."""
+    return {k: v for k, v in (("quantScenarios", a.brgblQuantScenarios), ("angleScenarios", a.brgblAngleScenarios),
+                              ("payloadTraining", a.brgblPayloadTraining)) if v is not None}
+
+
+def brgblCustomise(a):
+    """The customise command of the BR-GBL set options ('' without them)."""
+    return f"; smartPixelsNanoParams(process, brgbl={brgblSettings(a)!r})" if brgblSettings(a) else ""
+
+
+def brgblTag(a):
+    """A name tag of the BR-GBL set options ('' without them), so that tasks of other sets get other names."""
+    parts = ([a.brgblPayloadTraining] if a.brgblPayloadTraining else []) + (a.brgblQuantScenarios or []) + \
+        (a.brgblAngleScenarios or [])
+    tag = "_".join(parts)
+    return "" if not parts else "_" + (tag if len(tag) <= 40 else hashlib.sha256(tag.encode()).hexdigest()[:8])
+
+
+def brgblSets(a):
+    """The quantization scenarios, angle scenarios and training of the sets: the options, else the nano's defaults
+    (@L1TSPStudyNanoBRGBL sets no BR-GBL setting of its own)."""
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
+        BRGBL_ANGLE_SCENARIOS, BRGBL_PAYLOAD_TRAINING, BRGBL_QUANT_SCENARIOS)
+    return (a.brgblQuantScenarios or BRGBL_QUANT_SCENARIOS, a.brgblAngleScenarios or BRGBL_ANGLE_SCENARIOS,
+            a.brgblPayloadTraining or BRGBL_PAYLOAD_TRAINING)
+
+
+def checkBRGBLOptions(a, masks, brgbl):
+    """Refuses BR-GBL set options without the brgbl tier and, with it, a mask without a surface, sets the nano
+    would refuse, and another mask than AAAA with a training of AAAA sets only."""
+    if not brgbl:
+        if brgblSettings(a):
+            raise SystemExit("--brgblQuantScenarios, --brgblAngleScenarios and --brgblPayloadTraining are for the "
+                             "brgbl tier")
+        return
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import (
+        BRGBL_BARE_TRAININGS, BRGBL_DETECTORS, checkBRGBLScenarios)
+    bad = [m for m in masks if m not in BRGBL_DETECTORS]
+    if bad:
+        raise SystemExit(f"the brgbl tier: a mask is four letters A or I with a surface on, not {bad[0]!r}")
+    if a.brgblPayloadTraining is not None and not re.fullmatch(r"[A-Za-z0-9_]+", a.brgblPayloadTraining):
+        raise SystemExit(f"--brgblPayloadTraining: letters, digits and _, not {a.brgblPayloadTraining!r}")
+    quants, angles, training = brgblSets(a)
+    try:
+        checkBRGBLScenarios(quants, angles)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if "both-angles" not in angles:
+        raise SystemExit("--brgblAngleScenarios: the downstream chains read the both-angles sets; keep 'both-angles'")
+    if training in BRGBL_BARE_TRAININGS and any(m != "AAAA" for m in masks):
+        raise SystemExit(f"the training {training!r} has AAAA sets only: give --brgblPayloadTraining for "
+                         f"{[m for m in masks if m != 'AAAA']}")
+
+
+def brgblManifests(a, mask):
+    """The payload manifests of a mask's BR-GBL sets."""
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import brgblPayloadManifest, brgblQuantAngles
+    quants, angles, training = brgblSets(a)
+    return [brgblPayloadManifest(q, an, training, mask) for q, an in brgblQuantAngles(quants, angles)]
+
+
+def addBRGBLOptions(ap):
+    ap.add_argument("--brgblQuantScenarios", nargs="+", default=None,
+                    help="the brgbl tier: the quantization scenarios of the BR-GBL sets; default: the nano's")
+    ap.add_argument("--brgblAngleScenarios", nargs="+", default=None,
+                    help="the brgbl tier: the angle scenarios (with both-angles); default: the nano's")
+    ap.add_argument("--brgblPayloadTraining", default=None,
+                    help="the brgbl tier: the payload training; default: the nano's (BRGBL_PAYLOAD_TRAINING)")
+
+
 def brgblJobScript(url, sha256, manifests):
     """The job's wrapper: fetch the payload tarball, check its sha256, unpack it into the job area's external data
     folder (on CMSSW_SEARCH_PATH), check every set's manifest, then cmsRun."""
@@ -114,7 +195,7 @@ def task(a, mask):
     tag = f"SP{mask}"
     stem = f"{a.tier}tier"
     pset = os.path.join(wd, f"{stem}_{tag}_cfg.py")
-    custom = POSTURE + "; " + GEN[a.campaign] + ("; " + HEADS if a.heads else "")
+    custom = POSTURE + "; " + GEN[a.campaign] + ("; " + HEADS if a.heads else "") + brgblCustomise(a)
     camp = CAMPAIGNS[a.campaign]
     composition = f"NANO:{TIERS[a.tier][0]}+@SPActiveLayers{mask}"
     cmd = ["cmsDriver.py", f"{stem}_{tag}_cfg", "-s", composition,
@@ -134,16 +215,15 @@ def task(a, mask):
 
     script = None
     if a.payloadTarball:
-        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import brgblPayloadManifest, brgblQuantAngles
         script = os.path.join(wd, "brgbl_job.sh")
         with open(script, "w") as fh:
-            fh.write(brgblJobScript(a.payloadTarball, a.payloadSha256,
-                                    [brgblPayloadManifest(q, an) for q, an in brgblQuantAngles()]))
+            fh.write(brgblJobScript(a.payloadTarball, a.payloadSha256, brgblManifests(a, mask)))
         os.chmod(script, 0o755)
 
     primary = primary_name(a.inputDataset)
     payloadTag = f"_p{a.payloadSha256[:12]}" if a.payloadTarball else ""
-    request = sanitize(f"{a.requestName or stem}_{a.outLFNDirBase.rstrip('/').split('/')[-1]}_{tag}{payloadTag}_"
+    request = sanitize(f"{a.requestName or stem}_{a.outLFNDirBase.rstrip('/').split('/')[-1]}_{tag}{brgblTag(a)}"
+                       f"{payloadTag}_"
                        f"{primary}")[:100]
     wanted = {"d121": "a post-cms-sw/cmssw#51503 PU200 D121 RelVal (GEN-SIM-DIGI-RAW)",
               "spring24": "a Phase2Spring24 sample (GEN-SIM-DIGI-RAW-MINIAOD)"}[a.campaign]
@@ -152,6 +232,7 @@ def task(a, mask):
               "#       after a DAS query with the physicist's go.", ""]) + [
         f"# Auto-generated by makeCrabTaggerTier.py -- {TIERS[a.tier][1]}, one mask per task, campaign {a.campaign}",
         f"#   composition: {composition}{'  + track heads' if a.heads else ''}"] + (
+        [f"#   BR-GBL sets: {brgblSettings(a) or 'the default'}"] if a.tier == "brgbl" else []) + (
         [f"raise RuntimeError({'makeCrabTaggerTier: ' + NO_BRGBL_PAYLOAD_SOURCE!r})"]
         if a.tier == "brgbl" and not script else []) + [
         "from CRABClient.UserUtilities import config",
@@ -195,10 +276,11 @@ def main(argv=None):
                     help="d121 (CMSSW_20 RelVals) or spring24 (the old Phase2Spring24 samples, CMSSW_17 area); "
                          "default: inferred from --inputDataset (campaign_of)")
     ap.add_argument("--tier", default="tagger", choices=sorted(TIERS),
-                    help="tagger: the refit-v3 tagger tier; brgbl: the production tier (BR-GBL, AAAA)")
+                    help="tagger: the refit-v3 tagger tier; brgbl: the production tier (BR-GBL)")
     ap.add_argument("--masks", nargs="+", default=None,
                     help="one task per mask; default: the tier's masks (tagger: AAAA AAAI IAAA and IIII, the "
-                         "passthrough control with OT heads only; brgbl: AAAA)")
+                         "passthrough control with OT heads only; brgbl: AAAA, any but IIII)")
+    addBRGBLOptions(ap)
     ap.add_argument("--heads", default=None, help="the heads' model directory (SPEC.md layout); default: no heads")
     ap.add_argument("--inputDataset", default="", help="DBS dataset; default empty (TODO marker)")
     ap.add_argument("--outLFNDirBase", default=None, help="default: /store/user/lpcsmartpixelscms/<tier>tier/v1")
@@ -215,10 +297,13 @@ def main(argv=None):
     ap.add_argument("--payloadSha256", default=None, help="--tier brgbl: the tarball's sha256")
     a = ap.parse_args(argv)
     a.outLFNDirBase = a.outLFNDirBase or f"/store/user/lpcsmartpixelscms/{a.tier}tier/v1"
-    a.workDir = a.workDir or f"crab_{a.tier}tier"
+    a.workDir = a.workDir or f"crab_{a.tier}tier{brgblTag(a)}"
     a.masks = a.masks or TIERS[a.tier][2]
-    if a.tier == "brgbl" and (a.masks != ["AAAA"] or a.heads):
-        raise SystemExit("makeCrabTaggerTier: --tier brgbl has the AAAA BR-GBL sets only and no track heads")
+    if a.tier == "brgbl" and a.heads:
+        raise SystemExit("makeCrabTaggerTier: --tier brgbl has no track heads")
+    if len(set(a.masks)) != len(a.masks):
+        raise SystemExit(f"makeCrabTaggerTier: --masks without repeats, not {a.masks}")
+    checkBRGBLOptions(a, a.masks, a.tier == "brgbl")
     if (a.payloadTarball or a.payloadSha256) and a.tier != "brgbl":
         raise SystemExit("makeCrabTaggerTier: --payloadTarball and --payloadSha256 are for --tier brgbl")
     if bool(a.payloadTarball) != bool(a.payloadSha256):
