@@ -187,23 +187,31 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   `L1TSmartPixelsTrackTrunc4744Stub`). A copy's links point into its own tables.
   `L1TSmartPixelsTrack<suffix>` is the chain's both-angles set (the same entries as its BR-GBL track table, one per
   `L1TTrack`); the candidates' `l1TrackIdx` index it. The GT menu decisions (`L1`) come from the first chain only.
-- **No extended chain.** BR-GBL fits the prompt OT tracks only, so the tier has no extended object: no
-  `L1TExtTrack` (with its GTT columns and stub links), `L1ExtPuppiCand`, SC4NG and extended SC4 jets, extended track
-  jets and HT, `L1DispVertex` or `L1TSmartPixelsExtTrack`. Only the GT emulator still reads its displaced track jets
-  and HT, which its objects and decisions need: they are made in the job, not written, per chain, from the OT
-  extended tracks with the chain's BR-GBL vertex. `brgbl={'extendedChain': True}` brings the
-  extended tables back, on the OT extended tracks, each chain's extended objects with that chain's vertex.
+- **No extended chain.** BR-GBL fits the prompt OT tracks only (unless `extendedSets`, below), so the tier has no
+  extended object: no `L1TExtTrack` (with its GTT columns and stub links), `L1ExtPuppiCand`, SC4NG and extended SC4
+  jets, extended track jets and HT, `L1DispVertex` or `L1TSmartPixelsExtTrack`. Only the GT emulator still reads its
+  displaced track jets and HT, which its objects and decisions need: they are made in the job, not written, per chain,
+  from the OT extended tracks with the chain's BR-GBL vertex. `brgbl={'extendedChain': True}` brings the extended
+  tables back, on the OT extended tracks, each chain's extended objects with that chain's vertex.
 - **Settings**, `smartPixelsNanoParams(process, brgbl={...})` (`BRGBL_SETTINGS`; a later call's settings are merged
   into the earlier ones, key by key: a later `payloadManifests` replaces the earlier one): `quantScenarios`,
   `angleScenarios` (must keep `both-angles`), `payloadManifests`, `payloadTraining`, `hardwareLimits`, `mvas`,
   `mvaAbsent`, `extendedChain`, `chainScenarios` (the quantization scenarios with a downstream chain; default: every
-  configured one, the others are stored sets only). One chain with the stock names:
+  configured one, the others are stored sets only), `extendedSets` (see below). One chain with the stock names:
   `brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']}`.
 - **Cap scenarios** `onetruncfloat`, `twotruncfloat`: truncfloat with an on-sensor cap of 1 or 2 clusters per 2.4 mm
   sub-area instead of 3 (the same ranking, so nested), both-angles only, with their chains; `chainScenarios` without
   them keeps their sets and drops their chains. Their payloads are their own (`…_<training>_onetruncfloat`,
   `…_twotruncfloat`; the Elements training only): with another `payloadTraining`, leave them out of `quantScenarios`
   or give them in `payloadManifests`, or the job is refused.
+- **Extended sets** (`extendedSets`, a list of quantization scenarios; none by default, not in the production recipe):
+  a both-angles BR-GBL set on the OT extended tracks per scenario, with its payload of the training
+  `<payloadTraining>ext` (`'<det>:<quant>:extended'` in `payloadManifests`). It writes
+  `L1TSmartPixelsBRGBLExtTrack<Q>`, `L1TSmartPixelsBRGBLExtSurface<Q>` and `L1TSmartPixelsBRGBLExtTrack<Q>Cluster`,
+  whose `l1TrackIdx` indexes `L1TExtTrack`; that table, its truth and its stub links are then written too, without
+  the GTT columns `L1TTrack` has (they read the extended chain's GTT input). No downstream chain reads an extended set,
+  and the extended chain's tables stay out (the real board runs one track collection; two are a study configuration).
+  A later call that drops an extended set gives `payloadManifests` and `mvaAbsent` again without its key.
 - **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training)`; `payloadTraining` (default
   `BRGBL_PAYLOAD_TRAINING`) switches every set to another training. A job whose sets name a payload set that is not
   installed is refused when its process description is made (cmsRun), with the list of the missing sets.

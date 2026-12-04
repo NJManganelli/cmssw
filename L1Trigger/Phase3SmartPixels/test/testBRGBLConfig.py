@@ -17,7 +17,11 @@ cmsDriver (--no_exec); without the default payload sets installed, every check r
  (d) a payload given through payloadManifests reaches both producers and the table; the cap scenarios stored
      without their chains (chainScenarios);
  (e) refusals: refit v3 and BR-GBL in one job, an unknown quantization or angle scenario, no both-angles set, an
-     unknown setting, a payload set that is not installed, a prompt OT fit with another parameter count.
+     unknown setting, a payload set that is not installed, a prompt OT fit with another parameter count;
+ (f) extended sets (extendedSets): the set on the OT extended tracks with its payload, its tables and the extended
+     tracks' own (and nothing downstream of them) added to the default's, the metadata; the payload name, mvaAbsent, a
+     cap scenario's emulator cap; on then off, with the extended chain on then off; refusals (not a list, an unknown
+     scenario, an extended OT fit with another parameter count, extended tracks not rebuilt).
   python3 $CMSSW_BASE/src/L1Trigger/Phase3SmartPixels/test/testBRGBLConfig.py
 """
 import json
@@ -97,23 +101,28 @@ def summarize(path, validate):
         "emulatorCaps": {c.name.value(): c.capPerSubarea.value() for c in getattr(
             getattr(p, "spixSmartPixelsOutputs", None), "truncfloatCaps", [])},
         "missing": list(p.smartPixelsBRGBL.missing),
+        "brgblTables": {lab: {n: getattr(m, n).value() for n in m.parameterNames_() if isinstance(getattr(m, n), cms.string)}
+                        for lab, m in p.producers_().items() if lab.startswith("l1tSmartPixelsBRGBL")
+                        and lab.endswith("Table") and lab in scheduled},
+        "metaSets": p.nanoMetadata.strings.smartPixelsBRGBLSets.value(),
         "otColumns": {m.name.value(): {n: getattr(m.variables, n).type.value() for n in m.variables.parameterNames_()}
                       for lab, m in p.producers_().items() if lab in ("l1tTracksTable", "l1tExtTracksTable")
                       and lab in scheduled},
         "brgblTrackColumns": sorted({getattr(m.variables, n).type.value() for lab, m in p.producers_().items()
-                                     if lab.startswith("l1tSmartPixelsBRGBLTrack") and lab.endswith("Table")
+                                     if lab.startswith(("l1tSmartPixelsBRGBLTrack", "l1tSmartPixelsBRGBLExtTrack"))
+                                     and lab.endswith("Table")
                                      for n in OT_DOUBLES}),
         "meta": p.nanoMetadata.strings.smartPixelsTrack.value()}))
 
 
-def driver(name, flavours, custom="", expect_fail=None):
+def driver(name, flavours, custom="", expect_fail=None, posture=POSTURE):
     camp = CAMPAIGNS["d121"]
     path = os.path.join(TMP, name + "_cfg.py")
     cmd = ["cmsDriver.py", name, "-s", "NANO:" + "+".join(flavours), "--conditions", "auto:phase2_realistic_T35",
            "--geometry", camp["geometry"], "--era", camp["era"], "--procModifiers", ",".join(camp["modifiers"]),
            "--datatier", "NANOAODSIM", "--eventcontent", "NANOAODSIM", "--filein", "file:placeholder.root",
            "--fileout", "file:" + os.path.join(TMP, name + ".root"), "--python_filename", path, "-n", "1", "--mc",
-           "--no_exec", "--customise_commands", POSTURE + "; " + GEN["d121"] + (("; " + custom) if custom else "")]
+           "--no_exec", "--customise_commands", posture + "; " + GEN["d121"] + (("; " + custom) if custom else "")]
     r = subprocess.run(cmd, capture_output=True, text=True)
     out = r.stdout + r.stderr
     if r.returncode == 0:
@@ -201,6 +210,10 @@ if default:
     check("L1TSmartPixelsTrackTrunc4744Stub" in default["names"], "a copied link table keeps <track table>Stub")
     check(not default["dangling"], f"every SmartPixels InputTag names a module of the job {default['dangling']}")
     check(default["emulatorCaps"] == {"onetruncfloat": 1, "twotruncfloat": 2}, "the emulator's caps 1 and 2 by default")
+    check(not any(lab.startswith("l1tSmartPixelsBRGBLExt") for lab in default["producers"]), "no extended set by default")
+    check(default["metaSets"] == ",".join(default["sets"]), "the metadata names the default sets")
+    check(default["meta"].endswith("; no extended object; the GT's displaced track jets and HT come from the OT extended "
+                                   "tracks with the chain's BR-GBL vertex"), "the metadata: no extended object")
 one = driver("one", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc4744'], "
              "'angleScenarios': ['both-angles']})")
 if one:
@@ -298,8 +311,89 @@ if capsgiven:
     check(len(capsgiven["sets"]) == 22 and all(
         CAPGIVEN in capsgiven["brgbl"][f"l1tSmartPixelsBRGBLTrackProducerAAAA{SUFFIX[q]}"]["inputs"] for q in CAPQ),
           "the cap scenarios' payloads given through payloadManifests reach their producers")
+EXTGIVEN = brgblPayloadManifest("trunc4744")
+EXTSET = NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': ['trunc4744'], " \
+    f"'payloadManifests': {{'AAAA:trunc4744:extended': '{EXTGIVEN}'}}}})"
+EXTLABELS = ("l1tSmartPixelsBRGBLExtTrackProducerAAAATrunc4744", "l1tSmartPixelsBRGBLExtTrackMVAProducerAAAATrunc4744",
+             "l1tSmartPixelsBRGBLExtAAAATrunc4744Table")
+ext = driver("extsets", BASE, EXTSET)
+if ext:
+    t = ext["brgbl"].get(EXTLABELS[0])
+    check(t is not None and OTX in t["inputs"] and "spixSmartPixelsOutputs:trunc4744" in t["inputs"]
+          and all(EXTGIVEN in ext["brgbl"].get(lab, {"inputs": []})["inputs"] for lab in EXTLABELS),
+          "extendedSets: the extended set reads the OT extended tracks and its rec hits, its payload on its three modules")
+    check(all(lab in ext["scheduled"] for lab in EXTLABELS + ("l1tSmartPixelsBRGBLExtTrackAAAATrunc4744Table",
+                                                               "l1tExtTracksTruthTable")),
+          "extendedSets: its producers and tables, and the extended tracks' truth table, scheduled")
+    sidecar = ext["brgblTables"].get("l1tSmartPixelsBRGBLExtAAAATrunc4744Table", {})
+    check(sidecar.get("otTrackTableName") == "L1TExtTrack"
+          and sidecar.get("surfaceTableName") == "L1TSmartPixelsBRGBLExtSurfaceTrunc4744",
+          "extendedSets: its surface table, and its tracks link into L1TExtTrack")
+    if default:
+        added = set(ext["names"]) - set(default["names"])
+        check(added == {"L1TSmartPixelsBRGBLExtTrackTrunc4744", "L1TSmartPixelsBRGBLExtTrackTrunc4744Cluster",
+                        "L1TExtTrack", "L1TExtTrackStub"} and set(default["names"]) <= set(ext["names"]),
+              f"extendedSets: the default's tables, its own and the extended tracks' (nothing downstream) {sorted(added)}")
+    check(all((t_ == "double") == (n in OT_DOUBLES) for n, t_ in ext["otColumns"].get("L1TExtTrack", {"": ""}).items())
+          and "L1TExtTrack" in ext["otColumns"], "extendedSets: L1TExtTrack's OT columns as doubles")
+    check(ext["brgblTrackColumns"] == ["float"], "extendedSets: its track table keeps those columns as floats")
+    check("AAAA:trunc4744:extended" in ext["metaSets"].split(","), "extendedSets: the metadata names the extended set")
+    check("; of the extended objects only the OT extended tracks and their BR-GBL sets (no chain reads them);"
+          in ext["meta"], "extendedSets: the metadata says which extended objects are written")
+    check(not ext["dangling"] and len(ext["written"]) == len(set(ext["written"])),
+          "extendedSets: no dangling SmartPixels InputTag, no table written twice")
+extoff = driver("extoffagain", BASE, EXTSET + "; smartPixelsNanoParams(process, brgbl={'extendedSets': [], "
+                "'payloadManifests': {}})")
+if extoff and default:
+    check(extoff["names"] == default["names"] and extoff["tables"] == default["tables"]
+          and extoff["sets"] == default["sets"]
+          and not any(lab.startswith("l1tSmartPixelsBRGBLExt") for lab in extoff["producers"])
+          and "l1tExtTracksTruthTable" not in extoff["scheduled"],
+          "extendedSets on, then off: the tables and sets of the default, no extended module")
+extchain = driver("extchain", BASE, EXTSET + "; smartPixelsNanoParams(process, brgbl={'extendedChain': True}); "
+                  "smartPixelsNanoParams(process, brgbl={'extendedChain': False})")
+if extchain and ext:
+    check(extchain["names"] == ext["names"] and extchain["tables"] == ext["tables"],
+          "extendedSets with extendedChain on, then off: the tables of extendedSets")
+withchain = driver("extwithchain", BASE, EXTSET + "; smartPixelsNanoParams(process, brgbl={'extendedChain': True})")
+if withchain and extended:
+    check(set(withchain["names"]) == set(extended["names"]) | {"L1TSmartPixelsBRGBLExtTrackTrunc4744",
+                                                               "L1TSmartPixelsBRGBLExtTrackTrunc4744Cluster"},
+          "extendedSets with extendedChain: the extended chain's tables and the extended set's")
+absent = driver("extabsent", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': ['trunc4744'], "
+                f"'payloadManifests': {{'AAAA:trunc4744:extended': '{EXTGIVEN}'}}, "
+                "'mvaAbsent': ['AAAA:trunc4744:extended']})")
+if absent:
+    check("mvaAbsent = cms.bool(True)" in absent["brgbl"][EXTLABELS[1]]["dump"]
+          and "mvaAbsent = cms.bool(False)" in absent["brgbl"]["l1tSmartPixelsBRGBLTrackMVAProducerAAAATrunc4744"]["dump"],
+          "extendedSets: an extended key in mvaAbsent reaches the extended set's MVA producer only")
+extcap = driver("extcap", BASE, NP + f"smartPixelsNanoParams(process, brgbl={{'quantScenarios': {NOCAP!r}, "
+                "'extendedSets': ['onetruncfloat'], "
+                f"'payloadManifests': {{'AAAA:onetruncfloat:extended': '{EXTGIVEN}'}}}})")
+if extcap:
+    check(extcap["emulatorCaps"] == {"onetruncfloat": 1}
+          and "spixSmartPixelsOutputs:onetruncfloat" in extcap["brgbl"]["l1tSmartPixelsBRGBLExtTrackProducerAAAAOnetruncfloat"]["inputs"],
+          "extendedSets: a cap scenario's extended set alone gives the emulator its cap")
+named = driver("extname", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': ['trunc4744'], "
+               "'payloadTraining': 'elements_pre4v4'})")
+if named:
+    check("L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_pre4v4ext_trunc4744/manifest.json"
+          in named["brgbl"]["l1tSmartPixelsBRGBLExtTrackProducerAAAATrunc4744"]["inputs"],
+          "extendedSets: the extended payload's name is <training>ext")
+driver("extstring", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': 'trunc4744'})",
+       expect_fail="the extended sets")
+driver("extunknown", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': ['trunc9999']})",
+       expect_fail="the extended sets")
 driver("hnpar", BASE, "process.l1tTTTracksFromTrackletEmulation.Hnpar = 4; " + NP + "smartPixelsNanoParams(process)",
        expect_fail="5 expected")
+driver("exthnpar", BASE, "process.l1tTTTracksFromExtendedTrackletEmulation.Hnpar = 4; " + EXTSET,
+       expect_fail="the extended OT tracks are fitted with Hnpar=4")
+driver("extnorebuild", BASE, EXTSET, expect_fail="which this job does not rebuild",
+       posture=POSTURE.replace("extendedTracks=True", "extendedTracks=False"))
+rebuilt = driver("extrebuilt", BASE, NP + "smartPixelsNanoParams(process, extendedTracks=False); " + EXTSET)
+if rebuilt:
+    check(EXTLABELS[0] in rebuilt["brgbl"], "extendedSets: accepted when the job rebuilds the extended tracks, whatever "
+          "a later extendedTracks says")
 
 print()
 if _failures:
