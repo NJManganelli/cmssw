@@ -19,6 +19,13 @@ loaded model's `n_features`) and the ROOT `ClassVersion`s in
 Changelog (the parenthesized version is the simulation version the change
 shipped in).
 
+**Status (2026-12-03): v2p6pre3.** The production tier `@L1TSPStudyNanoBRGBL` has BR-GBL as the SmartPixels track: by
+default 22 BR-GBL sets (notruncfloat, truncfloat, trunc4744, trunc4444 x five angle scenarios, and the cap scenarios
+onetruncfloat, twotruncfloat with both-angles) on the Elements-trained payloads, and six downstream chains, one per
+quantization scenario; no extended object is written, the GT's displaced inputs are made per chain in the job. The
+refit v3 is a study mode. nanoMetadata `smartPixelsVersion` = "v2p6pre3". Class versions: the refit classes as at
+v2p6pre2; BRGBLSurfaceInfo 3, BRGBLTrackInfo 4, BRGBLSidecar 3, BRGBLTrackMVA 3.
+
 **Status (2026-11-29): v2p6pre2.** The state of 2026-11-27 is the pre-release v2p6pre2, not v2p6 (the physicist,
 2026-11-29, correcting the earlier record). v2p6 is minted once the downstream networks (track, PF-candidate and jet
 inputs) are trained and frozen; the next schema change after that becomes v2.7. Its nanos carry nanoMetadata
