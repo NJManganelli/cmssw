@@ -3,8 +3,9 @@
 
   python3 makeStreamlinedNano.py --scenarios AAAA AAAI --tiers study tagger --filein file:<input> --events 10 --outdir <dir> -o streamlined_cfg.py
 
---tiers brgbl (the production tier, BR-GBL as the SmartPixels track) is one scenario, AAAA, alone: the job is the
-production recipe's single configuration, nothing merged (no --workdir).
+--tiers brgbl (the production tier, BR-GBL as the SmartPixels track) is one scenario alone (default AAAA, any but IIII),
+with the BR-GBL set options of makeCrabTaggerTier.py: the job is the production recipe's single configuration, nothing
+merged (no --workdir).
 """
 import argparse
 import json
@@ -15,7 +16,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from makeSpixConfig import CAMPAIGNS  # noqa: E402
-from makeCrabTaggerTier import POSTURE, GEN, HEADS, model_files  # noqa: E402
+from makeCrabTaggerTier import (  # noqa: E402
+    GEN, HEADS, POSTURE, addBRGBLOptions, brgblCustomise, brgblSettings, checkBRGBLOptions, model_files)
 
 TIER_FLAVOURS = {"study": "@L1TSPStudyNanoV3", "tagger": "@L1TSPTaggerNanoV3", "brgbl": "@L1TSPStudyNanoBRGBL"}
 OUTPUT = "NANOAODSIMoutput"
@@ -35,6 +37,8 @@ def make_config(a, scen, tier, path):
         custom += f"; smartPixelsNanoParams(process, v3={{'payloadManifest': '{a.refit_v3_payload}'}})"
     if a.phys and camp["miniaod"]:
         custom += "; smartPixelsNanoParams(process, inputHasMiniAOD=True)"
+    if tier == "brgbl":
+        custom += brgblCustomise(a)
     cmd = ["cmsDriver.py", os.path.splitext(os.path.basename(path))[0], "-s", "NANO:" + "+".join(flavours),
            "--conditions", "auto:phase2_realistic_T35", "--geometry", camp["geometry"], "--era", camp["era"]] + \
         (["--procModifiers", ",".join(camp["modifiers"])] if camp["modifiers"] else []) + \
@@ -275,6 +279,7 @@ def main(argv=None):
                          "producer's (smartPixelsNanoParams v3)")
     ap.add_argument("--heads", default=None, help="the track heads' model directory (SPEC.md layout): every tier carries "
                     "the heads; default: no heads")
+    addBRGBLOptions(ap)
     ap.add_argument("-o", "--output", help="the merged configuration")
     ap.add_argument("--dump-one", nargs=3, metavar=("CFG", "DUMP", "JSON"), help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -284,16 +289,19 @@ def main(argv=None):
         ap.error("-o/--output is required")
     if "brgbl" in a.tiers:
         a.scenarios = a.scenarios or ["AAAA"]
-        if a.tiers != ["brgbl"] or a.scenarios != ["AAAA"] or a.phys or a.heads or a.refit_v3_payload:
-            raise SystemExit("--tiers brgbl: the BR-GBL production tier alone, scenario AAAA, without --phys, --heads "
+        if a.tiers != ["brgbl"] or len(a.scenarios) != 1 or a.phys or a.heads or a.refit_v3_payload:
+            raise SystemExit("--tiers brgbl: the BR-GBL production tier alone, one scenario, without --phys, --heads "
                              "or --refit-v3-payload (the job is the production recipe's configuration)")
-        make_config(a, "AAAA", "brgbl", a.output)
+    checkBRGBLOptions(a, a.scenarios or [], "brgbl" in a.tiers)
+    if "brgbl" in a.tiers:
+        scen = a.scenarios[0]
+        make_config(a, scen, "brgbl", a.output)
         with open(a.output) as fh:
             text = fh.read()
         with open(a.output, "w") as fh:
-            fh.write(f"# makeStreamlinedNano.py: scenario AAAA, tier brgbl (the production recipe), campaign "
-                     f"{a.campaign}\n" + text)
-        sys.stderr.write(f"wrote {a.output}: the production tier, AAAA\n")
+            fh.write(f"# makeStreamlinedNano.py: scenario {scen}, tier brgbl (the production recipe), campaign "
+                     f"{a.campaign}, BR-GBL sets {brgblSettings(a) or 'the default'}\n" + text)
+        sys.stderr.write(f"wrote {a.output}: the production tier, {scen}\n")
         return 0
     a.scenarios = a.scenarios or ["AAAA", "AAAI", "IAAA", "AAII", "IAAI", "IIAA", "IIII"]
     if len(set(a.scenarios)) != len(a.scenarios) or any(not re.fullmatch("[AI]{4}", s) for s in a.scenarios):
