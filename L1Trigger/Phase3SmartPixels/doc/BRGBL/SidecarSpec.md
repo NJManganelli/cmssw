@@ -1,6 +1,6 @@
 # BR-GBL sidecar and MVA records
 
-`interface/SmartPixelsBRGBLSidecar.h`; dictionaries in `src/classes_def.xml` (`BRGBLTrackInfo` ClassVersion 4, the
+`interface/SmartPixelsBRGBLSidecar.h`; dictionaries in `src/classes_def.xml` (`BRGBLTrackInfo` ClassVersion 5, the
 others 3).
 
 `smartpixels::BRGBLSidecar` holds `trackInfo` (one `BRGBLTrackInfo` per BR-GBL track, in the track collection's order)
@@ -26,8 +26,8 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 | `stepCorrection[5]` | projection minus OT track |
 | `variance[5]` | the five variances of the stored fit the kept combination used; without a fitted cluster the prior's at the track's |eta| and pT, in the same stored format; the helix covariance is their diagonal, except for a passed-through track (bit 10), whose TTTrack keeps the OT covariance |
 | `radii[6]` | the fitted helix's crossing radii of the crossed surfaces, inward first |
-| `rereferenceKept` | bits IL1 ... ID4: a used cluster the fitted helix does not reach (exact arc length only); its angle residuals stay those against the reference helix |
-| `rangeClipped` | bits 0-3: the fitted \|d0\|, \|z0\|, \|1/R\|, \|tan lambda\| at the output range (status bit 7, kept as it was, is \|fit before the clamp\| above the range: the two differ only at exact equality) |
+| `rereferenceKept` | bits IL1 ... ID4: a used cluster the fitted helix does not reach (exact arc length only): in the global angle form its phi-direction residual stays the one against the reference helix (the polar residual is re-referenced to the fit as for every cluster); in the sensor frame both slopes stay |
+| `rangeClipped` | bits 0-3: the fitted \|d0\|, \|z0\|, \|1/R\|, \|tan lambda\| at the output range (status bit 7 is \|fit before the clamp\| above the range: the two differ only at exact equality, and for a NaN fit, which sets bit 7 but no rangeClipped bit) |
 
 A stored entry is invalid when its P is not positive definite or a variance is not positive. The payload is refused
 when the address table sends any address to an invalid entry, a missing one or another key's. With an invalid step-1
@@ -44,7 +44,7 @@ OT parameters without a combination (bit 5).
 | `windowCount` | clusters in the window (before the read width and the reach rule) |
 | `clusterIndex` | the attached cluster's index in the cluster table, -1 none |
 | `scoreTop`, `scoreSecond` | top and second scores; a disc member chosen by the pair ranker carries 1 |
-| `u`, `v`, `r`, `z` | the attached cluster against the OT helix: r dphi and the z difference at its radius (not moved); its r and z |
+| `u`, `v`, `r`, `z` | the attached cluster against the OT helix: r dphi and the z difference at its radius (not moved; with the step-1 d0 as the final fit's reference, a cluster of the kept combination carries the z difference moved to it); its r and z |
 | `dCotTheta`, `dPhi` | the attached cluster's direction against the fitted track |
 | `postU`, `postV` | linearized post-fit residuals |
 | `cxxU`, `cxxV` | the Cov(x, x) diagonal: the entry's for a fitted cluster, the measurement variance for one outside the fit |

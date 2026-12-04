@@ -147,8 +147,9 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   trk->addColumn<uint8_t>("skipsByChoice", skips, "surfaces left empty by the price rule");
   trk->addColumn<uint8_t>("rereferenceKept",
                           rereferenceKept,
-                          "bits IL1-IL4, ID1-ID4: a used cluster the fitted helix does not reach, its angle residuals "
-                          "kept against the reference helix (exact arc length only)");
+                          "bits IL1-IL4, ID1-ID4: a used cluster the fitted helix does not reach (exact arc length "
+                          "only): its phi-direction residual, or in the sensor frame its slopes, kept against the "
+                          "reference helix");
   trk->addColumn<uint8_t>("rangeClipped",
                           rangeClipped,
                           "bits 0-3: the fitted |d0|, |z0|, |1/R|, |tan lambda| at the output range (the word's "
@@ -261,7 +262,10 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   surf->addColumn<float>("scoreTop", sTop, "top score (a pair-chosen disc member: 1; -999 none)");
   surf->addColumn<float>("scoreSecond", sSecond, "second score (-999 none)");
   surf->addColumn<float>("u", su, "attached cluster: r dphi against the OT helix [cm]");
-  surf->addColumn<float>("v", sv, "attached cluster: z difference at its radius against the OT helix [cm]");
+  surf->addColumn<float>("v",
+                         sv,
+                         "attached cluster: z difference at its radius against the OT helix; a fitted cluster of a "
+                         "payload with the step-1 d0 as reference: moved to that d0 [cm]");
   surf->addColumn<float>("r", sr, "attached cluster radius [cm]");
   surf->addColumn<float>("z", sz, "attached cluster z [cm]");
   surf->addColumn<float>("dCotTheta", sdct, "attached cluster direction cot(theta) minus the fit's tanL");
