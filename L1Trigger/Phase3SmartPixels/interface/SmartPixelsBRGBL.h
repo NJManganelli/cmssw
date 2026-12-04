@@ -115,12 +115,17 @@ namespace smartpixels::brgbl {
   // frame (each kept local slope minus the track's predicted slope in the module frame).
   enum class AngleForm { kGlobal, kLocal };
 
+  // The z differences of the final fit: against the OT helix, or moved to the step-1 d0, whose second-order arc-length
+  // term tan(lambda) (d0_OT^2 - d0_step1^2) / 2r the d0-linear tables do not model.
+  enum class FinalFitReference { kOT, kStep1D0 };
+
   class Payload {
   public:
     explicit Payload(const std::string& manifest);
 
     AngleForm angleForm = AngleForm::kGlobal;
     ArcLength arcLength = ArcLength::kD0Free;
+    FinalFitReference finalFitReference = FinalFitReference::kOT;
     // The sensor frame: the slopes kept (CMS cot alpha, the bending slope; CMS cot beta, the non-bending one).
     bool keepAlpha = true, keepBeta = true;
     Constants constants;
@@ -264,6 +269,9 @@ namespace smartpixels::brgbl {
     std::array<int, kNSurf> option{};
     std::array<bool, kNSurf> moved{};
     bool moveSaturated = false;
+    // with the step-1 d0 as the reference: tan(lambda) (d0_OT^2 - d0_step1^2) / 2, each candidate's z difference less
+    // this over its radius
+    double arcTerm = 0;
   };
 
   struct TrackResult {
@@ -282,6 +290,9 @@ namespace smartpixels::brgbl {
                          double& dchi2,
                          Vec5& dd);
 
+  // Bits 0-3: the fitted d0, z0, 1/R, tan lambda at their output range (a NaN one is not flagged).
+  uint8_t rangeClipped(const Params& fit, const std::array<double, kNPar>& range);
+
   // The OT helix reaches a cluster at (r, z) on the surface: the differences of the fit are defined there. With the
   // exact arc length the radius must exceed |d0| by the fit derivatives' d0 step, so that they are defined too.
   bool reaches(int surface, double r, double z, const Params& ot, ArcLength arc, double d0Step);
@@ -297,7 +308,7 @@ namespace smartpixels::brgbl {
     Projection project(const OTTrack& t, const OuterStage& outer) const;
     Windows innerWindows(const OTTrack& t, const Projection& p, const ClusterStore& store) const;
     Rankings rankInner(const OTTrack& t, const Projection& p, const Windows& w) const;
-    FinalFit finalFit(const OTTrack& t, const OuterStage& outer, const Rankings& inner) const;
+    FinalFit finalFit(const OTTrack& t, const OuterStage& outer, const Projection& p, const Rankings& inner) const;
     TrackResult result(const OTTrack& t,
                        const Windows& w1,
                        const OuterStage& outer,
