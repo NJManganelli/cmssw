@@ -627,13 +627,13 @@ def _maskOf(variant):
 
 def _brgblChains(st):
     """[(quantization scenario, suffix)] of the downstream chains: one per quantization scenario of chainScenarios
-    (default: every configured one), from its both-angles set; the first in BRGBL_QUANT_CHOICES order keeps the
+    (default: every configured one), from its both-angles set; the first in BRGBL_QUANT_SCENARIOS order keeps the
     unsuffixed labels and table names."""
-    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import BRGBL_QUANT_CHOICES, BRGBL_QUANT_SCENARIOS
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import BRGBL_QUANT_SCENARIOS
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import quantScenarioSuffix
     params = _brgblParams(st)
     chained = params.get("chainScenarios", params.get("quantScenarios", BRGBL_QUANT_SCENARIOS))
-    quants = [q for q in BRGBL_QUANT_CHOICES if q in chained]
+    quants = [q for q in BRGBL_QUANT_SCENARIOS if q in chained]
     return [(q, "" if i == 0 else quantScenarioSuffix(q)) for i, q in enumerate(quants)]
 
 

@@ -176,12 +176,12 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
 ```
 
 - **Sets.** By default every quantization scenario (notruncfloat, truncfloat, trunc4744, trunc4444) x angle scenario
-  (both-angles, both-angles-local, bending-only, non-bending-only, neither) of the mask's detector scenario: 20 sets,
-  each with `L1TSmartPixelsBRGBLTrack<Q><A>`, `L1TSmartPixelsBRGBLSurface<Q><A>` and
+  (both-angles, both-angles-local, bending-only, non-bending-only, neither) of the mask's detector scenario, and the
+  cap scenarios onetruncfloat and twotruncfloat (both-angles only): 22 sets, each with `L1TSmartPixelsBRGBLTrack<Q><A>`, `L1TSmartPixelsBRGBLSurface<Q><A>` and
   `L1TSmartPixelsBRGBLTrack<Q><A>Cluster` (`doc/BRGBL/README.md` in L1Trigger/Phase3SmartPixels).
 - **Chains.** The L1 emulation downstream of the prompt OT tracks (GTT vertex, track jets and sums, PF/PUPPI, SC4, SC8
-  and SC4NG jets, taus, MET, e/gamma, track muons, the GT objects) runs once per quantization scenario, from that
-  scenario's both-angles set. The first scenario (notruncfloat) keeps the stock module labels and table names; the
+  and SC4NG jets, taus, MET, e/gamma, track muons, the GT objects) runs once per quantization scenario (six chains by
+  default), from that scenario's both-angles set. The first scenario (notruncfloat) keeps the stock module labels and table names; the
   others are copies whose labels and tables carry the scenario's suffix, e.g. `L1PuppiCandTrunc4744`,
   `L1puppiJetSC4Trunc4744`, `L1SC4JetCandsTrunc4744` (a link table named after its track table keeps that form:
   `L1TSmartPixelsTrackTrunc4744Stub`). A copy's links point into its own tables.
@@ -200,10 +200,10 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   configured one, the others are stored sets only). One chain with the stock names:
   `brgbl={'quantScenarios': ['trunc4744'], 'angleScenarios': ['both-angles']}`.
 - **Cap scenarios** `onetruncfloat`, `twotruncfloat`: truncfloat with an on-sensor cap of 1 or 2 clusters per 2.4 mm
-  sub-area instead of 3 (the same ranking, so nested), both-angles only and not in the default list; add them to
-  `quantScenarios`, with or without a chain. Their payloads are their own (`…_<training>_onetruncfloat`,
-  `…_twotruncfloat`; the Elements training only): until `payloadTraining` names a training that has them, give them in
-  `payloadManifests`, or the job is refused.
+  sub-area instead of 3 (the same ranking, so nested), both-angles only, with their chains; `chainScenarios` without
+  them keeps their sets and drops their chains. Their payloads are their own (`…_<training>_onetruncfloat`,
+  `…_twotruncfloat`; the Elements training only): with another `payloadTraining`, leave them out of `quantScenarios`
+  or give them in `payloadManifests`, or the job is refused.
 - **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training)`; `payloadTraining` (default
   `BRGBL_PAYLOAD_TRAINING`) switches every set to another training. A job whose sets name a payload set that is not
   installed is refused when its process description is made (cmsRun), with the list of the missing sets.
