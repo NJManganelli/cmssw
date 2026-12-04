@@ -84,8 +84,12 @@ the `--inputDataset` name:
 - An unrecognised name needs `--campaign d121|spring24`, and a campaign that contradicts the data tier is refused.
 
 `--tier brgbl` writes the production tier's task (`NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA`, AAAA only, under
-`crab_brgbltier`), but its CRAB config refuses to be loaded and the tool exits with 3: the BR-GBL payload sets (about
-400 MB) are not in the CRAB sandbox and no payload source is chosen yet. `test/makeStreamlinedNano.py --tiers brgbl`
+`crab_brgbltier`). Its BR-GBL payload sets (about 400 MB) are not in the CRAB sandbox: `--payloadTarball` (root:// or
+https://) and `--payloadSha256` name a tarball of the 22 payload folders, and the task's wrapper `brgbl_job.sh`
+(`config.JobType.scriptExe`) fetches it (xrdcp or curl; exit 82 when that fails), checks its sha256 (exit 80), unpacks
+it into the job area's external data folder, checks every default set's manifest (exit 81), then runs cmsRun. The area
+the task is submitted from must not hold the payload sets in its external folder, which the sandbox carries. Without a
+source the CRAB config refuses to be loaded and the tool exits with 3. `test/makeStreamlinedNano.py --tiers brgbl`
 writes the same production configuration for a local job.
 
 ```bash

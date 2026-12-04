@@ -4,9 +4,11 @@
   python3 makeCrabTaggerTier.py --inputDataset /PRIMARY/PROCESSED/TIER [--tier tagger|brgbl]
                                 [--masks AAAA AAAI IAAA IIII] [--heads <models directory>] [--campaign d121|spring24]
 
---tier brgbl (the production tier, BR-GBL as the SmartPixels track; AAAA only) writes the pset and the CRAB config, but
-the config refuses to be loaded and the tool exits with 3: the BR-GBL payload sets are not in the CRAB sandbox and no
-payload source is chosen yet.
+--tier brgbl (the production tier, BR-GBL as the SmartPixels track; AAAA only) needs the BR-GBL payload sets, which are
+outside the CRAB sandbox: --payloadTarball (root:// or https://) and --payloadSha256 name a tarball of them, which each
+job fetches, checks and unpacks before cmsRun (the wrapper brgbl_job.sh). Without them the tool writes the pset and the
+CRAB config, the config refuses to be loaded and the tool exits with 3. The area must not hold the payload sets in its
+external folder, which the sandbox carries.
 """
 import argparse
 import os
@@ -32,8 +34,11 @@ PLACEHOLDER = "file:placeholder.root"
 TIERS = {"tagger": ("@L1TSPTaggerNanoV3", "SmartPixels tagger pseudo-nano tier", ["AAAA", "AAAI", "IAAA", "IIII"]),
          "brgbl": ("@L1TSPStudyNanoBRGBL", "SmartPixels production tier, BR-GBL", ["AAAA"])}
 EXIT_NO_PAYLOAD_SOURCE = 3
-NO_BRGBL_PAYLOAD_SOURCE = ("the BR-GBL payload sets (22 folders, about 400 MB) are outside the CRAB sandbox and no "
-                           "payload source is chosen yet: a BR-GBL task cannot be submitted")
+NO_BRGBL_PAYLOAD_SOURCE = ("the BR-GBL payload sets (22 folders, about 400 MB) are outside the CRAB sandbox: give "
+                           "--payloadTarball and --payloadSha256, or the task cannot be submitted")
+PAYLOAD_DATA = "L1Trigger/Phase3SmartPixels/data"
+# the wrapper's exits before cmsRun
+EXIT_FETCH, EXIT_SHA256, EXIT_MISSING = 82, 80, 81
 CAMPAIGN_OF_PROCESSED = {"d121": re.compile(r"_STD_D121_"), "spring24": re.compile(r"^Phase2Spring24")}
 
 
@@ -76,6 +81,32 @@ def model_files(models, mask):
     return [(trackHeadModelFile(models, *k), trackHeadModelFile(".", *k, flat=True)) for k in out]
 
 
+def installedPayloadSets(base, arch):
+    """The BR-GBL payload folders in an area's external data folder, which sendExternalFolder would ship."""
+    d = os.path.join(base, "external", arch, "data", PAYLOAD_DATA)
+    return sorted(n for n in os.listdir(d) if n.startswith("brgbl_v1_")) if os.path.isdir(d) else []
+
+
+def brgblJobScript(url, sha256, manifests):
+    """The job's wrapper: fetch the payload tarball, check its sha256, unpack it into the job area's external data
+    folder (on CMSSW_SEARCH_PATH), check every set's manifest, then cmsRun."""
+    fetch = (f'xrdcp -f --retry 3 "{url}" brgbl_payloads.tgz' if url.startswith("root://")
+             else f'curl -fsSL --retry 3 -o brgbl_payloads.tgz "{url}"')
+    need = " ".join(manifests)
+    return f"""#!/bin/bash
+# BR-GBL payload sets for this job: {url}
+D="$CMSSW_BASE/external/$SCRAM_ARCH/data/{PAYLOAD_DATA}"
+{fetch} || {{ echo "BR-GBL payload tarball: fetch failed" >&2; exit {EXIT_FETCH}; }}
+got=$(sha256sum brgbl_payloads.tgz | cut -d' ' -f1)
+[ "$got" = "{sha256}" ] || {{ echo "BR-GBL payload tarball sha256 mismatch: expected {sha256}, got $got" >&2; exit {EXIT_SHA256}; }}
+mkdir -p "$D" && tar -xzf brgbl_payloads.tgz -C "$D" && rm -f brgbl_payloads.tgz || {{ echo "BR-GBL payload tarball: unpacking failed" >&2; exit {EXIT_MISSING}; }}
+for m in {need}; do
+  [ -f "$CMSSW_BASE/external/$SCRAM_ARCH/data/$m" ] || {{ echo "BR-GBL payload set missing after unpacking: $m" >&2; exit {EXIT_MISSING}; }}
+done
+cmsRun -j FrameworkJobReport.xml -p PSet.py
+"""
+
+
 def task(a, mask):
     """One mask's pset and CRAB config in <workDir>/<mask>/; returns the CRAB config path."""
     wd = os.path.join(a.workDir, mask)
@@ -101,8 +132,19 @@ def task(a, mask):
             shutil.copyfile(src, dst)
             inputs.append(dst)
 
+    script = None
+    if a.payloadTarball:
+        from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import brgblPayloadManifest, brgblQuantAngles
+        script = os.path.join(wd, "brgbl_job.sh")
+        with open(script, "w") as fh:
+            fh.write(brgblJobScript(a.payloadTarball, a.payloadSha256,
+                                    [brgblPayloadManifest(q, an) for q, an in brgblQuantAngles()]))
+        os.chmod(script, 0o755)
+
     primary = primary_name(a.inputDataset)
-    request = sanitize(f"{a.requestName or stem}_{a.outLFNDirBase.rstrip('/').split('/')[-1]}_{tag}_{primary}")[:100]
+    payloadTag = f"_p{a.payloadSha256[:12]}" if a.payloadTarball else ""
+    request = sanitize(f"{a.requestName or stem}_{a.outLFNDirBase.rstrip('/').split('/')[-1]}_{tag}{payloadTag}_"
+                       f"{primary}")[:100]
     wanted = {"d121": "a post-cms-sw/cmssw#51503 PU200 D121 RelVal (GEN-SIM-DIGI-RAW)",
               "spring24": "a Phase2Spring24 sample (GEN-SIM-DIGI-RAW-MINIAOD)"}[a.campaign]
     lines = ([] if a.inputDataset else
@@ -110,7 +152,8 @@ def task(a, mask):
               "#       after a DAS query with the physicist's go.", ""]) + [
         f"# Auto-generated by makeCrabTaggerTier.py -- {TIERS[a.tier][1]}, one mask per task, campaign {a.campaign}",
         f"#   composition: {composition}{'  + track heads' if a.heads else ''}"] + (
-        [f"raise RuntimeError({'makeCrabTaggerTier: ' + NO_BRGBL_PAYLOAD_SOURCE!r})"] if a.tier == "brgbl" else []) + [
+        [f"raise RuntimeError({'makeCrabTaggerTier: ' + NO_BRGBL_PAYLOAD_SOURCE!r})"]
+        if a.tier == "brgbl" and not script else []) + [
         "from CRABClient.UserUtilities import config",
         "config = config()",
         "",
@@ -120,7 +163,8 @@ def task(a, mask):
         "config.General.transferLogs = True",
         "",
         "config.JobType.pluginName = 'Analysis'",
-        f"config.JobType.psetName = {os.path.abspath(pset)!r}",
+        f"config.JobType.psetName = {os.path.abspath(pset)!r}"] + (
+        [f"config.JobType.scriptExe = {os.path.abspath(script)!r}"] if script else []) + [
         f"config.JobType.numCores = {a.numCores}",
         f"config.JobType.maxMemoryMB = {a.maxMemoryMB}",
         "config.JobType.allowUndistributedCMSSW = True",
@@ -167,18 +211,37 @@ def main(argv=None):
     ap.add_argument("--requestName", default=None, help="request name prefix (default <tier>tier)")
     ap.add_argument("--workDir", default=None, help="where the psets, staged models and configs go (default "
                     "crab_<tier>tier)")
+    ap.add_argument("--payloadTarball", default=None, help="--tier brgbl: the payload tarball, root:// or https://")
+    ap.add_argument("--payloadSha256", default=None, help="--tier brgbl: the tarball's sha256")
     a = ap.parse_args(argv)
     a.outLFNDirBase = a.outLFNDirBase or f"/store/user/lpcsmartpixelscms/{a.tier}tier/v1"
     a.workDir = a.workDir or f"crab_{a.tier}tier"
     a.masks = a.masks or TIERS[a.tier][2]
     if a.tier == "brgbl" and (a.masks != ["AAAA"] or a.heads):
         raise SystemExit("makeCrabTaggerTier: --tier brgbl has the AAAA BR-GBL sets only and no track heads")
+    if (a.payloadTarball or a.payloadSha256) and a.tier != "brgbl":
+        raise SystemExit("makeCrabTaggerTier: --payloadTarball and --payloadSha256 are for --tier brgbl")
+    if bool(a.payloadTarball) != bool(a.payloadSha256):
+        raise SystemExit("makeCrabTaggerTier: --payloadTarball and --payloadSha256 go together")
+    if a.payloadTarball:
+        if not re.fullmatch(r"(root|https)://[A-Za-z0-9._~:/?=&%+@-]+", a.payloadTarball):
+            raise SystemExit(f"makeCrabTaggerTier: --payloadTarball must be a root:// or https:// path of plain "
+                             f"characters, not {a.payloadTarball!r}")
+        if not re.fullmatch("[0-9a-f]{64}", a.payloadSha256):
+            raise SystemExit("makeCrabTaggerTier: --payloadSha256 is 64 lower-case hexadecimal digits")
+        if not os.environ.get("CMSSW_BASE") or not os.environ.get("SCRAM_ARCH"):
+            raise SystemExit("makeCrabTaggerTier: --payloadTarball needs the CMSSW environment (cmsenv)")
+        installed = installedPayloadSets(os.environ["CMSSW_BASE"], os.environ["SCRAM_ARCH"])
+        if installed:
+            raise SystemExit(f"makeCrabTaggerTier: this area holds {len(installed)} BR-GBL payload sets in its "
+                             "external folder, which the CRAB sandbox would carry; submit from an area without them "
+                             "(the jobs fetch them from --payloadTarball)")
     a.campaign = campaign_of(a.inputDataset, a.campaign)
     sys.stderr.write(f"campaign {a.campaign}\n")
     for mask in a.masks:
         task(a, mask)
     sys.stderr.write("nothing queried or submitted\n")
-    if a.tier == "brgbl":
+    if a.tier == "brgbl" and not a.payloadTarball:
         sys.stderr.write(f"makeCrabTaggerTier: {NO_BRGBL_PAYLOAD_SOURCE}\n")
         return EXIT_NO_PAYLOAD_SOURCE
     return 0
