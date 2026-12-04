@@ -15,11 +15,12 @@ _TP_TRUTH_TAGS = {"TPTruth1GeV": "charged1GeV",
                   "TPTruthLinked": "linked",
                   "TPTruth1GeVLinked": "charged1GeVOrLinked",
                   "TPTruthAll": "all"}
-SMARTPIXELS_VERSION = "v2p6pre3"
+SMARTPIXELS_VERSION = "v2p6pre4"
 MASKS = [a + b + c + d for a in "AI" for b in "AI" for c in "AI" for d in "AI"]
 PASSTHROUGH_MASK = "IIII"
 
 _OT_TABLES = {"prompt": ("l1tTracksTable", "L1TTrack"), "ext": ("l1tExtTracksTable", "L1TExtTrack")}
+_OT_DOUBLE_COLUMNS = ("rInv", "phi", "tanL", "z0", "d0", "chi2XYRed", "chi2ZRed", "chi2BendRed", "trkMVA1")
 _SP_TABLES = {"prompt": ("l1tPh3SmartPixelsTracksTable", "L1TSmartPixelsTrack"),
               "ext": ("l1tPh3ExtSmartPixelsTracksTable", "L1TSmartPixelsExtTrack")}
 _OT_TRACKS = {"prompt": "l1tTTTracksFromTrackletEmulation", "ext": "l1tTTTracksFromExtendedTrackletEmulation"}
@@ -604,6 +605,7 @@ def _reconcile(process):
     _configureTrackingParticles(process, st, variant, sched)
     _configureOTStubDTC(process, sched)
     _configureOTSeedType(process, sched)
+    _configureOTPrecision(process, sched)
     _configureLinkedTruth(process, sched)
     _configureBRGBLChains(process, st)
     _applyTier(process, st)
@@ -675,6 +677,9 @@ def _configureBRGBL(process, st):
         if not hasattr(process, ttTable):
             setattr(process, ttTable, l1tTracksTable.clone(src=cms.InputTag(trackLabel, "Level1TTTracks"), name=name,
                                                            doc="BR-GBL fit of each prompt OT track (one entry per L1TTrack)"))
+            # the fit's columns stay float, whatever _configureOTPrecision made of the definition cloned here
+            for column in _OT_DOUBLE_COLUMNS:
+                getattr(getattr(process, ttTable).variables, column).type = "float"
         if not hasattr(process, extTable):
             setattr(process, extTable, l1tSmartPixelsBRGBLTable.clone(
                 tracks=cms.InputTag(trackLabel, "Level1TTTracks"),
@@ -1222,6 +1227,15 @@ def _configureOTSeedType(process, sched):
     for label, _ in _OT_TABLES.values():
         if label in sched and not hasattr(getattr(process, label).variables, "seedType"):
             getattr(process, label).variables.seedType = Var("trackSeedType()", "int", doc="tracklet seed type")
+
+
+def _configureOTPrecision(process, sched):
+    """The OT track columns that TTTrack holds as doubles (the covariance and pt are floats there), so that a reader
+    of the nano gets exactly the inputs of the SmartPixels producers."""
+    for label, _ in _OT_TABLES.values():
+        if label in sched:
+            for name in _OT_DOUBLE_COLUMNS:
+                getattr(getattr(process, label).variables, name).type = "double"
 
 
 def _configureTrackingParticles(process, st, variant, sched):

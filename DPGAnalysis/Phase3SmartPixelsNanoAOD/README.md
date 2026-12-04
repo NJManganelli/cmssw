@@ -157,7 +157,7 @@ input's own HLT and L1 bits.
 | flavour | adds | links it creates (when the other end exists) |
 |---|---|---|
 | `@Phase2L1DPG[withGen]` (base) | L1 objects, GT; gen objects | – |
-| `@L1Trk` | `L1TTrack`, `L1TExtTrack` (15 `cov_*`), GTT columns; with gen: track truth | `tpIdx` -> `L1TTP`; `L1DispVertex` track indices |
+| `@L1Trk` | `L1TTrack`, `L1TExtTrack` (15 `cov_*`; `rInv`, `phi`, `tanL`, `z0`, `d0`, `chi2XYRed`, `chi2ZRed`, `chi2BendRed`, `trkMVA1` as doubles, as TTTrack holds them), GTT columns; with gen: track truth | `tpIdx` -> `L1TTP`; `L1DispVertex` track indices |
 | `@L1PF` | `L1PFCand`, `L1PuppiCand`, `L1ExtPuppiCand`, `L1HGCCluster`, SC4/SC8/SC4NG constituent links | candidate `l1TrackIdx` -> `L1TTrack`/`L1TExtTrack`, or -> `L1TSmartPixels(Ext)Track` when a variant is wired |
 | `@TrkStubs` | `L1TOTStub` (every OT stub, with truth and the `isPS` / `isTilted` module flags) | track -> stub tables `<track table>Stub` (`trackIdx`, `otStubIdx`) for the OT and SmartPixels tracks; stub `tpIdx`, `tpIdxInner`, `tpIdxOuter` |
 | `@SPTrk` | `L1TSmartPixelsTrack`, `L1TSmartPixelsExtTrack` (15 `cov_*`) of the wired variant | `l1TrackIdx` -> the OT track it was built from |
