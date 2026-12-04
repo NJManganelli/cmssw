@@ -111,8 +111,9 @@ One flat folder per payload set, found by `edm::FileInPath` (or a plain path). A
 `brgblPayloadManifest(quant, angle, training)`:
 `L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_<training>_<kind>/manifest.json`, `<kind>` = `mva`
 (notruncfloat, both-angles), `<quant>` (trunc, both-angles) or `angle_[<quant>_]<angle>` (`both_angles_local`,
-`bending_only`, `nonbending_only`, `no_angles`). `<training>` is `BRGBL_PAYLOAD_TRAINING` (`canon_v6`: the four-surface
-integer design with the track MVAs retrained on canon_v6) or `brgbl={'payloadTraining': ...}`; a set named in
+`bending_only`, `nonbending_only`, `no_angles`). `<training>` is `BRGBL_PAYLOAD_TRAINING` (`elements`: the four-surface
+integer design trained on the Elements samples; `canon_v6`, the earlier training, has no cap-scenario sets) or
+`brgbl={'payloadTraining': ...}`; a set named in
 `payloadManifests` reads that manifest instead. A set whose payload set is not installed is refused when the process
 description is made (`validateBRGBL`), so a later call can still change the sets or the training. The
 manifest lists every file with its md5 (checked when the file is read), sha256 and role; only `payload` files are
