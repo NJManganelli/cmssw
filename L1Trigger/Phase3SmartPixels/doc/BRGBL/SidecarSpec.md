@@ -26,6 +26,8 @@ and `surfaceInfo` (eight `BRGBLSurfaceInfo` per track: IL1, IL2, IL3, IL4, ID1, 
 | `stepCorrection[5]` | projection minus OT track |
 | `variance[5]` | the five variances of the stored fit the kept combination used; without a fitted cluster the prior's at the track's |eta| and pT, in the same stored format; the helix covariance is their diagonal, except for a passed-through track (bit 10), whose TTTrack keeps the OT covariance |
 | `radii[6]` | the fitted helix's crossing radii of the crossed surfaces, inward first |
+| `rereferenceKept` | bits IL1 ... ID4: a used cluster the fitted helix does not reach (exact arc length only); its angle residuals stay those against the reference helix |
+| `rangeClipped` | bits 0-3: the fitted \|d0\|, \|z0\|, \|1/R\|, \|tan lambda\| at the output range (status bit 7, kept as it was, is \|fit before the clamp\| above the range: the two differ only at exact equality) |
 
 A stored entry is invalid when its P is not positive definite or a variance is not positive. The payload is refused
 when the address table sends any address to an invalid entry, a missing one or another key's. With an invalid step-1

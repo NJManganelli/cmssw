@@ -93,6 +93,8 @@ come from the payload; nothing is computed from a fit model in the job.
   tracks in its end-of-job message.
 - The surface pattern is the attached clusters' pattern. The "in the fit" mask (`inFit`) has bit j set when the j-th
   surface of the entry read (surface order IL1 ... ID4) is fitted; it is zero without a fitted cluster.
+- A layout's `rangeClipped` flag is set when a fitted d0, z0, 1/R or tan lambda is at the output range (the OR of the
+  sidecar's `rangeClipped`).
 - The fit chi2 field is the bin of the chi2 word per fitted coordinate, on the payload's 16 edges; the top bin is open.
 
 ## Nano tables (per set)
@@ -119,6 +121,16 @@ description is made (`validateBRGBL`), so a later call can still change the sets
 manifest lists every file with its md5 (checked when the file is read), sha256 and role; only `payload` files are
 read. The folder is not part of the repository; it is installed into the area's external data area.
 
+The manifest's `"arc_length": "exact"` selects the exact transverse arc length, from the point of closest approach
+(chord c^2 = (r^2 - d0^2) / (1 + rho d0), s = 2 asin(rho c / 2) / rho; NaN where the helix does not reach r); without
+the key the arc length neglects d0, as in every payload before it; another value is refused. With the exact arc
+length:
+- a window admits a cluster only where the arc length to its radius on the reference helix exists;
+- an attached cluster is reached only at a radius above |d0| by the fit derivatives' d0 step (the model's
+  `jacobian_steps`), so that the derivatives exist there;
+- a used cluster that the fitted helix does not reach keeps its angle residuals against the reference helix
+  (`rereferenceKept`).
+
 ## Tests
 
 - `test/testSmartPixelsBRGBL.cpp` (catch2): helix functions, removal by subtraction (the outer check), the integer
@@ -127,7 +139,10 @@ read. The folder is not part of the repository; it is installed into the area's 
   alone, stage 7 on a constructed track, crossings and the z0 class, the window across +-pi, the disc side, the read
   width and keep-nearest ties, the pair ranker's candidates, the chord clamp, a track without clusters, the manifest
   refusals, the forests' splitting convention and split values, the encoders, the fixed-point layer and its
-  rounding, and the output word. The cases that need the payload skip when it is not installed.
-- `test/testBRGBLConfig.py`: the configuration checks and refusals of BR-GBL mode (`scram b runtests`; skipped when the payload sets are not installed).
+  rounding, the output word, the exact arc length (points on a constructed helix, the d0 = 0 limit, the reach, the
+  windows and the fit derivatives of an exact payload) and its manifest key. The cases that need the payload skip
+  when it is not installed.
+- `test/testBRGBLConfig.py`: the configuration checks and refusals of BR-GBL mode (`scram b runtests`; without the
+  default payload sets installed it says that it did not check their acceptance).
 - `test/brgblNanoClosure.cpp`: runs the core on the OT tracks and clusters of a nano file and writes every stage per
   track, for a stage-by-stage comparison with the reference (not run by `scram b runtests`).

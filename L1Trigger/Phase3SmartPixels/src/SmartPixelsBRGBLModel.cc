@@ -166,14 +166,14 @@ namespace smartpixels::brgbl {
     return sigma_[surface][binIndex(absEta, 0.4, 7)][coordinate];
   }
 
-  Eigen::Matrix<double, 2, kNPar> Model::jacobian(const Params& p, double r) const {
+  Eigen::Matrix<double, 2, kNPar> Model::jacobian(const Params& p, double r, ArcLength arc) const {
     Eigen::Matrix<double, 2, kNPar> d;
     for (int i = 0; i < kNPar; ++i) {
       Params hi = p, lo = p;
       hi[i] += step_[i];
       lo[i] -= step_[i];
       d(0, i) = -r * wrapPhi(phiAtR(r, hi) - phiAtR(r, lo)) / (2 * step_[i]);
-      d(1, i) = -(zAtR(r, hi) - zAtR(r, lo)) / (2 * step_[i]);
+      d(1, i) = -(zAtR(r, hi, arc) - zAtR(r, lo, arc)) / (2 * step_[i]);
     }
     return d;
   }
