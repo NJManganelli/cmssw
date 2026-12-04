@@ -56,13 +56,14 @@ namespace {
     kWCrossed,
     kWSkipsByChoice,
     kWInFit,
+    kWRangeClipped,
     kNWordValues
   };
   const std::array<std::string, kNWordValues> kWordValueName{
       {"valid",       "rInv",          "phi0",        "tanL",        "z0",          "d0",           "clean",
        "logsig_d0",   "logsig_z0",     "logsig_tanL", "logsig_rInv", "logsig_phi0", "start_0p01",   "start_0p1",
        "start_first", "pattern",       "otChi2RPhi",  "otChi2RZ",    "otBendChi2",  "otHitPattern", "fitChi2",
-       "crossed",     "skipsByChoice", "inFit"}};
+       "crossed",     "skipsByChoice", "inFit",       "rangeClipped"}};
 
   std::vector<int> wordValues(const bg::mva::Word& word) {
     std::vector<int> out;
@@ -214,6 +215,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::produce(edm::StreamID,
     v[kWCrossed] = info.crossedPattern;
     v[kWSkipsByChoice] = info.skipsByChoice;
     v[kWInFit] = bg::mva::inFitMask(info.entryPattern, info.fitPattern);
+    v[kWRangeClipped] = info.rangeClipped != 0;
     const int64_t setCode = fitted ? mvas_->word.setNumberCode(info.entryNumber) : mvas_->word.noSetCode();
     if (setCode == mvas_->word.outOfRangeCode())
       ++outOfRange_;

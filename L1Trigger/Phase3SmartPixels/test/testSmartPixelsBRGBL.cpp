@@ -29,6 +29,8 @@ using namespace smartpixels::brgbl;
 namespace {
   const std::string kManifest =
       "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json";
+  constexpr ArcLength kFree = ArcLength::kD0Free, kExact = ArcLength::kExact;
+  constexpr double kD0Step = 1e-4;
 
   bool havePayload() {
     try {
@@ -52,6 +54,29 @@ namespace {
     return dir;
   }
 
+  // the payload's files linked into dir; returns its manifest, which the caller writes there
+  nlohmann::json manifestIn(const std::filesystem::path& dir) {
+    payload();
+    const std::filesystem::path src = std::filesystem::path(edm::FileInPath(kManifest).fullPath()).parent_path();
+    for (const auto& e : std::filesystem::directory_iterator(src))
+      if (e.path().filename() != "manifest.json")
+        std::filesystem::create_symlink(e.path(), dir / e.path().filename());
+    std::ifstream in(src / "manifest.json");
+    return nlohmann::json::parse(in);
+  }
+
+  // the payload with the exact arc length
+  const Payload& exactPayload() {
+    static const Payload p = [] {
+      const std::filesystem::path dir = freshDirectory("brgbl_exact_payload");
+      auto man = manifestIn(dir);
+      man["arc_length"] = "exact";
+      std::ofstream(dir / "manifest.json") << man.dump();
+      return Payload((dir / "manifest.json").string());
+    }();
+    return p;
+  }
+
   std::vector<int> slotClusters(const Window& w) {
     std::vector<int> out;
     for (const auto& c : w.slots)
@@ -63,13 +88,79 @@ namespace {
 TEST_CASE("brgbl helix", "[brgbl]") {
   const Params p{0.012, -1.3, 0.0025, 2.9, 1.7};
   CHECK(phiAtR(2.85, p) == Catch::Approx(2.892227065440718).epsilon(1e-9));
-  CHECK(zAtR(10.33, p) == Catch::Approx(16.261488035314095).epsilon(1e-9));
-  CHECK(dirPhiAtR(10.33, p) == Catch::Approx(2.874174282301009).epsilon(1e-9));
-  CHECK(rAtZ(25.65, p) == Catch::Approx(15.85190367243873).epsilon(1e-9));
-  CHECK(rAtZ(41.57, p) == Catch::Approx(25.21347105502164).epsilon(1e-9));
-  CHECK(std::isnan(rAtZ(-25.65, p)));
+  CHECK(zAtR(10.33, p, kFree) == Catch::Approx(16.261488035314095).epsilon(1e-9));
+  CHECK(dirPhiAtR(10.33, p, kFree) == Catch::Approx(2.874174282301009).epsilon(1e-9));
+  CHECK(rAtZ(25.65, p, kFree) == Catch::Approx(15.85190367243873).epsilon(1e-9));
+  CHECK(rAtZ(41.57, p, kFree) == Catch::Approx(25.21347105502164).epsilon(1e-9));
+  CHECK(std::isnan(rAtZ(-25.65, p, kFree)));
   CHECK(wrapPhi(3.5) == Catch::Approx(-2.7831853071795862).epsilon(1e-14));
   CHECK(wrapPhi(M_PI) == Catch::Approx(-M_PI).epsilon(1e-14));
+}
+
+TEST_CASE("brgbl helix: the exact arc length", "[brgbl]") {
+  // the point at transverse arc length s: closest approach at d0 (sin phi0, -cos phi0), direction phi0 - rho s
+  auto point = [](const Params& p, double s) {
+    const double rho = p[kRInv], dir = p[kPhi0] - rho * s;
+    const double x = p[kD0] * std::sin(p[kPhi0]) + (std::sin(p[kPhi0]) - std::sin(dir)) / rho;
+    const double y = -p[kD0] * std::cos(p[kPhi0]) + (std::cos(dir) - std::cos(p[kPhi0])) / rho;
+    return std::array<double, 4>{{std::hypot(x, y), std::atan2(y, x), p[kZ0] + p[kTanL] * s, dir}};
+  };
+  for (const Params& p : {Params{0.3, -1.3, 0.003, 0.7, 1.7},
+                          Params{-0.5, 2.1, -0.002, 2.5, -0.8},
+                          Params{1.5, 0.4, 0.004, -1.2, 0.3},
+                          Params{-2.4, -3.0, 0.0015, -2.9, 2.6}})
+    for (double s : {3., 8., 15., 30.}) {
+      const auto [r, phi, z, dir] = point(p, s);
+      CHECK(sAtR(r, p, kExact) == Catch::Approx(s).epsilon(0).margin(1e-9));
+      CHECK(zAtR(r, p, kExact) == Catch::Approx(z).epsilon(0).margin(1e-9));
+      CHECK(rAtZ(z, p, kExact) == Catch::Approx(r).epsilon(0).margin(1e-9));
+      CHECK(wrapPhi(dirPhiAtR(r, p, kExact) - dir) == Catch::Approx(0.).margin(1e-12));
+      CHECK(wrapPhi(phiAtR(r, p) - phi) == Catch::Approx(0.).margin(1e-12));
+      CHECK(reaches(kIL1, r, z, p, kExact, kD0Step));
+    }
+
+  // d0 = 0: the d0-free functions, bit for bit
+  const Params q{0., -1.3, 0.0025, 2.9, 1.7};
+  for (double r : {2.85, 10.33, 15.9}) {
+    CHECK(sAtR(r, q, kExact) == sAtR(r, q, kFree));
+    CHECK(zAtR(r, q, kExact) == zAtR(r, q, kFree));
+    CHECK(dirPhiAtR(r, q, kExact) == dirPhiAtR(r, q, kFree));
+  }
+  for (double z : {25.65, 41.57})
+    CHECK(rAtZ(z, q, kExact) == rAtZ(z, q, kFree));
+
+  // a straight track: the chord itself, and back from z
+  const Params straight{0.4, 0., 0., 1., 0.5};
+  CHECK(sAtR(5., straight, kExact) == Catch::Approx(std::sqrt(25. - 0.16)).epsilon(1e-14));
+  CHECK(rAtZ(2.5, straight, kExact) == Catch::Approx(std::sqrt(0.16 + 25.)).epsilon(1e-14));
+
+  // the reach needs |d0| plus the derivatives' d0 step; a disc point on the helix is reached
+  const Params near{0.5, 0., 0.003, 0.2, 1.};
+  CHECK(!reaches(kIL1, 0.5 + kD0Step / 2, 0., near, kExact, kD0Step));
+  CHECK(reaches(kIL1, 0.5 + 3 * kD0Step, 0., near, kExact, kD0Step));
+  const Params forward{0.3, -1.3, 0.003, 0.7, 1.7};
+  const auto [rDisc, phiDisc, zDisc, dirDisc] = point(forward, 20.);
+  CHECK(reaches(kID1, rDisc, zDisc, forward, kExact, kD0Step));
+  CHECK(!reaches(kID1, rDisc, -zDisc, forward, kExact, kD0Step));
+
+  // beyond 2R but within 2R + d0: reached only with the exact arc length
+  const Params wide{1., 0., 0.1, 0., 1.};
+  CHECK(reaches(kIL1, 20.5, 0., wide, kExact, kD0Step));
+  CHECK(!reaches(kIL1, 20.5, 0., wide, kFree, kD0Step));
+  CHECK(std::isfinite(sAtR(20.5, wide, kExact)));
+
+  // not reached: NaN, never clamped
+  const Params inside{0.5, 0., 0.003, 0.2, 1.};
+  CHECK(std::isnan(sAtR(0.4, inside, kExact)));
+  CHECK(!reaches(kIL1, 0.4, 0., inside, kExact, kD0Step));
+  const Params curler{0., 0., 1., 0.2, 0.5};
+  CHECK(std::isnan(sAtR(2.8, curler, kExact)));
+  CHECK(!reaches(kIL1, 2.8, 0., curler, kExact, kD0Step));
+  const Params degenerate{-2., 0., 0.5, 0., 1.};
+  CHECK(std::isnan(sAtR(3., degenerate, kExact)));
+  CHECK(std::isnan(rAtZ(3., degenerate, kExact)));
+  CHECK(std::isnan(rAtZ(25.65, Params{0.1, 0., 0.003, 0.2, 1e-7}, kExact)));
+  CHECK(std::isnan(rAtZ(-25.65, Params{0.1, 0., 0.003, 0.2, 1.}, kExact)));
 }
 
 TEST_CASE("brgbl removal by subtraction equals the fit without the coordinates", "[brgbl]") {
@@ -120,11 +211,11 @@ TEST_CASE("brgbl z0 class edges and crossings", "[brgbl]") {
   CHECK(pl.model->z0Class(1e3) == 7);
   const Chain chain(pl, true);
   Params p{0., 0., 0., 0., 0.};
-  const double s1 = sAtR(3.3035, 0.);
+  const double s1 = sAtR(3.3035, Params{}, kFree);
   p[kZ0] = 19.93 - 0.1 * s1;
   p[kTanL] = 0.1;
   CHECK(chain.crossing(0, p).has_value());
-  p[kZ0] = 19.95 - 0.1 * sAtR(2.7778, 0.);
+  p[kZ0] = 19.95 - 0.1 * sAtR(2.7778, Params{}, kFree);
   CHECK(!chain.crossing(0, p).has_value());
   p = Params{0., 0., 0., 0., 25.65 / 3.01};
   REQUIRE(chain.crossing(4, p).has_value());
@@ -162,7 +253,7 @@ TEST_CASE("brgbl chain: a disc window reads only the track's side", "[brgbl]") {
   t.p = {0., 0., 1e-4, 0.3, 2.};
   t.pt = 0.0114257 / 1e-4;
   t.eta = std::asinh(2.);
-  const double r = rAtZ(25.65, t.p), phi = phiAtR(r, t.p);
+  const double r = rAtZ(25.65, t.p, kFree), phi = phiAtR(r, t.p);
   ClusterStore store;
   store.add(4, -25.65, Cluster{r, phi, -25.65, 0., 0., 0});
   store.add(4, 25.65, Cluster{r, phi, 25.65, 0., 0., 1});
@@ -204,6 +295,53 @@ TEST_CASE("brgbl manifest refusals", "[brgbl]") {
     CHECK(std::string(e.what()).find("set_pattern") != std::string::npos);
   }
   std::filesystem::remove_all(tmp);
+}
+
+TEST_CASE("brgbl manifest: the arc length", "[brgbl]") {
+  CHECK(payload().arcLength == kFree);
+  CHECK(exactPayload().arcLength == kExact);
+  const std::filesystem::path tmp = freshDirectory("brgbl_arc_refusal_test");
+  auto man = manifestIn(tmp);
+  for (const nlohmann::json& arc : {nlohmann::json("d0_free"), nlohmann::json(true), nlohmann::json(nullptr)}) {
+    man["arc_length"] = arc;
+    std::ofstream(tmp / "manifest.json") << man.dump();
+    try {
+      Payload((tmp / "manifest.json").string());
+      FAIL("the arc length " + arc.dump() + " was accepted");
+    } catch (const cms::Exception& e) {
+      CHECK(e.category() == "Configuration");
+      CHECK(std::string(e.what()).find("unknown arc length") != std::string::npos);
+    }
+  }
+  std::filesystem::remove_all(tmp);
+}
+
+TEST_CASE("brgbl chain: the exact arc length in the windows and the fit derivatives", "[brgbl]") {
+  const Payload& legacy = payload();
+  const Payload& exact = exactPayload();
+  OTTrack t;
+  t.p = {0.8, 0.4, 0.003, 0.3, 0.3};
+  t.pt = 0.0114257 / 0.003;
+  t.eta = std::asinh(0.3);
+  const double r = 10.33, s = sAtR(r, t.p, kExact);
+  ClusterStore store;
+  store.add(2, 0.4 + 0.3 * s, Cluster{r, phiAtR(r, t.p), 0.4 + 0.3 * s, dirPhiAtR(r, t.p, kExact), 0.3, 0});
+  store.finalize();
+  const Window wExact = Chain(exact, true).otWindows(t, store)[2];
+  const Window wFree = Chain(legacy, true).otWindows(t, store)[2];
+  REQUIRE(wExact.slots.size() == 1);
+  REQUIRE(wFree.slots.size() == 1);
+  CHECK(wExact.slots[0].otDz == Catch::Approx(0.).margin(1e-12));
+  CHECK(wFree.slots[0].otDz ==
+        Catch::Approx(0.3 * (sAtR(r, t.p, kExact) - sAtR(r, t.p, kFree))).epsilon(0).margin(1e-12));
+  CHECK(std::abs(wFree.slots[0].otDz) > 1e-3);
+
+  // dz/dd0 = tan(lambda) ds/dc dc/dd0, c^2 = (r^2 - d0^2) / (1 + rho d0)
+  const double d0 = t.p[kD0], rho = t.p[kRInv], c = std::sqrt((r * r - d0 * d0) / (1 + rho * d0));
+  const double dc2 = (-2 * d0 * (1 + rho * d0) - rho * (r * r - d0 * d0)) / std::pow(1 + rho * d0, 2);
+  const double dsdd0 = dc2 / (2 * c) / std::sqrt(1 - std::pow(rho * c / 2, 2));
+  CHECK(exact.model->jacobian(t.p, r, kExact)(1, kD0) == Catch::Approx(-0.3 * dsdd0).epsilon(1e-6));
+  CHECK(legacy.model->jacobian(t.p, r, kFree)(1, kD0) == 0.);
 }
 
 TEST_CASE("brgbl track MVAs: Mitchell's log2 and the encoders", "[brgbl]") {
@@ -303,7 +441,7 @@ TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
 
 namespace {
   void addDiscClusters(ClusterStore& store, int surface, double z, const Params& p, int first) {
-    const double r = rAtZ(z, p), phi = phiAtR(r, p);
+    const double r = rAtZ(z, p, kFree), phi = phiAtR(r, p);
     for (int k = 0; k < 4; ++k)
       store.add(surface, z, Cluster{r, phi + (k + 1) * 1e-4 / r, z, phi, p[kTanL], first + k});
   }
@@ -592,13 +730,13 @@ TEST_CASE("brgbl payload: the final-fit table and the step-1 table are total", "
 
 TEST_CASE("brgbl reach rule", "[brgbl]") {
   const Params p{0., 0., 0.003, 0.2, 0.5};
-  CHECK(reaches(kIL1, 2.8, 0., p));
-  CHECK(reaches(kIL1, 2.8, -25., p));
-  CHECK(!reaches(kIL1, 2.8, 0., Params{0., 0., 1.0, 0.2, 0.5}));
-  CHECK(reaches(kID1, 10., 25.65, p));
-  CHECK(!reaches(kID1, 10., -25.65, p));
-  CHECK(!reaches(kID1, 10., 25.65, Params{0., 0., 0.003, 0.2, 1e-7}));
-  CHECK(!reaches(kID1, 10., 25.65, Params{0., 0., 0.3, 0.2, 0.01}));
+  CHECK(reaches(kIL1, 2.8, 0., p, kFree, kD0Step));
+  CHECK(reaches(kIL1, 2.8, -25., p, kFree, kD0Step));
+  CHECK(!reaches(kIL1, 2.8, 0., Params{0., 0., 1.0, 0.2, 0.5}, kFree, kD0Step));
+  CHECK(reaches(kID1, 10., 25.65, p, kFree, kD0Step));
+  CHECK(!reaches(kID1, 10., -25.65, p, kFree, kD0Step));
+  CHECK(!reaches(kID1, 10., 25.65, Params{0., 0., 0.003, 0.2, 1e-7}, kFree, kD0Step));
+  CHECK(!reaches(kID1, 10., 25.65, Params{0., 0., 0.3, 0.2, 0.01}, kFree, kD0Step));
 
   // an inner candidate in the projection's window that the OT helix does not reach leaves the slots, not the count
   const Payload& pl = payload();
@@ -612,7 +750,9 @@ TEST_CASE("brgbl reach rule", "[brgbl]") {
   proj.track[kRInv] = 0.003;
   const double r = 5.9;
   ClusterStore store;
-  store.add(kIL2, zAtR(r, proj.track), Cluster{r, phiAtR(r, proj.track), zAtR(r, proj.track), 0.2, t.p[kTanL], 0});
+  store.add(kIL2,
+            zAtR(r, proj.track, kFree),
+            Cluster{r, phiAtR(r, proj.track), zAtR(r, proj.track, kFree), 0.2, t.p[kTanL], 0});
   store.finalize();
   const Windows w5 = chain.innerWindows(t, proj, store);
   REQUIRE(w5[kIL2].crossed);
@@ -788,9 +928,9 @@ TEST_CASE("brgbl non-finite inputs: the track passes through, the bins are total
   ClusterStore store;
   for (int s : {kIL1, kIL3}) {
     const double r = s == kIL1 ? 2.9 : 10.3;
-    store.add(s, zAtR(r, p), Cluster{r, phiAtR(r, p), zAtR(r, p), dirPhiAtR(r, p), p[kTanL], s});
+    store.add(s, zAtR(r, p, kFree), Cluster{r, phiAtR(r, p), zAtR(r, p, kFree), dirPhiAtR(r, p, kFree), p[kTanL], s});
   }
-  store.add(kIL2, zAtR(5.9, p), Cluster{5.9, phiAtR(5.9, p), zAtR(5.9, p), nan, inf, 7});
+  store.add(kIL2, zAtR(5.9, p, kFree), Cluster{5.9, phiAtR(5.9, p), zAtR(5.9, p, kFree), nan, inf, 7});
   store.add(kIL4, 5., Cluster{nan, phiAtR(14.5, p), 5., 0., 0., 8});
   store.add(kIL4, 5., Cluster{14.5, nan, 5., 0., 0., 9});
   store.finalize();
@@ -1234,18 +1374,18 @@ TEST_CASE("brgbl sensor frame: the predicted local slopes", "[brgbl]") {
   c.ez = {{std::cos(phi), std::sin(phi), 0.}};
   // a straight track along the module's normal: no bending slope, cot beta = tan lambda
   const Params straight{0., 0., 0., phi, 0.5};
-  auto [pa, pb] = predictedSlopes(c, straight);
+  auto [pa, pb] = predictedSlopes(c, straight, kFree);
   CHECK(pa == Catch::Approx(0.).margin(1e-15));
   CHECK(pb == Catch::Approx(0.5).epsilon(1e-15));
   // a curved track: its direction at r has turned by -(1/R) s(r); the bending slope is tan of that turn
   const Params curved{0., 0., 2e-3, phi, -1.2};
-  std::tie(pa, pb) = predictedSlopes(c, curved);
-  const double turn = dirPhiAtR(c.r, curved) - phi;
+  std::tie(pa, pb) = predictedSlopes(c, curved, kFree);
+  const double turn = dirPhiAtR(c.r, curved, kFree) - phi;
   CHECK(pa == Catch::Approx(std::tan(turn)).epsilon(1e-12));
   CHECK(pb == Catch::Approx(-1.2 / std::cos(turn)).epsilon(1e-12));
   // a direction in the module plane has no slope
   c.ez = {{0., 0., 1.}};
-  std::tie(pa, pb) = predictedSlopes(c, Params{0., 0., 0., phi, 0.});
+  std::tie(pa, pb) = predictedSlopes(c, Params{0., 0., 0., phi, 0.}, kFree);
   CHECK((std::isnan(pa) && std::isnan(pb)));
 }
 
@@ -1335,7 +1475,7 @@ TEST_CASE("brgbl sensor frame: the angle payloads and their windows", "[brgbl]")
     t.pt = 0.0114257 / 1e-4;
     t.eta = std::asinh(0.4);
     const double r = 10.33, phiRef = phiAtR(r, t.p);
-    Cluster c{r, phiRef, zAtR(r, t.p), 0., 0., 0};
+    Cluster c{r, phiRef, zAtR(r, t.p, kFree), 0., 0., 0};
     c.ex = {{-std::sin(phiRef), std::cos(phiRef), 0.}};
     c.ey = {{0., 0., 1.}};
     c.ez = {{std::cos(phiRef), std::sin(phiRef), 0.}};
@@ -1346,7 +1486,7 @@ TEST_CASE("brgbl sensor frame: the angle payloads and their windows", "[brgbl]")
     store.finalize();
     const Windows w = chain.otWindows(t, store);
     REQUIRE(w[kIL3].slots.size() == 1);
-    const auto [pa, pb] = predictedSlopes(c, t.p);
+    const auto [pa, pb] = predictedSlopes(c, t.p, kFree);
     const Candidate& k = w[kIL3].slots[0];
     CHECK((beta ? k.dct == std::clamp(0.3 - pb, -50., 50.) : std::isnan(k.dct)));
     CHECK((alpha ? k.dph == 0.05 - pa : std::isnan(k.dph)));
