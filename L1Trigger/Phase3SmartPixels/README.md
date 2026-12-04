@@ -82,6 +82,11 @@ the `--inputDataset` name:
   has not been checked in DAS; if your name differs, pass `--campaign spring24`.
 - An unrecognised name needs `--campaign d121|spring24`, and a campaign that contradicts the data tier is refused.
 
+`--tier brgbl` writes the production tier's task (`NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA`, AAAA only), but its
+CRAB config refuses to be submitted and the tool exits with 2: the BR-GBL payload sets (about 400 MB) are not in the
+CRAB sandbox and no payload source is chosen yet. `test/makeStreamlinedNano.py --tiers production` writes the same
+production configuration for a local job.
+
 ```bash
 # test first: one mask, 2 files of 100 events
 python3 L1Trigger/Phase3SmartPixels/test/makeCrabTaggerTier.py --masks AAAA --heads $PWD/models \
