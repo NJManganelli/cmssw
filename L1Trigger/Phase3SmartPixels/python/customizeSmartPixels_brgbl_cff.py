@@ -1,7 +1,7 @@
 """BR-GBL: cluster ranking and broken-line fit of the OT tracks on the SmartPixels board, with its track MVAs.
 
   from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import addSmartPixelsBRGBL
-  addSmartPixelsBRGBL(process)       # AAAA: every quantization scenario x every angle scenario (20 sets)
+  addSmartPixelsBRGBL(process)       # AAAA: every quantization x angle scenario, the cap scenarios both-angles (22 sets)
 
 One track producer and one MVA producer per (detector scenario, quantization scenario, angle scenario), labelled
 l1tSmartPixelsBRGBLTrackProducer<det><Q><A> and l1tSmartPixelsBRGBLTrackMVAProducer<det><Q><A>, <Q> empty for
@@ -19,10 +19,8 @@ from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import (
     _mapInputTags, downstreamProducers, ensureSmartPixelsOutputs, inputLabels,
     quantScenarioSuffix, removeModules, smartPixelsTrackAssociator, smartPixelsTrackAssociatorLabel)
 
-# the default quantization scenarios
-BRGBL_QUANT_SCENARIOS = ("notruncfloat",) + QUANT_TRUNC_SCENARIOS
-# every quantization scenario a set may have; the cap scenarios only in both-angles
-BRGBL_QUANT_CHOICES = BRGBL_QUANT_SCENARIOS + tuple(QUANT_CAP_SCENARIOS)
+# the quantization scenarios, all in the default; the cap scenarios have a both-angles set only
+BRGBL_QUANT_SCENARIOS = ("notruncfloat",) + QUANT_TRUNC_SCENARIOS + tuple(QUANT_CAP_SCENARIOS)
 # both-angles: the global form; the others compare each kept local slope in the sensor frame
 BRGBL_ANGLE_SCENARIOS = ("both-angles", "both-angles-local", "bending-only", "non-bending-only", "neither")
 _ANGLE_PAYLOAD_NAME = {"both-angles-local": "both_angles_local", "bending-only": "bending_only",
@@ -83,8 +81,13 @@ def missingPayloads(manifests):
                    and not any(os.path.isfile(os.path.join(r, m)) for r in roots)})
 
 
+def brgblQuantAngles(quantScenarios=BRGBL_QUANT_SCENARIOS, angleScenarios=BRGBL_ANGLE_SCENARIOS):
+    """The (quantization, angle) scenarios of the sets: every pair, the cap scenarios with both-angles only."""
+    return [(q, a) for q in quantScenarios for a in angleScenarios if q not in QUANT_CAP_SCENARIOS or a == "both-angles"]
+
+
 def checkBRGBLScenarios(quantScenarios, angleScenarios):
-    for kind, given, valid in (("quantization", quantScenarios, BRGBL_QUANT_CHOICES),
+    for kind, given, valid in (("quantization", quantScenarios, BRGBL_QUANT_SCENARIOS),
                                ("angle", angleScenarios, BRGBL_ANGLE_SCENARIOS)):
         if isinstance(given, str) or not given or len(set(given)) != len(given):
             raise ValueError(f"BR-GBL: the {kind} scenarios are a non-empty list without repeats, not {given!r}")
@@ -135,8 +138,7 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     if tracklet is not None and hasattr(tracklet, "Hnpar") and tracklet.Hnpar.value() != expectedOTFitParameters:
         raise ValueError(f"BR-GBL: the prompt OT tracks are fitted with Hnpar={tracklet.Hnpar.value()}, "
                          f"{expectedOTFitParameters} expected")
-    sets = [(d, q, a) for d in detectorScenarios for q in quantScenarios for a in angleScenarios
-            if q not in QUANT_CAP_SCENARIOS or a == "both-angles"]
+    sets = [(d, q, a) for d in detectorScenarios for q, a in brgblQuantAngles(quantScenarios, angleScenarios)]
     configured = {brgblSetKey(*s) for s in sets}
     for name, keys in (("payloadManifests", payloadManifests or {}), ("mvaAbsent", mvaAbsent)):
         unknown = [k for k in keys if k not in configured]
