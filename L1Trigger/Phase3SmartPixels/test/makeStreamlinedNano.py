@@ -3,8 +3,8 @@
 
   python3 makeStreamlinedNano.py --scenarios AAAA AAAI --tiers study tagger --filein file:<input> --events 10 --outdir <dir> -o streamlined_cfg.py
 
---tiers production (the production tier, BR-GBL as the SmartPixels track) is one scenario, AAAA, alone: the job is the
-production recipe's single configuration, nothing merged.
+--tiers brgbl (the production tier, BR-GBL as the SmartPixels track) is one scenario, AAAA, alone: the job is the
+production recipe's single configuration, nothing merged (no --workdir).
 """
 import argparse
 import json
@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from makeSpixConfig import CAMPAIGNS  # noqa: E402
 from makeCrabTaggerTier import POSTURE, GEN, HEADS, model_files  # noqa: E402
 
-TIER_FLAVOURS = {"study": "@L1TSPStudyNanoV3", "tagger": "@L1TSPTaggerNanoV3", "production": "@L1TSPStudyNanoBRGBL"}
+TIER_FLAVOURS = {"study": "@L1TSPStudyNanoV3", "tagger": "@L1TSPTaggerNanoV3", "brgbl": "@L1TSPStudyNanoBRGBL"}
 OUTPUT = "NANOAODSIMoutput"
 SEED = re.compile(r"^l1tSmartPixelsTrackProducer(Extended)?W")
 UNSHARED = {"smartPixelsNano", "configurationMetadata", "nanoMetadata"}
@@ -260,7 +260,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scenarios", nargs="+", default=None,
                     help="detector scenarios (character k = ILk and IDk; IIII = the OT-only passthrough); the first "
-                         "is the base; default: the seven of the refit tiers, AAAA for production")
+                         "is the base; default: the seven of the refit tiers, AAAA for brgbl")
     ap.add_argument("--tiers", nargs="+", default=["study", "tagger"], choices=sorted(TIER_FLAVOURS))
     ap.add_argument("--phys", action="store_true", help="add the regular nano (@PHYS) to every tier")
     ap.add_argument("--campaign", default="d121", choices=sorted(CAMPAIGNS))
@@ -282,12 +282,17 @@ def main(argv=None):
         return dump_one(*a.dump_one)
     if not a.output:
         ap.error("-o/--output is required")
-    if "production" in a.tiers:
+    if "brgbl" in a.tiers:
         a.scenarios = a.scenarios or ["AAAA"]
-        if a.tiers != ["production"] or a.scenarios != ["AAAA"] or a.phys or a.heads or a.refit_v3_payload:
-            raise SystemExit("--tiers production: the BR-GBL production tier alone, scenario AAAA, without --phys, "
-                             "--heads or --refit-v3-payload (the job is the production recipe's configuration)")
-        make_config(a, "AAAA", "production", a.output)
+        if a.tiers != ["brgbl"] or a.scenarios != ["AAAA"] or a.phys or a.heads or a.refit_v3_payload:
+            raise SystemExit("--tiers brgbl: the BR-GBL production tier alone, scenario AAAA, without --phys, --heads "
+                             "or --refit-v3-payload (the job is the production recipe's configuration)")
+        make_config(a, "AAAA", "brgbl", a.output)
+        with open(a.output) as fh:
+            text = fh.read()
+        with open(a.output, "w") as fh:
+            fh.write(f"# makeStreamlinedNano.py: scenario AAAA, tier brgbl (the production recipe), campaign "
+                     f"{a.campaign}\n" + text)
         sys.stderr.write(f"wrote {a.output}: the production tier, AAAA\n")
         return 0
     a.scenarios = a.scenarios or ["AAAA", "AAAI", "IAAA", "AAII", "IAAI", "IIAA", "IIII"]

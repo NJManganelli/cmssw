@@ -358,13 +358,15 @@ signed off on its drops, and the canonical tiers stay complete.
   - as built, they need the OT track truth extension (`nStubs`), i.e. a gen tier.
 - **Grid:** `L1Trigger/Phase3SmartPixels/test/makeCrabTaggerTier.py` writes one pset and CRAB config per mask. The
   campaign comes from the `--inputDataset` name (`..._STD_D121_...` RelVals or `Phase2Spring24...`, checked against
-  the data tier); an unknown name, or no dataset (the TODO marker), needs `--campaign`.
+  the data tier); an unknown name, or no dataset (the TODO marker), needs `--campaign`. `--tier brgbl` (the production
+  tier, AAAA) writes its task but refuses submission until a source for the BR-GBL payload sets is chosen.
 - **One cmsRun, one file per mask and tier (`L1Trigger/Phase3SmartPixels/test/makeStreamlinedNano.py`).** The
   generator writes today's one-mask configuration for every (mask, tier), dumps each in its own interpreter, and
   merges them: the shared upstream once, each further mask's dependent modules (its refit producers and everything
   reading them, GT menu paths included) cloned with a `Scen<mask>` suffix, one NanoAOD output module per (mask, tier)
   with the canonical table names. It refuses unless every shared module, ES module and service is identical in all
-  configurations. Each file equals the one-mask job's file on every Events branch.
+  configurations. Each file equals the one-mask job's file on every Events branch. `--tiers brgbl` writes the
+  production tier's single configuration (AAAA), nothing merged.
 
 ## seedlessRefit sidecar tables (spec §4.4)
 

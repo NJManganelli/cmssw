@@ -254,9 +254,10 @@ def useSPSeedlessRefitV3(process):
 
 def useSPBRGBL(process):
     """@SPBRGBL: BR-GBL is the SmartPixels track (the mask tag names its detector scenario). Every BR-GBL set (by default
-    each quantization x angle scenario) writes its track, surface and track-cluster tables; the L1 emulation downstream
-    of the prompt OT tracks, with its tables, runs once per quantization scenario, from that scenario's both-angles
-    set (_configureBRGBL, _configureBRGBLChains). No extended object is written (_configureBRGBLExtendedChain)."""
+    each quantization x angle scenario, the cap scenarios both-angles only) writes its track, surface and track-cluster
+    tables; the L1 emulation downstream of the prompt OT tracks, with its tables, runs once per quantization scenario,
+    from that scenario's both-angles set (_configureBRGBL, _configureBRGBLChains). No extended object is written
+    (_configureBRGBLExtendedChain)."""
     return _useModeTag(process, "SPBRGBL")
 
 
@@ -639,7 +640,8 @@ def _brgblChains(st):
 
 def _configureBRGBL(process, st):
     """BR-GBL mode: the sets of brgbl={...} (default: every quantization x angle scenario of the mask's detector
-    scenario), each with its track table (TTTrack columns) and its sidecar, MVA, surface and track-cluster tables."""
+    scenario, the cap scenarios both-angles only), each with its track table (TTTrack columns) and its sidecar, MVA,
+    surface and track-cluster tables."""
     variant = _wiredVariant(st)
     if variant is None or variant[0] != "brgbl":
         return
