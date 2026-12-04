@@ -541,6 +541,48 @@ namespace {
     for (int k = 0; k < 4; ++k)
       store.add(surface, z, Cluster{r, phi + (k + 1) * 1e-4 / r, z, phi, p[kTanL], first + k});
   }
+
+  // The payload's files in dir under a detector scenario's prefix; returns its manifest, naming that scenario, which
+  // the caller writes there.
+  nlohmann::json scenarioManifestIn(const std::filesystem::path& dir, const std::string& detector) {
+    payload();
+    const std::filesystem::path src = std::filesystem::path(edm::FileInPath(kManifest).fullPath()).parent_path();
+    std::ifstream in(src / "manifest.json");
+    auto man = nlohmann::json::parse(in);
+    const std::string from = man.at("file_prefix").get<std::string>(), to = detector + from.substr(4);
+    nlohmann::json files;
+    for (const auto& [name, entry] : man.at("files").items()) {
+      const std::string renamed = name.rfind(from, 0) == 0 ? to + name.substr(from.size()) : name;
+      files[renamed] = entry;
+      std::filesystem::create_symlink(src / name, dir / renamed);
+    }
+    man["files"] = files;
+    man["file_prefix"] = to;
+    man["detector_scenario"] = detector;
+    return man;
+  }
+
+  nlohmann::json scenarioRules() {
+    auto rules = pre4Rules("d0_free", "ot");
+    rules["switched_off_window"] = "zero";
+    rules["round_lists"] = "aaaa";
+    return rules;
+  }
+
+  // The payload as a detector scenario's, with the chain rules such a payload names.
+  const Payload& scenarioPayload(const std::string& detector) {
+    static std::map<std::string, std::unique_ptr<const Payload>> read;
+    auto& p = read[detector];
+    if (!p) {
+      const std::filesystem::path dir = freshDirectory("brgbl_" + detector + "_payload");
+      auto man = scenarioManifestIn(dir, detector);
+      man["chain_version"] = scenarioRules();
+      std::ofstream(dir / "manifest.json") << man.dump();
+      p = std::make_unique<const Payload>((dir / "manifest.json").string());
+      std::filesystem::remove_all(dir);
+    }
+    return *p;
+  }
 }  // namespace
 
 TEST_CASE("brgbl chain: the disc pair ranker's rows, member codes and order", "[brgbl]") {
@@ -1636,5 +1678,201 @@ TEST_CASE("brgbl sensor frame: the angle payloads and their windows", "[brgbl]")
     const Candidate& k = w[kIL3].slots[0];
     CHECK((beta ? k.dct == std::clamp(0.3 - pb, -50., 50.) : std::isnan(k.dct)));
     CHECK((alpha ? k.dph == 0.05 - pa : std::isnan(k.dph)));
+  }
+}
+
+TEST_CASE("brgbl detector scenarios: the surfaces a scenario switches off", "[brgbl]") {
+  CHECK(switchedOffSurfaces("AAAA") == 0);
+  CHECK(switchedOffSurfaces("IAAA") == (1 << kIL1 | 1 << kID1));
+  CHECK(switchedOffSurfaces("AIAA") == (1 << kIL2 | 1 << kID2));
+  CHECK(switchedOffSurfaces("AAIA") == (1 << kIL3 | 1 << kID3));
+  CHECK(switchedOffSurfaces("AAAI") == (1 << kIL4 | 1 << kID4));
+  CHECK(switchedOffSurfaces("IIAA") == (1 << kIL1 | 1 << kIL2 | 1 << kID1 | 1 << kID2));
+  for (const char* bad : {"IIII", "AAA", "AAAAA", "AAAX", "aaaa", ""})
+    CHECK(!switchedOffSurfaces(bad));
+}
+
+TEST_CASE("brgbl manifest: the detector and quantization scenarios", "[brgbl]") {
+  CHECK(payload().files.detectorScenario() == "AAAA");
+  CHECK(payload().files.quantizationScenario() == "notruncfloat");
+  CHECK(payload().files.offSurfaces() == 0);
+  const Payload& aaai = scenarioPayload("AAAI");
+  CHECK(aaai.files.detectorScenario() == "AAAI");
+  CHECK(aaai.files.offSurfaces() == (1 << kIL4 | 1 << kID4));
+  CHECK_NOTHROW(aaai.files.requireScenarios("AAAI", "notruncfloat"));
+  CHECK_THROWS_WITH(aaai.files.requireScenarios("AAAA", "notruncfloat"),
+                    Catch::Matchers::ContainsSubstring("is the payload of AAAI notruncfloat, the set is AAAA"));
+  CHECK_THROWS(aaai.files.requireScenarios("AAAI", "trunc4744"));
+
+  const std::filesystem::path tmp = freshDirectory("brgbl_scenario_manifest_test");
+  const auto man = manifestIn(tmp);
+  auto read = [&](const nlohmann::json& m) {
+    std::ofstream(tmp / "manifest.json") << m.dump();
+    return Payload((tmp / "manifest.json").string());
+  };
+  auto refused = [&](const nlohmann::json& m, const std::string& reason) {
+    try {
+      read(m);
+      FAIL("a manifest refused for " + reason + " was accepted");
+    } catch (const cms::Exception& e) {
+      CHECK(e.category() == "Configuration");
+      CHECK(std::string(e.what()).find(reason) != std::string::npos);
+    }
+  };
+  auto with = [&](const std::string& key, const nlohmann::json& value) {
+    auto m = man;
+    m[key] = value;
+    return m;
+  };
+  auto without = [&](const std::string& key) {
+    auto m = man;
+    m.erase(key);
+    return m;
+  };
+  CHECK(read(without("detector_scenario")).files.detectorScenario() == "AAAA");
+  // the AAAA files named as another scenario's
+  refused(with("detector_scenario", "AAAI"), "file_prefix");
+  refused(with("quantization_scenario", "trunc4744"), "file_prefix");
+  for (const nlohmann::json& bad : {nlohmann::json("IIII"), nlohmann::json("AAAX"), nlohmann::json(4)})
+    refused(with("detector_scenario", bad), "detector_scenario");
+  refused(without("quantization_scenario"), "quantization_scenario");
+
+  // optional for AAAA, required of a detector scenario's payload
+  const auto rules = scenarioRules();
+  CHECK_NOTHROW(read(with("chain_version", rules)));
+  for (const auto& [key, value] :
+       {std::make_pair("round_lists", "reassigned"), std::make_pair("switched_off_window", "open")}) {
+    auto r = rules;
+    r[key] = value;
+    refused(with("chain_version", r), "\"" + std::string(key) + "\"");
+  }
+  std::filesystem::remove_all(tmp);
+  const std::filesystem::path dir = freshDirectory("brgbl_scenario_rules_test");
+  const auto aaaiMan = scenarioManifestIn(dir, "AAAI");
+  auto readAAAI = [&](const nlohmann::json& m) {
+    std::ofstream(dir / "manifest.json") << m.dump();
+    return Payload((dir / "manifest.json").string());
+  };
+  CHECK_THROWS_WITH(readAAAI(aaaiMan), Catch::Matchers::ContainsSubstring("names no chain_version"));
+  for (const char* key : {"switched_off_window", "round_lists"}) {
+    auto m = aaaiMan;
+    m["chain_version"] = rules;
+    m["chain_version"].erase(key);
+    CHECK_THROWS_WITH(readAAAI(m), Catch::Matchers::ContainsSubstring("\"" + std::string(key) + "\""));
+  }
+  auto m = aaaiMan;
+  m["chain_version"] = rules;
+  CHECK(readAAAI(m).files.offSurfaces() == (1 << kIL4 | 1 << kID4));
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("brgbl detector scenarios: a switched-off surface is never fetched or crossed", "[brgbl]") {
+  const Payload& aaaa = payload();
+  const Payload& aaai = scenarioPayload("AAAI");
+  OTTrack t;
+  t.p = {0., 0., 1e-4, 0.4, 4.};
+  t.pt = 0.0114257 / 1e-4;
+  t.eta = std::asinh(4.);
+  ClusterStore store;
+  addDiscClusters(store, kID3, 41.57, t.p, 0);
+  addDiscClusters(store, kID4, 52.97, t.p, 10);
+  store.finalize();
+
+  // AAAI: ID4 off, so the disc pair ranker scores ID3 alone
+  {
+    const Chain chain(aaai, true);
+    const Windows w = chain.otWindows(t, store);
+    CHECK(w[kID3].crossed);
+    CHECK(!w[kID4].crossed);
+    CHECK(w[kID4].count == 0);
+    CHECK(w[kID4].slots.empty());
+    const OuterStage outer = chain.rankOuter(t, w);
+    CHECK(outer.pairType == 1);
+    REQUIRE(outer.pairs.size() == 4);
+    for (int k = 0; k < 4; ++k)
+      CHECK(outer.pairs[k].members == std::array<int, 2>{{k, kPairNotCrossed}});
+    const TrackResult res = chain.run(t, store);
+    CHECK(!(res.surfaces[kID4].flags & smartpixels::brgblflag::kCrossed));
+    CHECK((res.info.crossedPattern >> kID4 & 1) == 0);
+    CHECK(res.surfaces[kID4].clusterIndex == -1);
+    if (outer.pairScore >= aaai.constants.pairThreshold) {
+      CHECK(res.info.nOuterStep1 == 1);
+      CHECK((res.surfaces[kID3].clusterIndex >= 0 && res.surfaces[kID3].clusterIndex < 4));
+    } else
+      CHECK(res.info.nOuterStep1 == 0);
+  }
+  CHECK((Chain(aaaa, true).run(t, store).info.crossedPattern >> kID4 & 1) == 1);
+
+  // AAIA: ID3 off, so the disc pair ranker scores ID4 alone
+  {
+    const Chain chain(scenarioPayload("AAIA"), true);
+    const OuterStage outer = chain.rankOuter(t, chain.otWindows(t, store));
+    CHECK(outer.pairType == 1);
+    REQUIRE(outer.pairs.size() == 4);
+    for (int k = 0; k < 4; ++k)
+      CHECK(outer.pairs[k].members == std::array<int, 2>{{kPairNotCrossed, k}});
+  }
+
+  // the pair type comes from the first crossed outer surface that is on: IL4 here, which AAAI switches off
+  OTTrack b;
+  b.p = {0., -31., 1e-4, 0.4, 1.};
+  b.pt = 0.0114257 / 1e-4;
+  b.eta = std::asinh(1.);
+  ClusterStore none;
+  none.finalize();
+  for (const auto& [pl, type] : {std::make_pair(&aaaa, 0), std::make_pair(&aaai, -1)}) {
+    const Chain chain(*pl, true);
+    CHECK(chain.rankOuter(b, chain.otWindows(b, none)).pairType == type);
+  }
+
+  // IAAA: IL1 off, no window there even for a cluster on the track
+  OTTrack c;
+  c.p = {0., 0., 1e-4, 0.4, 0.3};
+  c.pt = 0.0114257 / 1e-4;
+  c.eta = std::asinh(0.3);
+  const double r = 2.85, z = zAtR(r, c.p, kFree), phi = phiAtR(r, c.p);
+  ClusterStore inner;
+  inner.add(kIL1, z, Cluster{r, phi, z, dirPhiAtR(r, c.p, kFree), 0.3, 7});
+  inner.finalize();
+  for (const auto& [pl, on] : {std::make_pair(&aaaa, true), std::make_pair(&scenarioPayload("IAAA"), false)}) {
+    const Chain chain(*pl, true);
+    const Windows w1 = chain.otWindows(c, inner);
+    const Projection p = chain.project(c, chain.rankOuter(c, w1));
+    REQUIRE(p.nProjection == 0);
+    const Windows w5 = chain.innerWindows(c, p, inner);
+    CHECK(w1[kIL1].crossed == on);
+    CHECK(w5[kIL1].crossed == on);
+    CHECK(w5[kIL1].slots.size() == (on ? 1u : 0u));
+  }
+}
+
+TEST_CASE("brgbl detector scenarios: a track with clusters on every layer", "[brgbl]") {
+  OTTrack t;
+  t.p = {0., 0., 1e-4, 0.4, 0.3};
+  t.pt = 0.0114257 / 1e-4;
+  t.eta = std::asinh(0.3);
+  ClusterStore store;
+  for (int s = kIL1; s <= kIL4; ++s) {
+    const double r = payload().constants.barrelR[s], z = zAtR(r, t.p, kFree);
+    store.add(s, z, Cluster{r, phiAtR(r, t.p), z, dirPhiAtR(r, t.p, kFree), t.p[kTanL], s});
+  }
+  store.finalize();
+  const int barrel = 1 << kIL1 | 1 << kIL2 | 1 << kIL3 | 1 << kIL4;
+  const TrackResult all = Chain(payload(), true).run(t, store);
+  CHECK((all.info.crossedPattern & barrel) == barrel);
+  CHECK((all.info.attachedPattern & barrel) != 0);
+  // an empty inner round (IIAA), an empty outer round (AAII), and a switched-off surface between two that are on
+  for (const char* detector : {"AIAA", "IIAA", "AAII"}) {
+    INFO(detector);
+    const Payload& pl = scenarioPayload(detector);
+    const int off = pl.files.offSurfaces();
+    const TrackResult res = Chain(pl, true).run(t, store);
+    CHECK((res.info.crossedPattern & barrel) == (barrel & ~off));
+    CHECK((res.info.attachedPattern & barrel & ~off) != 0);
+    CHECK((res.info.attachedPattern & off) == 0);
+    CHECK((res.info.fitPattern & off) == 0);
+    for (int s = 0; s < kNSurf; ++s)
+      if (off >> s & 1)
+        CHECK(res.surfaces[s].clusterIndex == -1);
   }
 }
