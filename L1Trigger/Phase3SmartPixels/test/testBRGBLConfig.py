@@ -5,7 +5,8 @@ cmsDriver (--no_exec); without the default payload sets installed, every check r
  (a) the default: every quantization x angle scenario's set (the cap scenarios onetruncfloat and twotruncfloat
      both-angles only, on the emulator's capped outputs), its producers and tables scheduled, every table label
      ending in Table, the BR-GBL producers reading the prompt OT tracks and no truth product, each set its own payload
-     and rec hits; no refit-v3 module or table;
+     and rec hits; no refit-v3 module or table; the OT track columns that TTTrack holds as doubles stored as doubles
+     (also L1TExtTrack's, with the extended chain);
  (b) the downstream chains: the prompt consumers of the first chain read the notruncfloat both-angles set, each copy
      its scenario's set; the candidates link into each chain's L1TSmartPixelsTrack table; no extended table, the GT
      objects kept; with brgbl={'extendedChain': True} (given after the tags) the extended tables are back, their
@@ -37,6 +38,7 @@ TRUTH_WORDS = ("TrackingParticle", "MCTruth", "simSiPixelDigis", "mix", "TTTrack
 OT, OTX = "l1tTTTracksFromTrackletEmulation:Level1TTTracks", "l1tTTTracksFromExtendedTrackletEmulation:Level1TTTracks"
 CONSUMERS = ("l1tPFTracksFromL1Tracks", "l1tGTTInputProducer", "gmtTkMuons", "l1tTkMuonsGmt")
 EXT_CONSUMERS = ("l1tPFTracksFromL1TracksExtended", "l1tGTTInputProducerExtended", "DisplacedVertexProducer")
+OT_DOUBLES = {"rInv", "phi", "tanL", "z0", "d0", "chi2XYRed", "chi2ZRed", "chi2BendRed", "trkMVA1"}
 EXT_TABLES = ("L1TExtTrack", "L1ExtPuppiCand", "L1SC4NGJetCands", "L1puppiJetSC4NG", "L1puppiExtJetSC4", "L1ExtTrack",
               "L1DispVertex", "L1TSmartPixelsExt")
 
@@ -95,6 +97,12 @@ def summarize(path, validate):
         "emulatorCaps": {c.name.value(): c.capPerSubarea.value() for c in getattr(
             getattr(p, "spixSmartPixelsOutputs", None), "truncfloatCaps", [])},
         "missing": list(p.smartPixelsBRGBL.missing),
+        "otColumns": {m.name.value(): {n: getattr(m.variables, n).type.value() for n in m.variables.parameterNames_()}
+                      for lab, m in p.producers_().items() if lab in ("l1tTracksTable", "l1tExtTracksTable")
+                      and lab in scheduled},
+        "brgblTrackColumns": sorted({getattr(m.variables, n).type.value() for lab, m in p.producers_().items()
+                                     if lab.startswith("l1tSmartPixelsBRGBLTrack") and lab.endswith("Table")
+                                     for n in OT_DOUBLES}),
         "meta": p.nanoMetadata.strings.smartPixelsTrack.value()}))
 
 
@@ -147,6 +155,10 @@ if default:
                                             f"l1tSmartPixelsBRGBLTrack{s}Table", f"l1tSmartPixelsBRGBL{s}Table")]
     check(all(lab in default["scheduled"] for lab in labels), "every set's producers and tables are scheduled")
     check(all(lab.endswith("Table") for lab in default["tables"]), "every scheduled table label ends in Table")
+    check(set(default["otColumns"]) == {"L1TTrack"} and all(
+        (t == "double") == (n in OT_DOUBLES) for n, t in default["otColumns"]["L1TTrack"].items()),
+          f"L1TTrack: {sorted(OT_DOUBLES)} as doubles, every other column as before")
+    check(default["brgblTrackColumns"] == ["float"], "the BR-GBL track tables keep those columns as floats")
     ot = {lab: b["inputs"] for lab, b in default["brgbl"].items() if b["type"] == "L1SmartPixelsBRGBLTrackProducer"}
     check(len(ot) == 22 and all(OT in v for v in ot.values()), "every BR-GBL track producer reads the prompt OT tracks")
     bad = [lab for lab, b in default["brgbl"].items() if any(w in v for v in b["inputs"] for w in TRUTH_WORDS)]
@@ -227,6 +239,9 @@ if extended:
     check(all(f"{t}{s}" in extended["names"] for t in ("L1ExtPuppiCand", "L1SC4NGJetCands", "L1puppiJetSC4NG")
               for s in SUFFIX.values()) and {"L1TExtTrack", "L1DispVertex"} <= set(extended["names"]),
           "extendedChain: the extended tables are back, in every chain")
+    check(set(extended["otColumns"]) == {"L1TTrack", "L1TExtTrack"} and all(
+        (t == "double") == (n in OT_DOUBLES) for cols in extended["otColumns"].values() for n, t in cols.items()),
+          "extendedChain: L1TExtTrack's OT columns as doubles too")
     for q, suffix in SUFFIX.items():
         ng = extended["strings"].get(f"l1tSC4NGJetCands{suffix}Table", {})
         check(ng.get("trackTableName") == "L1TExtTrack", f"extendedChain: the {q} SC4NG candidates link into L1TExtTrack")

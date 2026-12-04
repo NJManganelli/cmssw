@@ -8,10 +8,11 @@ repo (`docs/`, `eval_refitq/`) and are cross-referenced per section. Written 202
 latency budget and the sensor payload constraint were made explicit; several
 conclusions recorded earlier in the v2.6 work are corrected below.
 
-## Version discipline: v2p6pre3
+## Version discipline: v2p6pre4
 
-The current state is the pre-release v2p6pre3 (nanoMetadata `smartPixelsVersion` = "v2p6pre3"; from it, BR-GBL is the
-SmartPixels track of the production tier and the refit is a study mode). It is not yet v2p6
+The current state is the pre-release v2p6pre4 (nanoMetadata `smartPixelsVersion` = "v2p6pre4"; from v2p6pre3, BR-GBL is
+the SmartPixels track of the production tier and the refit is a study mode; from v2p6pre4, the OT track inputs are
+stored at the precision TTTrack holds them). It is not yet v2p6
 (the physicist, 2026-11-29, correcting the 2026-11-27 record): v2p6 is minted once enough track, PF-candidate and jet
 inputs exist to train the downstream networks, and those networks are frozen with it. The next schema change after the
 mint becomes v2.7. The pre-release history follows.
