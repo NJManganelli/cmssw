@@ -159,11 +159,24 @@ namespace smartpixels::brgbl {
     auto json = [&](const std::string& name) { return files.json(name); };
     auto forest = [&](const std::string& name) { return std::make_unique<Forest>(files.path(name), files.text(name)); };
 
-    if (files.manifest().contains("arc_length")) {
-      const auto& arc = files.manifest().at("arc_length");
-      if (!arc.is_string() || arc.get<std::string>() != "exact")
-        throw cms::Exception("Configuration") << manifestPath << ": unknown arc length " << arc.dump();
-      arcLength = ArcLength::kExact;
+    // A pre4 payload names its chain's rules; a payload without them is an earlier one, with the earlier rules.
+    if (files.manifest().contains("arc_length"))
+      throw cms::Exception("Configuration") << manifestPath << ": the arc length is read from chain_version";
+    if (files.manifest().contains("chain_version")) {
+      const auto& cv = files.manifest().at("chain_version");
+      auto choice = [&](const std::string& key, const std::vector<std::string>& known) {
+        const nlohmann::json none;
+        const auto& v = cv.is_object() && cv.contains(key) ? cv.at(key) : none;
+        if (!v.is_string() || std::find(known.begin(), known.end(), v.get<std::string>()) == known.end())
+          throw cms::Exception("Configuration") << manifestPath << ": chain_version \"" << key << "\" is " << v.dump();
+        return v.get<std::string>();
+      };
+      choice("chain version", {"pre4"});
+      if (choice("arc_length", {"exact", "d0_free"}) == "exact")
+        arcLength = ArcLength::kExact;
+      if (choice("final_fit_reference", {"step1_d0", "ot"}) == "step1_d0")
+        finalFitReference = FinalFitReference::kStep1D0;
+      choice("narrowed_window_fit", {"drop_undefined_dense", "legacy"});
     }
     if (files.manifest().contains("angle_inputs")) {
       const auto& a = files.manifest().at("angle_inputs");
@@ -481,6 +494,15 @@ namespace smartpixels::brgbl {
     dd = kr * w;
   }
 
+  uint8_t rangeClipped(const Params& fit, const std::array<double, kNPar>& range) {
+    constexpr std::array<int, 4> kClipped{{kD0, kZ0, kRInv, kTanL}};
+    uint8_t mask = 0;
+    for (size_t b = 0; b < kClipped.size(); ++b)
+      if (std::abs(fit[kClipped[b]]) >= range[kClipped[b]])
+        mask |= 1 << b;
+    return mask;
+  }
+
   bool reaches(int surface, double r, double z, const Params& ot, ArcLength arc, double d0Step) {
     const double d0 = ot[kD0], rInv = ot[kRInv];
     const double arg = (d0 + rInv * (r * r + d0 * d0) / 2) / (r * (1 + rInv * d0));
@@ -497,7 +519,7 @@ namespace smartpixels::brgbl {
     const Projection p = project(t, outer);
     const Windows w5 = innerWindows(t, p, store);
     const Rankings inner = rankInner(t, p, w5);
-    return result(t, w1, outer, p, w5, inner, finalFit(t, outer, inner));
+    return result(t, w1, outer, p, w5, inner, finalFit(t, outer, p, inner));
   }
 
   int Chain::crossedPattern(const Windows& w1, const Windows& w5) {
@@ -779,7 +801,7 @@ namespace smartpixels::brgbl {
 
   // The pairs are the surfaces of the fit that have a cluster, in surface order; a combination's leave-out options
   // index into them, and a surface of the entry without a cluster joins the left-out group at no price.
-  FinalFit Chain::finalFit(const OTTrack& t, const OuterStage& outer, const Rankings& inner) const {
+  FinalFit Chain::finalFit(const OTTrack& t, const OuterStage& outer, const Projection& p, const Rankings& inner) const {
     const Constants& k = pl_.constants;
     const FinalTable& table = *pl_.finalTable;
     FinalFit f;
@@ -796,6 +818,9 @@ namespace smartpixels::brgbl {
     }
     if (!f.chosenPattern)
       return f;
+    const bool step1Reference = pl_.finalFitReference == FinalFitReference::kStep1D0;
+    if (step1Reference)
+      f.arcTerm = t.p[kTanL] * (t.p[kD0] * t.p[kD0] - p.track[kD0] * p.track[kD0]) / 2.;
     const double sg = t.eta < 0 ? -1. : 1.;
     f.address =
         table.address(etaBin(std::abs(t.eta)), ptBin4(t.pt), pl_.model->z0Class(t.p[kZ0] * sg), f.chosenPattern);
@@ -853,7 +878,8 @@ namespace smartpixels::brgbl {
         const bool second = option(c, s) == 1 && inner[s].second;
         const Candidate* cl = second ? inner[s].second : top(s, outer, inner);
         x[2 * j] = cl->otU + (second ? move[s].first : 0.);
-        x[2 * j + 1] = cl->otDz + (second ? move[s].second : 0.);
+        const double v = step1Reference ? cl->otDz - f.arcTerm / cl->c->r : cl->otDz;
+        x[2 * j + 1] = v + (second ? move[s].second : 0.);
       }
       IntegerFit r;
       if (group[c] != (1 << ns) - 1)
@@ -928,10 +954,7 @@ namespace smartpixels::brgbl {
       if (res.fit[i] != v)
         info.status |= brgblstatus::kOutputSaturated;
     }
-    constexpr std::array<int, 4> kClipped{{kD0, kZ0, kRInv, kTanL}};
-    for (size_t b = 0; b < kClipped.size(); ++b)
-      if (std::abs(res.fit[kClipped[b]]) >= k.outputRange[kClipped[b]])
-        info.rangeClipped |= 1 << b;
+    info.rangeClipped = rangeClipped(res.fit, k.outputRange);
     Vec5 shift;
     for (int i = 0; i < kNPar; ++i)
       shift(i) = res.fit[i] - t.p[i];
@@ -989,8 +1012,12 @@ namespace smartpixels::brgbl {
       }
       info.attachedPattern |= 1 << s;
       si.clusterIndex = c->c->index;
+      // a cluster of the kept combination carries the z difference the fit used
+      const double v = inFitSurfaces && pl_.finalFitReference == FinalFitReference::kStep1D0
+                           ? c->otDz - f.arcTerm / c->c->r
+                           : c->otDz;
       si.u = c->otU;
-      si.v = c->otDz;
+      si.v = v;
       si.r = c->c->r;
       si.z = c->c->z;
       const Params& ref = isOuter(s) ? t.p : p.track;
@@ -1016,7 +1043,7 @@ namespace smartpixels::brgbl {
       }
       const auto D = pl_.model->jacobian(t.p, c->c->r, pl_.arcLength);
       si.postU = c->otU + D.row(0).dot(shift);
-      si.postV = c->otDz + D.row(1).dot(shift);
+      si.postV = v + D.row(1).dot(shift);
     }
     for (int s = 0; s < kNSurf; ++s)
       info.nCoordinates += 2 * (info.fitPattern >> s & 1);

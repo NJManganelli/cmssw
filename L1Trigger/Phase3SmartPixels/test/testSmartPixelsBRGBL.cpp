@@ -28,7 +28,7 @@ using namespace smartpixels::brgbl;
 
 namespace {
   const std::string kManifest =
-      "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json";
+      "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_mva/manifest.json";
   constexpr ArcLength kFree = ArcLength::kD0Free, kExact = ArcLength::kExact;
   constexpr double kD0Step = 1e-4;
 
@@ -65,14 +65,40 @@ namespace {
     return nlohmann::json::parse(in);
   }
 
-  // the payload with the exact arc length
+  nlohmann::json pre4Rules(const std::string& arc, const std::string& reference) {
+    return {{"chain version", "pre4"},
+            {"arc_length", arc},
+            {"final_fit_reference", reference},
+            {"narrowed_window_fit", "drop_undefined_dense"}};
+  }
+
+  const Payload& rulesPayload(const std::string& name, const std::string& arc, const std::string& reference) {
+    const std::filesystem::path dir = freshDirectory(name);
+    auto man = manifestIn(dir);
+    man["chain_version"] = pre4Rules(arc, reference);
+    std::ofstream(dir / "manifest.json") << man.dump();
+    static std::deque<Payload> read;
+    read.emplace_back((dir / "manifest.json").string());
+    std::filesystem::remove_all(dir);
+    return read.back();
+  }
+
+  // the payload with the step-1 d0 as the final fit's reference and the d0-free arc length
+  const Payload& step1Payload() {
+    static const Payload& p = rulesPayload("brgbl_step1_payload", "d0_free", "step1_d0");
+    return p;
+  }
+
+  // the payload with the exact arc length and the OT helix as the final fit's reference
   const Payload& exactPayload() {
     static const Payload p = [] {
       const std::filesystem::path dir = freshDirectory("brgbl_exact_payload");
       auto man = manifestIn(dir);
-      man["arc_length"] = "exact";
+      man["chain_version"] = pre4Rules("exact", "ot");
       std::ofstream(dir / "manifest.json") << man.dump();
-      return Payload((dir / "manifest.json").string());
+      Payload read((dir / "manifest.json").string());
+      std::filesystem::remove_all(dir);
+      return read;
     }();
     return p;
   }
@@ -297,20 +323,60 @@ TEST_CASE("brgbl manifest refusals", "[brgbl]") {
   std::filesystem::remove_all(tmp);
 }
 
-TEST_CASE("brgbl manifest: the arc length", "[brgbl]") {
+TEST_CASE("brgbl manifest: the pre4 chain rules", "[brgbl]") {
   CHECK(payload().arcLength == kFree);
+  CHECK(payload().finalFitReference == FinalFitReference::kOT);
   CHECK(exactPayload().arcLength == kExact);
-  const std::filesystem::path tmp = freshDirectory("brgbl_arc_refusal_test");
+  CHECK(exactPayload().finalFitReference == FinalFitReference::kOT);
+  const std::filesystem::path tmp = freshDirectory("brgbl_chain_rules_test");
   auto man = manifestIn(tmp);
-  for (const nlohmann::json& arc : {nlohmann::json("d0_free"), nlohmann::json(true), nlohmann::json(nullptr)}) {
-    man["arc_length"] = arc;
+  auto read = [&](const nlohmann::json& rules) {
+    man["chain_version"] = rules;
+    std::ofstream(tmp / "manifest.json") << man.dump();
+    return Payload((tmp / "manifest.json").string());
+  };
+  {
+    const Payload p = read(pre4Rules("exact", "step1_d0"));
+    CHECK(p.arcLength == kExact);
+    CHECK(p.finalFitReference == FinalFitReference::kStep1D0);
+  }
+  CHECK(read(pre4Rules("d0_free", "ot")).arcLength == kFree);
+  auto refused = [&](nlohmann::json rules, const std::string& key) {
+    try {
+      read(rules);
+      FAIL("the chain rules " + rules.dump() + " were accepted");
+    } catch (const cms::Exception& e) {
+      CHECK(e.category() == "Configuration");
+      CHECK(std::string(e.what()).find("\"" + key + "\"") != std::string::npos);
+    }
+  };
+  auto with = [](nlohmann::json j, const std::string& key, const nlohmann::json& value) {
+    j[key] = value;
+    return j;
+  };
+  const auto rules = pre4Rules("exact", "step1_d0");
+  refused(with(rules, "chain version", "pre5"), "chain version");
+  refused(with(rules, "arc_length", "approximate"), "arc_length");
+  refused(with(rules, "arc_length", true), "arc_length");
+  refused(with(rules, "final_fit_reference", nullptr), "final_fit_reference");
+  refused(with(rules, "narrowed_window_fit", "dense"), "narrowed_window_fit");
+  auto missing = rules;
+  missing.erase("narrowed_window_fit");
+  refused(missing, "narrowed_window_fit");
+  refused("pre4", "chain version");
+  refused({{"made", "2026-12-04"}}, "chain version");
+  for (bool withRules : {false, true}) {
+    man["arc_length"] = "exact";
+    if (withRules)
+      man["chain_version"] = rules;
+    else
+      man.erase("chain_version");
     std::ofstream(tmp / "manifest.json") << man.dump();
     try {
       Payload((tmp / "manifest.json").string());
-      FAIL("the arc length " + arc.dump() + " was accepted");
+      FAIL("a top-level arc_length was accepted");
     } catch (const cms::Exception& e) {
-      CHECK(e.category() == "Configuration");
-      CHECK(std::string(e.what()).find("unknown arc length") != std::string::npos);
+      CHECK(std::string(e.what()).find("read from chain_version") != std::string::npos);
     }
   }
   std::filesystem::remove_all(tmp);
@@ -378,6 +444,36 @@ TEST_CASE("brgbl track MVAs: the fixed-point layer rounds half up and saturates"
   CHECK_THROWS(Network(nlohmann::json::parse(R"({"q":8,"inputs":[],"layers":{}})")));
   CHECK_THROWS(Network(nlohmann::json::parse(R"({"q":8,"rounding":"half_to_even","inputs":[],"layers":{}})")));
   CHECK(o[0] == 2.0);
+}
+
+TEST_CASE("brgbl output word: the range clips and their flag", "[brgbl]") {
+  const double inf = std::numeric_limits<double>::infinity(), nan = std::numeric_limits<double>::quiet_NaN();
+  const std::array<double, kNPar> range{{16., 20.47, 0.0072, 3.2, 8.}};
+  CHECK(rangeClipped(Params{1., -3., 0.003, 3., 2.}, range) == 0);
+  CHECK(rangeClipped(Params{16., 0., 0., 1e9, 0.}, range) == 0x1);
+  CHECK(rangeClipped(Params{0., -20.47, 0., 0., 0.}, range) == 0x2);
+  CHECK(rangeClipped(Params{0., 0., -0.0072, 0., 0.}, range) == 0x4);
+  CHECK(rangeClipped(Params{0., 0., 0., 0., 8.}, range) == 0x8);
+  CHECK(rangeClipped(Params{-16., 20.47, 0.0072, 0., -8.}, range) == 0xf);
+  CHECK(rangeClipped(Params{nan, 0., 0., 0., 0.}, range) == 0);
+  CHECK(rangeClipped(Params{-inf, 0., 0., 0., 0.}, range) == 0x1);
+
+  using namespace smartpixels::brgbl::mva;
+  const auto layout = nlohmann::json::parse(
+      R"({"rounding":"half_up","fields":[{"name":"valid","bits":1,"kind":"flag"},
+                    {"name":"setNumber","bits":12,"kind":"set"},
+                    {"name":"rangeClipped","bits":1,"kind":"flag"},
+                    {"name":"reserved","bits":1,"kind":"zero"}]})");
+  const std::map<std::string, std::array<double, 2>> noRanges;
+  const Word w(layout, noRanges, 12);
+  const int f = w.field("rangeClipped");
+  std::vector<int64_t> c(w.fields().size(), 0);
+  c[f] = w.encode(f, 1.);
+  CHECK(w.pack(c)[0] == uint64_t(1) << 13);
+  CHECK(w.unpack(w.pack(c))[f] == 1);
+  c[f] = w.encode(f, 0.);
+  CHECK(w.pack(c)[0] == 0);
+  CHECK(w.fields().back().bits == 192 - 1 - 12 - 1);
 }
 
 TEST_CASE("brgbl output word: pack and decode at the field ends", "[brgbl]") {
@@ -495,7 +591,7 @@ TEST_CASE("brgbl chain: a track without clusters keeps the OT parameters", "[brg
   const Projection p = chain.project(t, outer);
   const Windows w5 = chain.innerWindows(t, p, store);
   const Rankings inner = chain.rankInner(t, p, w5);
-  const FinalFit f = chain.finalFit(t, outer, inner);
+  const FinalFit f = chain.finalFit(t, outer, p, inner);
   const TrackResult res = chain.result(t, w1, outer, p, w5, inner, f);
   CHECK(res.info.fitPattern == 0);
   CHECK(!(res.info.status & smartpixels::brgblstatus::kFitPerformed));
@@ -836,7 +932,7 @@ TEST_CASE("brgbl chain: stage 7 on a constructed track", "[brgbl]") {
     inner[s] = Ranking{{0.9, 0.4}, &w5[s].slots[0], &w5[s].slots[1], 0.9, 0.4};
   const Projection p = chain.project(t, outer);
 
-  const FinalFit f = chain.finalFit(t, outer, inner);
+  const FinalFit f = chain.finalFit(t, outer, p, inner);
   CHECK(f.chosenPattern == 0x0F);
   const auto a = table.address(3, 1, pl.model->z0Class(0.5), 0x0F);
   CHECK(f.address.pattern == a.pattern);
@@ -1072,7 +1168,7 @@ TEST_CASE("brgbl chain: a pair with one cluster, ties, the maximum cost, the mov
     k.add(kIL1, 2.78, 3e-4, 1e-3);
     k.add(kIL2, 5.91, -2e-4, 5e-4);
     k.finish();
-    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    const FinalFit f = chain.finalFit(k.t, k.outer, Projection(), k.inner);
     REQUIRE(f.best >= 0);
     CHECK(f.skips[9] == 0);
     CHECK(f.cost[9] == f.cost[0]);
@@ -1097,7 +1193,7 @@ TEST_CASE("brgbl chain: a pair with one cluster, ties, the maximum cost, the mov
                         std::make_pair(kIL2, 5.91)})
       k.add(s, r, 50., 50.);
     k.finish();
-    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    const FinalFit f = chain.finalFit(k.t, k.outer, Projection(), k.inner);
     for (int c = 0; c < kNCombinations; ++c)
       CHECK(f.atMaximumCost[c]);
     CHECK(f.best == 0);
@@ -1115,12 +1211,62 @@ TEST_CASE("brgbl chain: a pair with one cluster, ties, the maximum cost, the mov
     k.add(kIL1, 3.30, -2e-3, 4e-3);
     k.add(kIL2, 5.91, -2e-4, 5e-4);
     k.finish();
-    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    const FinalFit f = chain.finalFit(k.t, k.outer, Projection(), k.inner);
     REQUIRE(f.chi2[0] == top);
     const IntegerFit unmoved = expectedFit(pl, k, f, {{1, 0, 0, 0}});
     CHECK(!unmoved.atMaximumCost());
     CHECK(f.chi2[3] == unmoved.chi2);
   }
+}
+
+TEST_CASE("brgbl final fit: the z differences moved to the step-1 d0", "[brgbl]") {
+  const Payload& legacy = payload();
+  const Payload& moved = step1Payload();
+  Constructed k(*legacy.model, 3, 1, 4);
+  k.add(kIL3, 10.23, 2e-4, -3e-4);
+  k.add(kIL4, 14.42, -1e-4, 2e-4);
+  k.add(kIL1, 2.78, 3e-4, 1e-3);
+  k.add(kIL1, 3.30, -2e-3, 4e-3);
+  k.add(kIL2, 5.91, -2e-4, 5e-4);
+  k.finish();
+  Projection p;
+  p.track = k.t.p;
+  p.track[kD0] = 0.4;
+  const FinalFit fMoved = Chain(moved, true).finalFit(k.t, k.outer, p, k.inner);
+  REQUIRE(fMoved.best >= 0);
+  const TrackResult rMoved = Chain(moved, true).result(k.t, k.w1, k.outer, p, k.w5, k.inner, fMoved);
+  const double arcTerm = k.t.p[kTanL] * (k.t.p[kD0] * k.t.p[kD0] - 0.4 * 0.4) / 2.;
+  CHECK(fMoved.arcTerm == arcTerm);
+  REQUIRE(arcTerm != 0.);
+  CHECK(Chain(legacy, true).finalFit(k.t, k.outer, p, k.inner).arcTerm == 0.);
+  CHECK(!fMoved.atMaximumCost[fMoved.best]);
+
+  const FinalFit fLegacy = Chain(legacy, true).finalFit(k.t, k.outer, p, k.inner);
+  CHECK(fMoved.correction != fLegacy.correction);
+  const TrackResult rLegacy = Chain(legacy, true).result(k.t, k.w1, k.outer, p, k.w5, k.inner, fLegacy);
+
+  // the same fit through the OT reference, with every candidate's z difference moved by hand
+  for (Windows* w : {&k.w1, &k.w5})
+    for (auto& win : *w)
+      for (auto& c : win.slots)
+        c.otDz = c.otDz - arcTerm / c.c->r;
+  const FinalFit fHand = Chain(legacy, true).finalFit(k.t, k.outer, p, k.inner);
+  CHECK(fMoved.best == fHand.best);
+  CHECK(fMoved.chi2 == fHand.chi2);
+  CHECK(fMoved.correction == fHand.correction);
+  CHECK(fMoved.moved == fHand.moved);
+  const TrackResult rHand = Chain(legacy, true).result(k.t, k.w1, k.outer, p, k.w5, k.inner, fHand);
+  int fitted = 0;
+  for (int s = 0; s < kNSurf; ++s)
+    if (rMoved.surfaces[s].flags & smartpixels::brgblflag::kInFit) {
+      ++fitted;
+      CHECK(rMoved.surfaces[s].v == rHand.surfaces[s].v);
+      CHECK(rMoved.surfaces[s].postV == rHand.surfaces[s].postV);
+      if (rLegacy.surfaces[s].flags & smartpixels::brgblflag::kInFit &&
+          rLegacy.surfaces[s].choice == rMoved.surfaces[s].choice)
+        CHECK(rMoved.surfaces[s].v != rLegacy.surfaces[s].v);
+    }
+  CHECK(fitted >= 3);
 }
 
 TEST_CASE("brgbl chain: a cluster outside the stored pattern, and a third kept outer cluster, are attached unfitted",
@@ -1144,7 +1290,7 @@ TEST_CASE("brgbl chain: a cluster outside the stored pattern, and a third kept o
       if (pattern >> s & 1)
         k.add(s, kSurfaceRadius[s], 1e-4, 1e-4);
     k.finish();
-    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    const FinalFit f = chain.finalFit(k.t, k.outer, Projection(), k.inner);
     CHECK(f.chosenPattern == pattern);
     CHECK(f.fitSurfaces == (pattern & f.address.pattern));
     const TrackResult res = chain.result(k.t, k.w1, k.outer, Projection(), k.w5, k.inner, f);
@@ -1167,7 +1313,7 @@ TEST_CASE("brgbl chain: a cluster outside the stored pattern, and a third kept o
     k.finish();
     const Projection p = chain.project(k.t, k.outer);
     CHECK(p.nOuter == 2);
-    const FinalFit f = chain.finalFit(k.t, k.outer, k.inner);
+    const FinalFit f = chain.finalFit(k.t, k.outer, p, k.inner);
     CHECK(!(f.chosenPattern >> kID3 & 1));
     const TrackResult res = chain.result(k.t, k.w1, k.outer, p, k.w5, k.inner, f);
     CHECK(res.surfaces[kID3].flags & smartpixels::brgblflag::kUsed);
@@ -1440,7 +1586,7 @@ TEST_CASE("brgbl model: the kept angle widths, and no width that is not finite",
 }
 
 TEST_CASE("brgbl sensor frame: the angle payloads and their windows", "[brgbl]") {
-  const std::string base = "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_angle_";
+  const std::string base = "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_angle_";
   for (const auto& [name, alpha, beta] : {std::make_tuple("both_angles_local", true, true),
                                           std::make_tuple("bending_only", true, false),
                                           std::make_tuple("nonbending_only", false, true),
