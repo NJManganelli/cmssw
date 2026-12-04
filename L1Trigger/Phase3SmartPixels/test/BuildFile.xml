@@ -9,6 +9,7 @@
 </bin>
 <test name="testConfigHygiene" command="python3 ${CMSSW_BASE}/src/L1Trigger/Phase3SmartPixels/test/testConfigHygiene.py"/>
 <test name="testCrabDatasetCampaign" command="python3 ${CMSSW_BASE}/src/L1Trigger/Phase3SmartPixels/test/testCrabDatasetCampaign.py"/>
+<test name="testGeneratorRefusals" command="python3 ${CMSSW_BASE}/src/L1Trigger/Phase3SmartPixels/test/testGeneratorRefusals.py"/>
 <test name="testBRGBLConfig" command="python3 ${CMSSW_BASE}/src/L1Trigger/Phase3SmartPixels/test/testBRGBLConfig.py"/>
 <bin file="testSmartPixelsOutputEmulator.cpp" name="testSmartPixelsOutputEmulator">
   <use name="catch2"/>
