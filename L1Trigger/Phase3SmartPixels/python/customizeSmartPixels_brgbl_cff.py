@@ -26,7 +26,7 @@ BRGBL_ANGLE_SCENARIOS = ("both-angles", "both-angles-local", "bending-only", "no
 _ANGLE_PAYLOAD_NAME = {"both-angles-local": "both_angles_local", "bending-only": "bending_only",
                        "non-bending-only": "nonbending_only", "neither": "no_angles"}
 # the training of the payload sets read by name (brgblPayloadManifest); one switch for a retrained set of all scenarios
-BRGBL_PAYLOAD_TRAINING = "canon_v6"
+BRGBL_PAYLOAD_TRAINING = "elements"
 BRGBL_PAYLOAD_DETECTORS = ("AAAA",)
 BRGBL_MVAS = ("six+five", "six")
 BRGBL_OT_TRACKS = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks")
