@@ -36,7 +36,8 @@ namespace {
     const auto start = std::chrono::steady_clock::now();
     auto p = std::make_unique<const bg::Payload>(manifest);
     const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
-    edm::LogInfo("SmartPixelsBRGBL") << "payload " << p->manifestPath << " (manifest md5 " << p->manifestMd5
+    edm::LogInfo("SmartPixelsBRGBL") << "payload " << p->files.manifestPath() << " (manifest md5 "
+                                     << p->files.manifestMd5()
                                      << "): " << p->finalTable->size() << " final-fit entries, "
                                      << p->step1Table->size() << " step-1 keys (" << p->step1Table->invalid()
                                      << " invalid), built in " << seconds.count() << " s";
@@ -86,6 +87,8 @@ L1SmartPixelsBRGBLTrackProducer::L1SmartPixelsBRGBLTrackProducer(const edm::Para
       tracksPut_(produces<L1TrackCollection>("Level1TTTracks")),
       otPut_(produces<std::vector<TTTrackRef>>("Level1TTTracks")),
       sidecarPut_(produces<smartpixels::BRGBLSidecar>()) {
+  payload_->files.requireScenarios(cfg.getParameter<std::string>("detectorScenario"),
+                                   cfg.getParameter<std::string>("quantizationScenario"));
   if (cfg.getParameter<bool>("sentSlopeEdge")) {
     if (payload_->angleForm != bg::AngleForm::kLocal)
       throw cms::Exception("Configuration") << "sentSlopeEdge applies to a sensor-frame (angle scenario) payload only";
@@ -114,7 +117,7 @@ void L1SmartPixelsBRGBLTrackProducer::produce(edm::StreamID, edm::Event& iEvent,
     const auto* pdu = s >= 0 ? dynamic_cast<const PixelGeomDetUnit*>(geom.idToDet(DetId(dsv.detId()))) : nullptr;
     for (const auto& rh : dsv) {
       const int i = index++;
-      if (pdu == nullptr || rh.notSent())
+      if (pdu == nullptr || rh.notSent() || (payload_->files.offSurfaces() >> s & 1))
         continue;
       const auto gp = pdu->toGlobal(rh.localPosition());
       const auto gc = smartpixels::toGlobalCylindrical(gp);
@@ -205,6 +208,10 @@ void L1SmartPixelsBRGBLTrackProducer::fillDescriptions(edm::ConfigurationDescrip
   desc.add<std::string>("payloadManifest",
                         "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_mva/manifest.json")
       ->setComment("plain path or FileInPath of the payload manifest");
+  desc.add<std::string>("detectorScenario", "AAAA")
+      ->setComment("the set's detector scenario (the job's active layers); the payload must be made for it");
+  desc.add<std::string>("quantizationScenario", "notruncfloat")
+      ->setComment("the quantization scenario of the rec hits; the payload must be made for it");
   desc.add<bool>("readWidths", true)->setComment("the board's read widths on the outer surfaces");
   desc.add<bool>("sentSlopeEdge", false)
       ->setComment(

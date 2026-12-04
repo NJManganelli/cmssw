@@ -127,6 +127,8 @@ L1SmartPixelsBRGBLTrackMVAProducer::L1SmartPixelsBRGBLTrackMVAProducer(const edm
       correctedPut_(produces<L1TrackCollection>("Level1TTTracksCorrected")) {
   if (!mvas_)
     return;
+  mvas_->files.requireScenarios(cfg.getParameter<std::string>("detectorScenario"),
+                                cfg.getParameter<std::string>("quantizationScenario"));
   const auto& manifest = mvas_->files.manifest();
   const int64_t sets = manifest.at("sets").at("final").get<int64_t>();
   if (sets > mvas_->word.outOfRangeCode())
@@ -247,6 +249,10 @@ void L1SmartPixelsBRGBLTrackMVAProducer::fillDescriptions(edm::ConfigurationDesc
       ->setComment("the BR-GBL tracks; their OT-track references and sidecar come from the same module");
   desc.add<std::string>("payloadManifest",
                         "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_mva/manifest.json");
+  desc.add<std::string>("detectorScenario", "AAAA")
+      ->setComment("the set's detector scenario; the payload must be made for it (not checked with mvaAbsent)");
+  desc.add<std::string>("quantizationScenario", "notruncfloat")
+      ->setComment("the set's quantization scenario; the payload must be made for it (not checked with mvaAbsent)");
   desc.add<std::string>("wordLayout", "common_word192.json");
   desc.add<int>("setNumberBits", 12)
       ->setComment("width of the set number, at least the layout's; all ones: no set, all ones - 1: out of range");
