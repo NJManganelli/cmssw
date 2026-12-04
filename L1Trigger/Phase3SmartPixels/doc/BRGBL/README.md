@@ -110,14 +110,42 @@ come from the payload; nothing is computed from a fit model in the job.
 
 The cluster indices are entries of `L1TSmartPixelsCluster`. No BR-GBL table has a truth column.
 
+## Detector scenarios
+
+A set's detector scenario `<det>` (in the nano the mask tag's, `@SPActiveLayers<det>`) names its switched-off surfaces:
+letter k stands for layer ILk and disc IDk, `A` active, `I` switched off; `IIII`, which leaves no surface, is refused.
+A switched-off surface is never fetched: the track producer does not read its clusters (their cluster-table indices
+stay unused) and the chain opens no window there, before any table is read, so the track crosses none of it. The rest
+follows from that:
+- the disc pair ranker's type comes from the first crossed outer surface that is on and its region from the crossed
+  surfaces that are on; a switched-off pair member enters as not crossed, so with ID4 off (AAAI) the ranker scores
+  ID3 alone, with ID3 off (AAIA) ID4 alone;
+- step 1 and the outer check have only the outer surfaces that are on (AAAI: at most one cluster, on IL3 or ID3), the
+  inner windows and ranking only the inner surfaces that are on (with none, IIAA, no inner top);
+- the crossed bits (the sidecar's flag, the output word's `crossed` field) and the MVAs' crossing inputs are 0 on a
+  switched-off surface; the MVAs' crossing count, largest window and truncation flag count the surfaces that are on.
+
+The rounds are AAAA's lists less the switched-off surfaces. A payload keeps AAAA's layout (every table, ranker and
+window cell, read and checked as for AAAA); its switched-off surfaces' cells and entries are never addressed. Its
+manifest names its `detector_scenario` (AAAA when it names none) and `quantization_scenario`, and its `file_prefix`
+begins with `<det>_<quant>_`; with a switched-off surface its `chain_version` must name `switched_off_window` and
+`round_lists`. The track and MVA producers refuse a payload of another scenario than their `detectorScenario` and
+`quantizationScenario`, which `addSmartPixelsBRGBL` sets from the set.
+
+The track's crossing radii (the sidecar's radii, the nano's `radius<k>` columns, the start-radius output's first
+radius) stay the geometric crossings of all eight surfaces, switched off or not, as in the reference.
+
 ## Payload
 
-One flat folder per payload set, found by `edm::FileInPath` (or a plain path). An AAAA set reads
-`brgblPayloadManifest(quant, angle, training)`:
-`L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_<training>_<kind>/manifest.json`, `<kind>` = `mva`
-(notruncfloat, both-angles), `<quant>` (trunc, both-angles) or `angle_[<quant>_]<angle>` (`both_angles_local`,
-`bending_only`, `nonbending_only`, `no_angles`). `<training>` is `BRGBL_PAYLOAD_TRAINING` (`elements`: the four-surface
-integer design trained on the Elements samples; `canon_v6`, the earlier training, has no cap-scenario sets) or
+One flat folder per payload set, found by `edm::FileInPath` (or a plain path). A set reads
+`brgblPayloadManifest(quant, angle, training, detector)`:
+`L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_<training>_<det>_<kind>/manifest.json`, `<kind>` =
+`mva` (notruncfloat, both-angles), `<quant>` (trunc, both-angles) or `angle_[<quant>_]<angle>` (`both_angles_local`,
+`bending_only`, `nonbending_only`, `no_angles`); an extended set's training is `<training>ext`. The trainings whose
+set names carry no detector scenario (`BRGBL_BARE_TRAININGS`: `elements`, the four-surface integer design trained on
+the Elements samples, and `canon_v6`, the earlier training without cap-scenario sets) have AAAA sets only,
+`..._<training>_<kind>`; an extended training is never one of them. A manifest given in `payloadManifests` must be of
+the set's detector and quantization scenarios. `<training>` is `BRGBL_PAYLOAD_TRAINING` (`elements`) or
 `brgbl={'payloadTraining': ...}`; a set named in
 `payloadManifests` reads that manifest instead. A set whose payload set is not installed is refused when the process
 description is made (`validateBRGBL`), so a later call can still change the sets or the training. The
@@ -138,6 +166,9 @@ final fit's reference.
   keep the difference against the OT helix.
 - `narrowed_window_fit`: `drop_undefined_dense` or `legacy`, how the narrowed windows were derived; the core reads
   them the same way (a track whose projection has no outer cluster takes the OT-only window, never a narrowed cell).
+- `switched_off_window`: `zero` (the switched-off surfaces' narrowed-window cells, never read) and `round_lists`:
+  `aaaa` (AAAA's round lists less the switched-off surfaces; the reassigned rounds of the AAII design are refused):
+  optional for AAAA, required of a detector scenario's payload.
 
 With the exact arc length:
 - a window admits a cluster only where the arc length to its radius on the reference helix exists;
@@ -157,8 +188,10 @@ With the exact arc length:
   width and keep-nearest ties, the pair ranker's candidates, the chord clamp, a track without clusters, the manifest
   refusals, the forests' splitting convention and split values, the encoders, the fixed-point layer and its
   rounding, the output word, the exact arc length (points on a constructed helix, the d0 = 0 limit, the reach, the
-  windows and the fit derivatives of an exact payload) and its manifest key. The cases that need the payload skip
-  when it is not installed.
+  windows and the fit derivatives of an exact payload) and its manifest key, the detector scenarios (the manifest's
+  scenarios and their refusals, a switched-off surface never fetched or crossed, the pair ranker with a switched-off
+  member, the pair type from the surfaces that are on, an empty inner or outer round). The cases that need the
+  payload skip when it is not installed.
 - `test/testBRGBLConfig.py`: the configuration checks and refusals of BR-GBL mode (`scram b runtests`; without the
   default payload sets installed it says that it did not check their acceptance).
 - `test/brgblNanoClosure.cpp`: runs the core on the OT tracks and clusters of a nano file and writes every stage per

@@ -123,6 +123,10 @@ namespace smartpixels::brgbl {
   public:
     explicit Payload(const std::string& manifest);
 
+    // The manifest, with the detector scenario: no window is opened on its switched-off surfaces, so they are never
+    // crossed, and their window cells, rankers and table entries are never read.
+    PayloadFiles files;
+
     AngleForm angleForm = AngleForm::kGlobal;
     ArcLength arcLength = ArcLength::kD0Free;
     FinalFitReference finalFitReference = FinalFitReference::kOT;
@@ -136,7 +140,6 @@ namespace smartpixels::brgbl {
     std::unique_ptr<Model> model;
     std::unique_ptr<FinalTable> finalTable;
     std::unique_ptr<Step1Table> step1Table;
-    std::string manifestPath, manifestMd5;
   };
 
   struct OTTrack {

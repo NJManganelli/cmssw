@@ -151,10 +151,8 @@ namespace smartpixels::brgbl {
     }
   }  // namespace
 
-  Payload::Payload(const std::string& manifest) {
-    const PayloadFiles files(manifest);
-    manifestPath = files.manifestPath();
-    manifestMd5 = files.manifestMd5();
+  Payload::Payload(const std::string& manifest) : files(manifest) {
+    const std::string& manifestPath = files.manifestPath();
     const std::string& prefix = files.prefix();
     auto json = [&](const std::string& name) { return files.json(name); };
     auto forest = [&](const std::string& name) { return std::make_unique<Forest>(files.path(name), files.text(name)); };
@@ -177,7 +175,14 @@ namespace smartpixels::brgbl {
       if (choice("final_fit_reference", {"step1_d0", "ot"}) == "step1_d0")
         finalFitReference = FinalFitReference::kStep1D0;
       choice("narrowed_window_fit", {"drop_undefined_dense", "legacy"});
-    }
+      // required of a detector scenario's payload; the chain implements AAAA's round lists only
+      if (files.offSurfaces() || cv.contains("switched_off_window"))
+        choice("switched_off_window", {"zero"});
+      if (files.offSurfaces() || cv.contains("round_lists"))
+        choice("round_lists", {"aaaa"});
+    } else if (files.offSurfaces())
+      throw cms::Exception("Configuration")
+          << manifestPath << ": the payload of " << files.detectorScenario() << " names no chain_version";
     if (files.manifest().contains("angle_inputs")) {
       const auto& a = files.manifest().at("angle_inputs");
       if (a.at("form").get<std::string>().rfind("local", 0) != 0)
@@ -535,6 +540,8 @@ namespace smartpixels::brgbl {
     const double absEta = std::abs(t.eta);
     Windows w;
     for (int s = 0; s < kNSurf; ++s) {
+      if (pl_.files.offSurfaces() >> s & 1)
+        continue;
       const OTWindowTable& tab = isOuter(s) ? *pl_.outerWindows : *pl_.innerWindows;
       const auto rRef = crossing(s, t.p);
       if (!rRef)
@@ -720,6 +727,8 @@ namespace smartpixels::brgbl {
     const double absEta = std::abs(t.eta);
     Windows w;
     for (int s : kInner) {
+      if (pl_.files.offSurfaces() >> s & 1)
+        continue;
       const auto rRef = crossing(s, p.track);
       if (!rRef)
         continue;
