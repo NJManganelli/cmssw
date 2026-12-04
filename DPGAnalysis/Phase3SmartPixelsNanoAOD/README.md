@@ -203,7 +203,7 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   sub-area instead of 3 (the same ranking, so nested), both-angles only, with their chains; `chainScenarios` without
   them keeps their sets and drops their chains. Their payloads are their own (`…_<training>_onetruncfloat`,
   `…_twotruncfloat`; the Elements training only): with another `payloadTraining`, leave them out of `quantScenarios`
-  or give them in `payloadManifests`, or the job is refused.
+  or give a payload set of that scenario in `payloadManifests`, or the job is refused.
 - **Extended sets** (`extendedSets`, a list of quantization scenarios; none by default, not in the production recipe):
   a both-angles BR-GBL set on the OT extended tracks per scenario, with its payload of the training
   `<payloadTraining>ext` (`'<det>:<quant>:extended'` in `payloadManifests`). It writes
@@ -212,7 +212,13 @@ cmsDriver.py spx -s NANO:@L1TSPStudyNanoBRGBL+@SPActiveLayersAAAA $COMMON \
   the GTT columns `L1TTrack` has (they read the extended chain's GTT input). No downstream chain reads an extended set,
   and the extended chain's tables stay out (the real board runs one track collection; two are a study configuration).
   A later call that drops an extended set gives `payloadManifests` and `mvaAbsent` again without its key.
-- **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training)`; `payloadTraining` (default
+- **Detector scenario:** the mask tag's. Its switched-off surfaces are never fetched or crossed (`doc/BRGBL/README.md`
+  in L1Trigger/Phase3SmartPixels, "Detector scenarios"), and every set reads that scenario's payload; one job per
+  detector scenario. For example `@SPActiveLayersAAAI` with `brgbl={'quantScenarios': ['trunc4444'],
+  'angleScenarios': ['both-angles'], 'payloadTraining': 'elements_pre4v4'}` reads
+  `brgbl_v1_four_surface_integer_elements_pre4v4_AAAI_trunc4444`. The trainings whose set names carry no detector
+  scenario (`elements`, `canon_v6`) have AAAA sets only.
+- **Payloads** are read by name, `brgblPayloadManifest(quant, angle, training, detector)`; `payloadTraining` (default
   `BRGBL_PAYLOAD_TRAINING`) switches every set to another training. A job whose sets name a payload set that is not
   installed is refused when its process description is made (cmsRun), with the list of the missing sets.
 - `nanoMetadata`: `smartPixelsTrack` (each chain's set), `smartPixelsBRGBLSets`, `smartPixelsBRGBLPayloads`.

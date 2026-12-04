@@ -9,7 +9,8 @@ notruncfloat and quantScenarioSuffix(q) otherwise, <A> empty for both-angles (th
 suffix otherwise (the sensor frame). They read the prompt OT tracks (an extended set the extended ones) and the rec
 hits, never a refit producer. An extended set (extendedSets, both-angles only) is labelled
 l1tSmartPixelsBRGBLExtTrackProducer<det><Q> and l1tSmartPixelsBRGBLExtTrackMVAProducer<det><Q>, its payload of the
-training <training>ext.
+training <training>ext. A detector scenario's switched-off surfaces (letter k for layer ILk and disc IDk, I switched
+off) are never fetched: their clusters are not read, the track crosses none of them.
 
 copySmartPixelsBRGBLChains copies the L1 emulation downstream of one set's tracks for other sets.
 """
@@ -30,7 +31,11 @@ _ANGLE_PAYLOAD_NAME = {"both-angles-local": "both_angles_local", "bending-only":
                        "non-bending-only": "nonbending_only", "neither": "no_angles"}
 # the training of the payload sets read by name (brgblPayloadManifest); one switch for a retrained set of all scenarios
 BRGBL_PAYLOAD_TRAINING = "elements"
-BRGBL_PAYLOAD_DETECTORS = ("AAAA",)
+# the trainings whose set names carry no detector scenario: AAAA sets only
+BRGBL_BARE_TRAININGS = ("elements", "canon_v6")
+# every active-layer mask but IIII, which leaves no surface
+BRGBL_DETECTORS = tuple(m for m in (a + b + c + d for a in "AI" for b in "AI" for c in "AI" for d in "AI")
+                        if m != "IIII")
 BRGBL_MVAS = ("six+five", "six")
 BRGBL_OT_TRACKS = cms.InputTag("l1tTTTracksFromTrackletEmulation", "Level1TTTracks")
 BRGBL_OT_EXT_TRACKS = cms.InputTag("l1tTTTracksFromExtendedTrackletEmulation", "Level1TTTracks")
@@ -42,15 +47,18 @@ BRGBL_CHAIN_TASK = "l1tSmartPixelsBRGBLChainTask"
 _NOT_DOWNSTREAM_TYPES = INJECTOR_PROTECTED_TYPES + ("L1SmartPixelsBRGBLTrackMVAProducer",)
 
 
-def brgblPayloadManifest(quant, angle="both-angles", training=BRGBL_PAYLOAD_TRAINING):
-    """The payload set of an AAAA set: brgbl_v1_four_surface_integer_<training>_<kind>, <kind> = mva (notruncfloat,
+def brgblPayloadManifest(quant, angle="both-angles", training=BRGBL_PAYLOAD_TRAINING, detector="AAAA"):
+    """The payload set brgbl_v1_four_surface_integer_<training>_<detector>_<kind>, <kind> = mva (notruncfloat,
     both-angles), <quant> (trunc or cap scenario, both-angles) or angle_[<quant>_]<angle> (the other angle scenarios;
-    no cap scenario)."""
+    no cap scenario). A training of BRGBL_BARE_TRAININGS names its AAAA sets without the detector scenario; it has no
+    other. An extended set's training, <training>ext, is never one of them."""
     if angle == "both-angles":
         kind = "mva" if quant == "notruncfloat" else quant
     else:
         kind = "angle_" + ("" if quant == "notruncfloat" else quant + "_") + _ANGLE_PAYLOAD_NAME[angle]
-    return f"L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_{training}_{kind}/manifest.json"
+    name = f"{training}_{kind}" if training in BRGBL_BARE_TRAININGS and detector == "AAAA" else \
+        f"{training}_{detector}_{kind}"
+    return f"L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_{name}/manifest.json"
 
 
 def brgblAngleSuffix(angle):
@@ -133,9 +141,14 @@ class _BRGBLState(cms.PSet):
 def validateBRGBL(state):
     if list(state.missing):
         caps = any(f"_{q}/manifest.json" in m for m in state.missing for q in QUANT_CAP_SCENARIOS)
+        bare = any(f"_integer_{t}_{d}_" in m for m in state.missing for t in BRGBL_BARE_TRAININGS
+                   for d in BRGBL_DETECTORS if d != "AAAA")
         raise RuntimeError(f"BR-GBL: {len(state.missing)} payload set(s) not installed: {', '.join(state.missing)}"
                            + (" (a cap scenario without a set in this training: leave it out of quantScenarios, or "
-                              "extendedSets for an extended set, or give it in payloadManifests)" if caps else ""))
+                              "extendedSets for an extended set, or give a payload set of that scenario in "
+                              "payloadManifests)" if caps else "")
+                           + (f" (the trainings {', '.join(BRGBL_BARE_TRAININGS)} have AAAA sets only: give a "
+                              "payloadTraining with this detector scenario's sets)" if bare else ""))
 
 
 def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRGBL_QUANT_SCENARIOS,
@@ -146,15 +159,20 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     a set configured by an earlier call and not by this one is removed. A cap scenario (onetruncfloat, twotruncfloat)
     has the both-angles set only.
 
-    Each set reads brgblPayloadManifest(quant, angle, payloadTraining) (detector scenarios of BRGBL_PAYLOAD_DETECTORS),
-    unless payloadManifests gives {"<det>:<quant>": manifest} (both-angles) or {"<det>:<quant>:<angle>": manifest}.
-    A payload set that is not installed is refused when the process description is made (validateBRGBL). mvaAbsent:
-    set keys (as in payloadManifests) whose MVA producer writes empty records (no model for that track set).
+    Each set reads brgblPayloadManifest(quant, angle, payloadTraining, detector), unless payloadManifests gives
+    {"<det>:<quant>": manifest} (both-angles) or {"<det>:<quant>:<angle>": manifest}, a payload set of the set's
+    detector and quantization scenarios (the producers refuse another). A payload set that is not installed is refused
+    when the process description is made (validateBRGBL). mvaAbsent: set keys (as in payloadManifests) whose MVA
+    producer writes empty records (no model for that track set).
 
     extendedSets: quantization scenarios with a both-angles set on the extended OT tracks as well, keyed
     '<det>:<quant>:extended', reading brgblPayloadManifest(quant, 'both-angles', payloadTraining + 'ext')."""
     if isinstance(detectorScenarios, str) or not detectorScenarios or len(set(detectorScenarios)) != len(detectorScenarios):
         raise ValueError(f"BR-GBL: the detector scenarios are a non-empty list without repeats, not {detectorScenarios!r}")
+    unknown = [d for d in detectorScenarios if d not in BRGBL_DETECTORS]
+    if unknown:
+        raise ValueError(f"BR-GBL: unknown detector scenario {unknown[0]!r}: four letters A (active) or I (switched off), "
+                         "not IIII")
     checkBRGBLScenarios(quantScenarios, angleScenarios)
     if not isinstance(extendedSets, (list, tuple)) or len(set(extendedSets)) != len(extendedSets) or \
             set(extendedSets) - set(BRGBL_QUANT_SCENARIOS):
@@ -185,10 +203,7 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
     manifests = {}
     for key, det, q, a, training in [(brgblSetKey(*s), *s, payloadTraining) for s in sets] + \
             [(brgblExtSetKey(*s), *s, "both-angles", payloadTraining + "ext") for s in extSets]:
-        manifests[key] = (payloadManifests or {}).get(key) or (
-            brgblPayloadManifest(q, a, training) if det in BRGBL_PAYLOAD_DETECTORS else None)
-        if manifests[key] is None:
-            raise ValueError(f"BR-GBL: no payload set for {key}: give it in payloadManifests")
+        manifests[key] = (payloadManifests or {}).get(key) or brgblPayloadManifest(q, a, training, det)
     if not hasattr(process, "smartPixelsBRGBL"):
         process.smartPixelsBRGBL = _BRGBLState(sets=cms.vstring(), payloads=cms.vstring(), missing=cms.vstring())
     if not hasattr(process, BRGBL_TASK):
@@ -215,6 +230,8 @@ def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRG
         t.tracks = tracks
         t.recHits = recHits
         t.payloadManifest = manifest
+        t.detectorScenario = m.detectorScenario = det
+        t.quantizationScenario = m.quantizationScenario = q
         t.readWidths = hardwareLimits
         t.expectedOTFitParameters = expectedOTFitParameters
         # the sensor frame without truncation applies the emulator's edge rule to the rec hits' slopes; the

@@ -21,7 +21,11 @@ cmsDriver (--no_exec); without the default payload sets installed, every check r
  (f) extended sets (extendedSets): the set on the OT extended tracks with its payload, its tables and the extended
      tracks' own (and nothing downstream of them) added to the default's, the metadata; the payload name, mvaAbsent, a
      cap scenario's emulator cap; on then off, with the extended chain on then off; refusals (not a list, an unknown
-     scenario, an extended OT fit with another parameter count, extended tracks not rebuilt).
+     scenario, an extended OT fit with another parameter count, extended tracks not rebuilt);
+ (g) detector scenarios: the payload names with the detector scenario (the trainings without it bare, AAAA
+     only); each producer names its set's detector and quantization scenarios; a job per single-pair-off mask reads
+     that scenario's sets; refusals (an earlier training's other scenario, IIII outside the nano, where IIII is the
+     passthrough control).
   python3 $CMSSW_BASE/src/L1Trigger/Phase3SmartPixels/test/testBRGBLConfig.py
 """
 import json
@@ -180,6 +184,9 @@ if default:
         recHits = "spixSmartPixelsRecHits" if q == "notruncfloat" else f"spixSmartPixelsOutputs:{q}"
         check(payload in t["inputs"] and payload in m["inputs"] and any(recHits in v for v in t["inputs"]),
               f"the set {s} reads its own payload and rec hits")
+        check(all("detectorScenario = cms.string('AAAA')" in x["dump"]
+                  and f"quantizationScenario = cms.string('{q}')" in x["dump"] for x in (t, m)),
+              f"the set {s}'s producers name its detector and quantization scenarios")
         edge = a != "both-angles" and q == "notruncfloat"
         check(f"sentSlopeEdge = cms.bool({edge})" in t["dump"],
               f"the set {s} applies the edge rule to its rec hits' slopes: {edge}")
@@ -239,7 +246,7 @@ if stored:
 driver("badchain", BASE, NP + f"smartPixelsNanoParams(process, brgbl={{'quantScenarios': {NOCAP!r}, "
        "'chainScenarios': ['onetruncfloat']})",
        expect_fail="chainScenarios")
-GIVEN = brgblPayloadManifest("truncfloat")
+GIVEN = brgblPayloadManifest("trunc4744", training="canon_v6")
 given = driver("givenpayload", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', "
                f"'trunc4744'], 'angleScenarios': ['both-angles'], 'payloadManifests': {{'AAAA:trunc4744': '{GIVEN}'}}}})")
 if given:
@@ -304,12 +311,12 @@ if nocap:
     check(len(nocap["sets"]) == 20 and nocap["emulatorCaps"] == {}
           and not any(lab.endswith(("Onetruncfloat", "Twotruncfloat")) for lab in nocap["producers"]),
           "the canon_v6 training without the cap scenarios: 20 sets, no cap module, no emulator cap")
-CAPGIVEN = brgblPayloadManifest("truncfloat")
-capsgiven = driver("capsgiven", BASE, NP + "smartPixelsNanoParams(process, brgbl={'payloadManifests': {"
-                   + ", ".join(f"'AAAA:{q}': '{CAPGIVEN}'" for q in CAPQ) + "}})")
+CAPGIVEN = {q: brgblPayloadManifest(q) for q in CAPQ}
+capsgiven = driver("capsgiven", BASE, NP + "smartPixelsNanoParams(process, brgbl={'payloadTraining': 'canon_v6', "
+                   "'payloadManifests': {" + ", ".join(f"'AAAA:{q}': '{CAPGIVEN[q]}'" for q in CAPQ) + "}})")
 if capsgiven:
     check(len(capsgiven["sets"]) == 22 and all(
-        CAPGIVEN in capsgiven["brgbl"][f"l1tSmartPixelsBRGBLTrackProducerAAAA{SUFFIX[q]}"]["inputs"] for q in CAPQ),
+        CAPGIVEN[q] in capsgiven["brgbl"][f"l1tSmartPixelsBRGBLTrackProducerAAAA{SUFFIX[q]}"]["inputs"] for q in CAPQ),
           "the cap scenarios' payloads given through payloadManifests reach their producers")
 EXTGIVEN = brgblPayloadManifest("trunc4744")
 EXTSET = NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': ['trunc4744'], " \
@@ -369,7 +376,7 @@ if absent:
           "extendedSets: an extended key in mvaAbsent reaches the extended set's MVA producer only")
 extcap = driver("extcap", BASE, NP + f"smartPixelsNanoParams(process, brgbl={{'quantScenarios': {NOCAP!r}, "
                 "'extendedSets': ['onetruncfloat'], "
-                f"'payloadManifests': {{'AAAA:onetruncfloat:extended': '{EXTGIVEN}'}}}})")
+                f"'payloadManifests': {{'AAAA:onetruncfloat:extended': '{brgblPayloadManifest('onetruncfloat')}'}}}})")
 if extcap:
     check(extcap["emulatorCaps"] == {"onetruncfloat": 1}
           and "spixSmartPixelsOutputs:onetruncfloat" in extcap["brgbl"]["l1tSmartPixelsBRGBLExtTrackProducerAAAAOnetruncfloat"]["inputs"],
@@ -377,13 +384,46 @@ if extcap:
 named = driver("extname", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': ['trunc4744'], "
                "'payloadTraining': 'elements_pre4v4'})")
 if named:
-    check("L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_pre4v4ext_trunc4744/manifest.json"
+    check("L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_pre4v4ext_AAAA_trunc4744/manifest.json"
           in named["brgbl"]["l1tSmartPixelsBRGBLExtTrackProducerAAAATrunc4744"]["inputs"],
           "extendedSets: the extended payload's name is <training>ext")
 driver("extstring", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': 'trunc4744'})",
        expect_fail="the extended sets")
 driver("extunknown", BASE, NP + "smartPixelsNanoParams(process, brgbl={'extendedSets': ['trunc9999']})",
        expect_fail="the extended sets")
+DATA = "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_"
+check(brgblPayloadManifest("trunc4444", training="elements_pre4v4", detector="AAAI")
+      == DATA + "elements_pre4v4_AAAI_trunc4444/manifest.json"
+      and brgblPayloadManifest("notruncfloat", "bending-only", "elements_pre4v4", "AAAA")
+      == DATA + "elements_pre4v4_AAAA_angle_bending_only/manifest.json"
+      and brgblPayloadManifest("trunc4444", training="canon_v6") == DATA + "canon_v6_trunc4444/manifest.json"
+      and brgblPayloadManifest("trunc4444", training="elements", detector="AAAI")
+      == DATA + "elements_AAAI_trunc4444/manifest.json"
+      and brgblPayloadManifest("trunc4444", training="elements_pre4v4ext", detector="AAAI")
+      == DATA + "elements_pre4v4ext_AAAI_trunc4444/manifest.json",
+      "payload names: <training>_<det>_<kind>, an extended training's too; the bare trainings' AAAA sets without it")
+try:
+    import FWCore.ParameterSet.Config as cms
+    from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import addSmartPixelsBRGBL
+    addSmartPixelsBRGBL(cms.Process("T"), detectorScenarios=("IIII",))
+    check(False, "BR-GBL with every surface switched off (IIII) is refused")
+except ValueError as e:
+    check("not IIII" in str(e), "BR-GBL with every surface switched off (IIII) is refused")
+DETSETS = NP + ("smartPixelsNanoParams(process, brgbl={'quantScenarios': ['trunc4444'], 'angleScenarios': "
+                "['both-angles'], 'payloadTraining': 'elements_pre4v4'})")
+for det in ("IAAA", "AIAA", "AAIA", "AAAI"):
+    job = driver("det" + det, ["@L1TSPStudyNanoBRGBL", f"@SPActiveLayers{det}"], DETSETS)
+    if job:
+        mods = [job["brgbl"].get(f"l1tSmartPixelsBRGBL{kind}Producer{det}Trunc4444", {"inputs": [], "dump": ""})
+                for kind in ("Track", "TrackMVA")]
+        name = DATA + f"elements_pre4v4_{det}_trunc4444/manifest.json"
+        check(job["sets"] == [f"{det}:trunc4444"] and all(
+            name in x["inputs"] and f"detectorScenario = cms.string('{det}')" in x["dump"]
+            and "quantizationScenario = cms.string('trunc4444')" in x["dump"] for x in mods),
+              f"{det}: its trunc4444 set reads {name} and names its scenarios")
+        check("L1TSmartPixelsBRGBLTrackTrunc4444" in job["names"] and "L1PuppiCand" in job["names"]
+              and not job["dangling"], f"{det}: the set's tables and its chain")
+driver("detbare", ["@L1TSPStudyNanoBRGBL", "@SPActiveLayersAAAI"], expect_fail="have AAAA sets only")
 driver("hnpar", BASE, "process.l1tTTTracksFromTrackletEmulation.Hnpar = 4; " + NP + "smartPixelsNanoParams(process)",
        expect_fail="5 expected")
 driver("exthnpar", BASE, "process.l1tTTTracksFromExtendedTrackletEmulation.Hnpar = 4; " + EXTSET,
