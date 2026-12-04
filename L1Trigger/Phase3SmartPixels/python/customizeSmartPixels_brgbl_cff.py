@@ -40,7 +40,8 @@ _NOT_DOWNSTREAM_TYPES = INJECTOR_PROTECTED_TYPES + ("L1SmartPixelsBRGBLTrackMVAP
 
 def brgblPayloadManifest(quant, angle="both-angles", training=BRGBL_PAYLOAD_TRAINING):
     """The payload set of an AAAA set: brgbl_v1_four_surface_integer_<training>_<kind>, <kind> = mva (notruncfloat,
-    both-angles), <quant> (trunc, both-angles) or angle_[<quant>_]<angle> (the other angle scenarios)."""
+    both-angles), <quant> (trunc or cap scenario, both-angles) or angle_[<quant>_]<angle> (the other angle scenarios;
+    no cap scenario)."""
     if angle == "both-angles":
         kind = "mva" if quant == "notruncfloat" else quant
     else:
@@ -110,7 +111,10 @@ class _BRGBLState(cms.PSet):
 
 def validateBRGBL(state):
     if list(state.missing):
-        raise RuntimeError(f"BR-GBL: {len(state.missing)} payload set(s) not installed: {', '.join(state.missing)}")
+        caps = any(f"_{q}/manifest.json" in m for m in state.missing for q in QUANT_CAP_SCENARIOS)
+        raise RuntimeError(f"BR-GBL: {len(state.missing)} payload set(s) not installed: {', '.join(state.missing)}"
+                           + (" (a cap scenario without a set in this training: leave it out of quantScenarios or "
+                              "give it in payloadManifests)" if caps else ""))
 
 
 def addSmartPixelsBRGBL(process, detectorScenarios=("AAAA",), quantScenarios=BRGBL_QUANT_SCENARIOS,

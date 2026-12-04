@@ -1,5 +1,6 @@
 """Configuration checks of BR-GBL as the SmartPixels track (@SPBRGBL, @L1TSPStudyNanoBRGBL), on configurations made by
-cmsDriver (--no_exec); skipped when the BR-GBL payload sets are not installed:
+cmsDriver (--no_exec); without the default payload sets installed, every check runs but the payload acceptance
+(the result says so):
 
  (a) the default: every quantization x angle scenario's set (the cap scenarios onetruncfloat and twotruncfloat
      both-angles only, on the emulator's capped outputs), its producers and tables scheduled, every table label
@@ -46,7 +47,7 @@ def check(cond, msg):
         _failures.append(msg)
 
 
-def summarize(path):
+def summarize(path, validate):
     import FWCore.ParameterSet.Config as cms
     ns = {}
     exec(open(path).read(), ns)
@@ -56,7 +57,8 @@ def summarize(path):
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import validateBRGBL
     from L1Trigger.Phase3SmartPixels.customizeSmartPixels_cff import inputLabels
     _validateComposition(p.smartPixelsNano)
-    validateBRGBL(p.smartPixelsBRGBL)
+    if validate:
+        validateBRGBL(p.smartPixelsBRGBL)
     scheduled = set(p.l1tPh2NanoTask.moduleNames())
     for pth in list(p.paths_().values()) + list(p.endpaths_().values()):
         scheduled |= pth.moduleNames()
@@ -85,13 +87,14 @@ def summarize(path):
         "associators": {lab: sorted(inputLabels(m)) for lab, m in p.producers_().items()
                         if lab.startswith("TTTrackAssociatorFromPixelDigisW")},
         "inputs": {lab: tags(getattr(p, lab)) for lab in p.producers_() if lab.startswith(
-            tuple(CONSUMERS + EXT_CONSUMERS + ("l1tSC4JetCandsT", "l1tSC4NGJetCandsT", "l1tPh3SmartPixelsTracksT")))},
+            tuple(CONSUMERS + EXT_CONSUMERS + ("l1tSC4JetCands", "l1tSC4NGJetCands", "l1tPh3SmartPixelsTracks")))},
         "strings": {lab: {n: getattr(getattr(p, lab), n).value() for n in getattr(p, lab).parameterNames_()
                           if isinstance(getattr(getattr(p, lab), n), cms.string)}
-                    for lab in p.producers_() if lab.startswith(("l1tSC4JetCandsT", "l1tSC4NGJetCandsT"))},
+                    for lab in p.producers_() if lab.startswith(("l1tSC4JetCands", "l1tSC4NGJetCands")) and lab.endswith("Table")},
         "sets": list(p.smartPixelsBRGBL.sets),
         "emulatorCaps": {c.name.value(): c.capPerSubarea.value() for c in getattr(
             getattr(p, "spixSmartPixelsOutputs", None), "truncfloatCaps", [])},
+        "missing": list(p.smartPixelsBRGBL.missing),
         "meta": p.nanoMetadata.strings.smartPixelsTrack.value()}))
 
 
@@ -106,8 +109,8 @@ def driver(name, flavours, custom="", expect_fail=None):
     r = subprocess.run(cmd, capture_output=True, text=True)
     out = r.stdout + r.stderr
     if r.returncode == 0:
-        s = subprocess.run([sys.executable, os.path.abspath(__file__), "--summarize", path], capture_output=True,
-                           text=True)
+        s = subprocess.run([sys.executable, os.path.abspath(__file__), "--summarize", path]
+                           + (["--validate"] if expect_fail is not None else []), capture_output=True, text=True)
         out += s.stdout + s.stderr
         ok = s.returncode == 0
     else:
@@ -121,13 +124,10 @@ def driver(name, flavours, custom="", expect_fail=None):
     return json.loads(s.stdout.strip().splitlines()[-1])
 
 
-if len(sys.argv) == 3 and sys.argv[1] == "--summarize":
-    summarize(sys.argv[2])
+if len(sys.argv) >= 3 and sys.argv[1] == "--summarize":
+    summarize(sys.argv[2], "--validate" in sys.argv[3:])
     sys.exit(0)
 missing = missingPayloads(brgblPayloadManifest(q, a) for q, a in brgblQuantAngles())
-if missing:
-    print(f"RESULT: SKIPPED ({len(missing)} BR-GBL payload set(s) not installed, e.g. {missing[0]})")
-    sys.exit(0)
 TMP = tempfile.mkdtemp(prefix="brgblcfg_")
 
 NP = "from DPGAnalysis.Phase3SmartPixelsNanoAOD.l1tPh3SmartPixelsNanoFlavours_cff import smartPixelsNanoParams; "
@@ -180,7 +180,11 @@ if default:
     extendedTables = [n for n in default["names"] if n.startswith(EXT_TABLES)]
     check(not extendedTables, f"no extended table {extendedTables}")
     check(all(f"L1GTsc4Jet{s}" in default["names"] for s in SUFFIX.values()), "the GT objects of every chain are kept")
-    check("'Trunc4744' <- AAAA:trunc4744" in default["meta"], "the metadata names each chain's set")
+    check(all(f"'{s}' <- AAAA:{q}" in default["meta"] for q, s in SUFFIX.items()), "the metadata names each chain's set")
+    if missing:
+        print(f"  acceptance not checked: {len(missing)} default payload set(s) not installed, e.g. {missing[0]}")
+    else:
+        check(default["missing"] == [], "every default payload set is installed and accepted")
     check(len(default["written"]) == len(set(default["written"])), "no SmartPixels or candidate table is written twice")
     check("L1TSmartPixelsTrackTrunc4744Stub" in default["names"], "a copied link table keeps <track table>Stub")
     check(not default["dangling"], f"every SmartPixels InputTag names a module of the job {default['dangling']}")
@@ -207,7 +211,8 @@ if stored:
         check(f"L1TSmartPixelsBRGBLTrack{SUFFIX[q]}" in stored["names"]
               and f"l1tPFTracksFromL1Tracks{SUFFIX[q]}" not in stored["inputs"],
               f"capsstored: the {q} set's tables are written, its chain is absent")
-driver("badchain", BASE, NP + "smartPixelsNanoParams(process, brgbl={'chainScenarios': ['onetruncfloat']})",
+driver("badchain", BASE, NP + f"smartPixelsNanoParams(process, brgbl={{'quantScenarios': {NOCAP!r}, "
+       "'chainScenarios': ['onetruncfloat']})",
        expect_fail="chainScenarios")
 GIVEN = brgblPayloadManifest("truncfloat")
 given = driver("givenpayload", BASE, NP + "smartPixelsNanoParams(process, brgbl={'quantScenarios': ['notruncfloat', "
@@ -263,6 +268,21 @@ driver("badkey", BASE, NP + "smartPixelsNanoParams(process, brgbl={'detectorScen
        expect_fail="unknown brgbl setting")
 driver("notinstalled", BASE, NP + "smartPixelsNanoParams(process, brgbl={'payloadTraining': 'nosuchtraining'})",
        expect_fail="22 payload set(s) not installed")
+driver("canon_v6", BASE, NP + "smartPixelsNanoParams(process, brgbl={'payloadTraining': 'canon_v6'})",
+       expect_fail="canon_v6_onetruncfloat")
+nocap = driver("canon_v6nocap", BASE, NP + "smartPixelsNanoParams(process, brgbl={'payloadTraining': 'canon_v6', "
+               f"'quantScenarios': {NOCAP!r}}})")
+if nocap:
+    check(len(nocap["sets"]) == 20 and nocap["emulatorCaps"] == {}
+          and not any(lab.endswith(("Onetruncfloat", "Twotruncfloat")) for lab in nocap["producers"]),
+          "the canon_v6 training without the cap scenarios: 20 sets, no cap module, no emulator cap")
+CAPGIVEN = brgblPayloadManifest("truncfloat")
+capsgiven = driver("capsgiven", BASE, NP + "smartPixelsNanoParams(process, brgbl={'payloadManifests': {"
+                   + ", ".join(f"'AAAA:{q}': '{CAPGIVEN}'" for q in CAPQ) + "}})")
+if capsgiven:
+    check(len(capsgiven["sets"]) == 22 and all(
+        CAPGIVEN in capsgiven["brgbl"][f"l1tSmartPixelsBRGBLTrackProducerAAAA{SUFFIX[q]}"]["inputs"] for q in CAPQ),
+          "the cap scenarios' payloads given through payloadManifests reach their producers")
 driver("hnpar", BASE, "process.l1tTTTracksFromTrackletEmulation.Hnpar = 4; " + NP + "smartPixelsNanoParams(process)",
        expect_fail="5 expected")
 
@@ -272,5 +292,6 @@ if _failures:
     for f in _failures:
         print("  - " + f)
     sys.exit(1)
-print("RESULT: PASSED (all checks green)")
+print("RESULT: PASSED (all checks green" + (f"; payload acceptance not checked, {len(missing)} default payload set(s) "
+                                            "not installed)" if missing else ")"))
 sys.exit(0)

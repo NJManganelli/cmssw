@@ -244,7 +244,7 @@ void L1SmartPixelsBRGBLTrackMVAProducer::fillDescriptions(edm::ConfigurationDesc
   desc.add<edm::InputTag>("tracks", edm::InputTag("l1tSmartPixelsBRGBLTrackProducer", "Level1TTTracks"))
       ->setComment("the BR-GBL tracks; their OT-track references and sidecar come from the same module");
   desc.add<std::string>("payloadManifest",
-                        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_canon_v6_mva/manifest.json");
+                        "L1Trigger/Phase3SmartPixels/data/brgbl_v1_four_surface_integer_elements_mva/manifest.json");
   desc.add<std::string>("wordLayout", "common_word192.json");
   desc.add<int>("setNumberBits", 12)
       ->setComment("width of the set number, at least the layout's; all ones: no set, all ones - 1: out of range");
