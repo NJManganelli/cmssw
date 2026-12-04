@@ -37,7 +37,7 @@ namespace smartpixels::brgbl {
 
     Mat5 prior(double absEta, double pt) const;
     // d(u, v)/dp at radius r for the helix p; v is the z difference at the cluster's radius on every surface.
-    Eigen::Matrix<double, 2, kNPar> jacobian(const Params& p, double r) const;
+    Eigen::Matrix<double, 2, kNPar> jacobian(const Params& p, double r, ArcLength arc) const;
     // Coordinates u, v, dcot (the cot theta or cot beta residual), dphi (the phi or cot alpha residual); a payload
     // without an angle's width (a removed angle) gives NaN for it.
     enum Coordinate { kU = 0, kV, kDCot, kDPhi, kNCoordinates };
@@ -48,6 +48,7 @@ namespace smartpixels::brgbl {
     int nZ0Classes() const { return z0Edges_.size() + 1; }
     double ladderMedianRadius(int surface, int ladder) const { return ladderR_[surface][ladder]; }
     double kBend() const { return kBend_; }
+    double jacobianStep(int par) const { return step_[par]; }
 
   private:
     std::array<Mat5, 26> priorA_, priorB_;

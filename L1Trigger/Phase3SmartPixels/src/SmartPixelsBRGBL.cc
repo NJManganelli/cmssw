@@ -25,9 +25,9 @@ namespace smartpixels::brgbl {
 
     int etaBin(double absEta) { return binIndex(absEta, 0.1, 26); }
 
-    std::pair<double, double> residuals(int s, const Cluster& c, const Params& p) {
+    std::pair<double, double> residuals(int s, const Cluster& c, const Params& p, ArcLength arc) {
       const double u = c.r * wrapPhi(c.phi - phiAtR(c.r, p));
-      const double v = isDisc(s) ? c.r - rAtZ(c.z, p) : c.z - zAtR(c.r, p);
+      const double v = isDisc(s) ? c.r - rAtZ(c.z, p, arc) : c.z - zAtR(c.r, p, arc);
       return {u, v};
     }
   }  // namespace
@@ -159,6 +159,12 @@ namespace smartpixels::brgbl {
     auto json = [&](const std::string& name) { return files.json(name); };
     auto forest = [&](const std::string& name) { return std::make_unique<Forest>(files.path(name), files.text(name)); };
 
+    if (files.manifest().contains("arc_length")) {
+      const auto& arc = files.manifest().at("arc_length");
+      if (!arc.is_string() || arc.get<std::string>() != "exact")
+        throw cms::Exception("Configuration") << manifestPath << ": unknown arc length " << arc.dump();
+      arcLength = ArcLength::kExact;
+    }
     if (files.manifest().contains("angle_inputs")) {
       const auto& a = files.manifest().at("angle_inputs");
       if (a.at("form").get<std::string>().rfind("local", 0) != 0)
@@ -252,8 +258,8 @@ namespace smartpixels::brgbl {
     step1Table = std::make_unique<Step1Table>(json(prefix + "step1_table.json"));
   }
 
-  std::pair<double, double> predictedSlopes(const Cluster& c, const Params& p) {
-    const double ph = dirPhiAtR(c.r, p);
+  std::pair<double, double> predictedSlopes(const Cluster& c, const Params& p, ArcLength arc) {
+    const double ph = dirPhiAtR(c.r, p, arc);
     const std::array<double, 3> t{{std::cos(ph), std::sin(ph), p[kTanL]}};
     auto dot = [&](const std::array<double, 3>& e) { return t[0] * e[0] + t[1] * e[1] + t[2] * e[2]; };
     const double tn = dot(c.ez);
@@ -338,11 +344,11 @@ namespace smartpixels::brgbl {
     const Constants& k = pl_.constants;
     if (!isDisc(s)) {
       for (double r : k.crossingR[s])
-        if (std::abs(zAtR(r, p)) < k.halfZ[s])
+        if (std::abs(zAtR(r, p, pl_.arcLength)) < k.halfZ[s])
           return k.barrelR[s];
       return std::nullopt;
     }
-    const double r = rAtZ(zSide(p) * k.discZ[s - kID1], p);
+    const double r = rAtZ(zSide(p) * k.discZ[s - kID1], p, pl_.arcLength);
     if (r > k.discRMin && r < k.discRMax)
       return r;
     return std::nullopt;
@@ -374,8 +380,9 @@ namespace smartpixels::brgbl {
       auto it =
           std::lower_bound(list.begin(), list.end(), lo - off, [](const Cluster& c, double x) { return c.phi < x; });
       for (; it != list.end() && it->phi + off < hi; ++it) {
-        const auto [u, v] = residuals(s, *it, ref);
-        if (std::abs(u) < wu && std::abs(v) < wv)
+        const auto [u, v] = residuals(s, *it, ref, pl_.arcLength);
+        if (std::abs(u) < wu && std::abs(v) < wv &&
+            (pl_.arcLength == ArcLength::kD0Free || std::isfinite(sAtR(it->r, ref, pl_.arcLength))))
           in.push_back(Candidate{&*it, u, v, 0., 0., 0.});
       }
     }
@@ -388,16 +395,16 @@ namespace smartpixels::brgbl {
     for (auto& c : in) {
       if (pl_.angleForm == AngleForm::kLocal) {
         // each kept slope against the reference track's predicted slope; NaN for a slope not sent or removed
-        const auto [pa, pb] = predictedSlopes(*c.c, ref);
+        const auto [pa, pb] = predictedSlopes(*c.c, ref, pl_.arcLength);
         c.dct = std::clamp(c.c->cotBeta - pb, -clip, clip);
         c.dph = c.c->cotAlpha - pa;
       } else {
         c.dct = std::clamp(c.c->dirCotTheta - ref[kTanL], -clip, clip);
-        c.dph = wrapPhi(c.c->dirPhi - dirPhiAtR(c.c->r, ref));
+        c.dph = wrapPhi(c.c->dirPhi - dirPhiAtR(c.c->r, ref, pl_.arcLength));
       }
       c.dist = std::hypot(c.u / su, c.v / sv);
       c.otU = c.c->r * wrapPhi(c.c->phi - phiAtR(c.c->r, ot));
-      c.otDz = c.c->z - zAtR(c.c->r, ot);
+      c.otDz = c.c->z - zAtR(c.c->r, ot, pl_.arcLength);
     }
     std::stable_sort(in.begin(), in.end(), [](const Candidate& a, const Candidate& b) { return a.dist < b.dist; });
     if (in.size() > keep)
@@ -474,10 +481,12 @@ namespace smartpixels::brgbl {
     dd = kr * w;
   }
 
-  bool reaches(int surface, double r, double z, const Params& ot) {
+  bool reaches(int surface, double r, double z, const Params& ot, ArcLength arc, double d0Step) {
     const double d0 = ot[kD0], rInv = ot[kRInv];
     const double arg = (d0 + rInv * (r * r + d0 * d0) / 2) / (r * (1 + rInv * d0));
-    return std::abs(arg) <= 1 && std::abs(rInv * r / 2) <= 1 && (!isDisc(surface) || std::isfinite(rAtZ(z, ot)));
+    const bool arcReached =
+        arc == ArcLength::kExact ? r >= std::abs(d0) + d0Step && 1 + rInv * d0 > 0 : std::abs(rInv * r / 2) <= 1;
+    return std::abs(arg) <= 1 && arcReached && (!isDisc(surface) || std::isfinite(rAtZ(z, ot, arc)));
   }
 
   TrackResult Chain::run(const OTTrack& t, const ClusterStore& store) const {
@@ -549,7 +558,8 @@ namespace smartpixels::brgbl {
     rankPairs(t, w, out);
     for (int s : kOuter)
       if (const Candidate* c = out.kept[s].cluster;
-          c && !(reaches(s, c->c->r, c->c->z, t.p) && std::isfinite(c->otU) && std::isfinite(c->otDz))) {
+          c && !(reaches(s, c->c->r, c->c->z, t.p, pl_.arcLength, pl_.model->jacobianStep(kD0)) &&
+                 std::isfinite(c->otU) && std::isfinite(c->otDz))) {
         out.kept[s].cluster = nullptr;
         out.notReached[s] = true;
       }
@@ -704,7 +714,8 @@ namespace smartpixels::brgbl {
       Window& win = w[s];
       win = fetch(s, p.track, *rRef, t.p, wu, wv, wu, wv, store, 0, pl_.constants.innerSlots[s]);
       const auto end = std::remove_if(win.slots.begin(), win.slots.end(), [&](const Candidate& c) {
-        return !(reaches(s, c.c->r, c.c->z, t.p) && std::isfinite(c.otU) && std::isfinite(c.otDz));
+        return !(reaches(s, c.c->r, c.c->z, t.p, pl_.arcLength, pl_.model->jacobianStep(kD0)) && std::isfinite(c.otU) &&
+                 std::isfinite(c.otDz));
       });
       win.notReached = end != win.slots.end();
       win.slots.erase(end, win.slots.end());
@@ -917,6 +928,10 @@ namespace smartpixels::brgbl {
       if (res.fit[i] != v)
         info.status |= brgblstatus::kOutputSaturated;
     }
+    constexpr std::array<int, 4> kClipped{{kD0, kZ0, kRInv, kTanL}};
+    for (size_t b = 0; b < kClipped.size(); ++b)
+      if (std::abs(res.fit[kClipped[b]]) >= k.outputRange[kClipped[b]])
+        info.rangeClipped |= 1 << b;
     Vec5 shift;
     for (int i = 0; i < kNPar; ++i)
       shift(i) = res.fit[i] - t.p[i];
@@ -979,17 +994,27 @@ namespace smartpixels::brgbl {
       si.r = c->c->r;
       si.z = c->c->z;
       const Params& ref = isOuter(s) ? t.p : p.track;
+      const bool kept = pl_.arcLength == ArcLength::kExact && !std::isfinite(sAtR(c->c->r, res.fit, pl_.arcLength));
+      if (kept)
+        info.rereferenceKept |= 1 << s;
       if (pl_.angleForm == AngleForm::kLocal) {
         // re-referenced to the fitted track in the module frame: + pred(ref) - pred(fit), per slope
-        const auto [paRef, pbRef] = predictedSlopes(*c->c, ref);
-        const auto [paFit, pbFit] = predictedSlopes(*c->c, res.fit);
-        si.dCotTheta = c->dct + pbRef - pbFit;
-        si.dPhi = c->dph + paRef - paFit;
+        si.dCotTheta = c->dct;
+        si.dPhi = c->dph;
+        if (!kept) {
+          const auto [paRef, pbRef] = predictedSlopes(*c->c, ref, pl_.arcLength);
+          const auto [paFit, pbFit] = predictedSlopes(*c->c, res.fit, pl_.arcLength);
+          si.dCotTheta = c->dct + pbRef - pbFit;
+          si.dPhi = c->dph + paRef - paFit;
+        }
       } else {
         si.dCotTheta = c->dct + ref[kTanL] - res.fit[kTanL];
-        si.dPhi = wrapPhi(c->dph + dirPhiAtR(c->c->r, ref) - dirPhiAtR(c->c->r, res.fit));
+        si.dPhi =
+            kept
+                ? wrapPhi(c->dph)
+                : wrapPhi(c->dph + dirPhiAtR(c->c->r, ref, pl_.arcLength) - dirPhiAtR(c->c->r, res.fit, pl_.arcLength));
       }
-      const auto D = pl_.model->jacobian(t.p, c->c->r);
+      const auto D = pl_.model->jacobian(t.p, c->c->r, pl_.arcLength);
       si.postU = c->otU + D.row(0).dot(shift);
       si.postV = c->otDz + D.row(1).dot(shift);
     }

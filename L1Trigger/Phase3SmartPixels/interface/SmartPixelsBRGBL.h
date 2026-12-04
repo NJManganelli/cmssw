@@ -120,6 +120,7 @@ namespace smartpixels::brgbl {
     explicit Payload(const std::string& manifest);
 
     AngleForm angleForm = AngleForm::kGlobal;
+    ArcLength arcLength = ArcLength::kD0Free;
     // The sensor frame: the slopes kept (CMS cot alpha, the bending slope; CMS cot beta, the non-bending one).
     bool keepAlpha = true, keepBeta = true;
     Constants constants;
@@ -162,9 +163,8 @@ namespace smartpixels::brgbl {
   };
 
   // The track's predicted local slopes (cot alpha, cot beta) at radius r in a module frame: its direction there
-  // (d0 neglected) t = (cos phi_d, sin phi_d, tan lambda), cot alpha = t.ex / t.ez, cot beta = t.ey / t.ez; NaN when
-  // t.ez vanishes.
-  std::pair<double, double> predictedSlopes(const Cluster& c, const Params& p);
+  // t = (cos phi_d, sin phi_d, tan lambda), cot alpha = t.ex / t.ez, cot beta = t.ey / t.ez; NaN when t.ez vanishes.
+  std::pair<double, double> predictedSlopes(const Cluster& c, const Params& p, ArcLength arc);
 
   class ClusterStore {
   public:
@@ -282,8 +282,9 @@ namespace smartpixels::brgbl {
                          double& dchi2,
                          Vec5& dd);
 
-  // The OT helix reaches a cluster at (r, z) on the surface: the differences of the fit are defined there.
-  bool reaches(int surface, double r, double z, const Params& ot);
+  // The OT helix reaches a cluster at (r, z) on the surface: the differences of the fit are defined there. With the
+  // exact arc length the radius must exceed |d0| by the fit derivatives' d0 step, so that they are defined too.
+  bool reaches(int surface, double r, double z, const Params& ot, ArcLength arc, double d0Step);
 
   class Chain {
   public:

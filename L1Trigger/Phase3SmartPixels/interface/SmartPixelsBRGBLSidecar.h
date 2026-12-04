@@ -41,6 +41,10 @@ namespace smartpixels {
     float stepCorrection[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
     float variance[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
     float radii[brgbl::kNRadii] = {-999.f, -999.f, -999.f, -999.f, -999.f, -999.f};
+    // bit s: a used cluster of surface s that the fitted helix does not reach keeps its residuals against the reference
+    uint8_t rereferenceKept = 0;
+    // bits 0-3: |fitted d0|, |z0|, |1/R|, |tan lambda| at the output range
+    uint8_t rangeClipped = 0;
   };
 
   struct BRGBLSidecar {

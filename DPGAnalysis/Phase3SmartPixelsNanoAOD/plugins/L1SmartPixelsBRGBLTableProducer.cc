@@ -77,7 +77,7 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   std::vector<int16_t> entryNumber, kept, pairType, entryZ0Class, addressRule;
   std::vector<uint16_t> status;
   std::vector<uint8_t> nOuter1, nOuterProj, nCoord, attached, fitPattern, fitLadder, crossed, entryPattern, etaBin,
-      ptBin, entryLadder, skips;
+      ptBin, entryLadder, skips, rereferenceKept, rangeClipped;
   std::vector<float> chi2Step1, chi2Proj, chi2, pairScore;
   std::vector<std::vector<float>> step(5), var(5), radii(bg::kNRadii);
   for (size_t i = 0; i < n; ++i) {
@@ -103,6 +103,8 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
     addressRule.push_back(t.addressRule);
     kept.push_back(t.keptCombination);
     skips.push_back(t.skipsByChoice);
+    rereferenceKept.push_back(t.rereferenceKept);
+    rangeClipped.push_back(t.rangeClipped);
     pairType.push_back(t.pairType);
     pairScore.push_back(t.pairScore);
     for (int k = 0; k < 5; ++k) {
@@ -143,6 +145,14 @@ void L1SmartPixelsBRGBLTableProducer::produce(edm::StreamID, edm::Event& iEvent,
       "surfaces shared (-1 none)");
   trk->addColumn<int16_t>("keptCombination", kept, "kept combination, 0-26 (-1 none available)");
   trk->addColumn<uint8_t>("skipsByChoice", skips, "surfaces left empty by the price rule");
+  trk->addColumn<uint8_t>("rereferenceKept",
+                          rereferenceKept,
+                          "bits IL1-IL4, ID1-ID4: a used cluster the fitted helix does not reach, its angle residuals "
+                          "kept against the reference helix (exact arc length only)");
+  trk->addColumn<uint8_t>("rangeClipped",
+                          rangeClipped,
+                          "bits 0-3: the fitted |d0|, |z0|, |1/R|, |tan lambda| at the output range (the word's "
+                          "rangeClipped is their OR)");
   trk->addColumn<int16_t>("pairType", pairType, "first crossed outer surface: 0 barrel, 1 disc, -1 none");
   trk->addColumn<float>("pairScore", pairScore, "best disc pair score (-999 none)");
   for (int k = 0; k < 5; ++k) {
