@@ -8,7 +8,7 @@ coefficients, and writes one track per OT track, with track MVAs and a 192-bit o
 
 ```python
 from L1Trigger.Phase3SmartPixels.customizeSmartPixels_brgbl_cff import addSmartPixelsBRGBL
-addSmartPixelsBRGBL(process)    # AAAA: every quantization x angle scenario (20 sets), the board's read widths, six + five MVAs
+addSmartPixelsBRGBL(process)    # AAAA: every quantization x angle scenario, the cap scenarios both-angles (22 sets), the board's read widths, six + five MVAs
 ```
 
 In the nano: the mode tag `@SPBRGBL` (in `@L1TSPStudyNanoBRGBL`), with settings through
@@ -25,7 +25,7 @@ removed.
 
 `<Q>` is empty for notruncfloat and `Truncfloat`, `Trunc4744`, `Trunc4444`, `Onetruncfloat` or `Twotruncfloat` otherwise
 (the last two: truncfloat with an on-sensor cap of 1 or 2 clusters per 2.4 mm sub-area, the output emulator's
-`truncfloatCaps`; both-angles only, not in the default list); `<A>` is empty for both-angles
+`truncfloatCaps`; both-angles only); `<A>` is empty for both-angles
 and `BothAnglesLocal`, `BendingOnly`, `NonBendingOnly` or `Neither` otherwise. The producers read the prompt OT tracks
 and the rec hits (`spixSmartPixelsRecHits`, or the output emulator's instance of a trunc scenario), never a SmartPixels
 refit producer and never a truth product.
