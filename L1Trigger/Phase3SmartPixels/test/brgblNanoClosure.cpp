@@ -20,7 +20,8 @@ using namespace smartpixels::brgbl;
 
 int main(int argc, char** argv) {
   if (argc < 4) {
-    std::cerr << "usage: brgblNanoClosure <nano.root> <payload manifest> <out.root> [events]\n";
+    std::cerr << "usage: brgblNanoClosure <nano.root> <payload manifest> <out.root> [events]\n"
+                 "(a v2p6pre4 or later nano: its OT track columns are doubles)\n";
     return 2;
   }
   const long nEvents = argc > 4 ? std::stol(argv[4]) : -1;
@@ -174,7 +175,7 @@ int main(int argc, char** argv) {
       const Projection p = chain.project(t, outer);
       const Windows w5 = chain.innerWindows(t, p, store);
       const Rankings inner = chain.rankInner(t, p, w5);
-      const FinalFit ff = chain.finalFit(t, outer, inner);
+      const FinalFit ff = chain.finalFit(t, outer, p, inner);
       const TrackResult res = chain.result(t, w1, outer, p, w5, inner, ff);
       oRun = *run;
       oLumi = *lumi;

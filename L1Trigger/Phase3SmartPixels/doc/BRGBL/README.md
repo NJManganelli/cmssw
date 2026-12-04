@@ -121,15 +121,29 @@ description is made (`validateBRGBL`), so a later call can still change the sets
 manifest lists every file with its md5 (checked when the file is read), sha256 and role; only `payload` files are
 read. The folder is not part of the repository; it is installed into the area's external data area.
 
-The manifest's `"arc_length": "exact"` selects the exact transverse arc length, from the point of closest approach
-(chord c^2 = (r^2 - d0^2) / (1 + rho d0), s = 2 asin(rho c / 2) / rho; NaN where the helix does not reach r); without
-the key the arc length neglects d0, as in every payload before it; another value is refused. With the exact arc
-length:
+A pre4 payload names its chain's rules in the manifest's `chain_version`: `"chain version": "pre4"` and three
+enumerated keys, each refused when missing or unknown (the human-readable entries there are not read). A manifest
+without `chain_version` is an earlier payload and keeps the earlier rules: the d0-free arc length, the OT helix as the
+final fit's reference.
+- `arc_length`: `exact` (the transverse arc length from the point of closest approach: chord
+  c^2 = (r^2 - d0^2) / (1 + rho d0), s = 2 asin(rho c / 2) / rho; NaN where the helix does not reach r) or `d0_free`.
+- `final_fit_reference`: `step1_d0` or `ot`. With `step1_d0` the final fit's z differences of every candidate,
+  barrel and disc (the z difference at the cluster's radius), move from the OT d0 to the step-1 d0,
+  v - tan(lambda_OT) (d0_OT^2 - d0_step1^2) / 2r: the second-order arc-length term that the d0-linear tables do not
+  model. The step-1 d0 is the projection's (zero correction when the outer check leaves no outer cluster). A cluster
+  of the kept combination carries the moved z difference in the surface table's v and in its post-fit v; the others
+  keep the difference against the OT helix.
+- `narrowed_window_fit`: `drop_undefined_dense` or `legacy`, how the narrowed windows were derived; the core reads
+  them the same way (a track whose projection has no outer cluster takes the OT-only window, never a narrowed cell).
+
+With the exact arc length:
 - a window admits a cluster only where the arc length to its radius on the reference helix exists;
 - an attached cluster is reached only at a radius above |d0| by the fit derivatives' d0 step (the model's
-  `jacobian_steps`), so that the derivatives exist there;
-- a used cluster that the fitted helix does not reach keeps its angle residuals against the reference helix
-  (`rereferenceKept`).
+  `jacobian_steps`), so that the derivatives exist there; the 1/R step is not guarded, which matters only within one
+  step of the far edge of reach (r near 2R + d0, a pT of about 0.1 GeV at these radii, which OT tracks never have);
+- a used cluster that the fitted helix does not reach keeps, in the global angle form, its phi-direction residual
+  against the reference helix (the polar residual is re-referenced to the fit, as for every cluster), and in the
+  sensor frame both slopes (`rereferenceKept`).
 
 ## Tests
 

@@ -12,8 +12,8 @@ namespace smartpixels::brgbl {
 
   using Params = std::array<double, kNPar>;
 
-  // The transverse arc length of a payload's chain: d0 neglected (payloads without "arc_length"), or exact from the
-  // point of closest approach.
+  // The transverse arc length of a payload's chain: d0 neglected (payloads without chain_version, or "d0_free"), or
+  // exact from the point of closest approach.
   enum class ArcLength { kD0Free, kExact };
 
   inline double wrapPhi(double x) {
